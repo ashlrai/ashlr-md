@@ -53,6 +53,8 @@ USAGE:
     mdopener-mcp               serve MCP on stdin/stdout (launched by an MCP client)
     mdopener-mcp --version     print the version
     mdopener-mcp --help        print this help
+    mdopener-mcp --export-tool-schema
+                               print tool names and input schemas as JSON, then exit
     mdopener-mcp --ashlr-handshake [--json]
                                print the Ashlr companion handshake (JSON)
     mdopener-mcp doctor [--json]
@@ -91,6 +93,11 @@ fn main() {
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
+    if args.as_slice() == ["--export-tool-schema"] {
+        let contract = serde_json::to_string_pretty(&mdopener_mcp::tool_contract())
+            .expect("tool contract is JSON");
+        std::process::exit(print_stdout(&format!("{contract}\n")));
+    }
     // Companion handshake (docs/ashlr-handshake.md): one JSON line, before stdin.
     if mdopener_mcp::handshake::requested(&args) {
         let app_running =
@@ -175,6 +182,11 @@ fn print_stdout(text: &str) -> i32 {
 /// read whole into memory, however long it grew.
 const MAX_REQUEST_LINE_BYTES: usize = 4 * MAX_DOCUMENT_BYTES as usize;
 
+/// A line buffer up to this size is reused for the next request; a larger
+/// one is dropped after the line is answered so one big request does not
+/// stay allocated for the life of the session.
+const LINE_BUF_KEEP_BYTES: usize = 1024 * 1024;
+
 /// Answer each newline-delimited JSON-RPC message read from `input` on
 /// `output`, until `input` ends or cannot be read.
 ///
@@ -197,6 +209,9 @@ fn serve_bounded(
 ) {
     let mut buf = Vec::new();
     loop {
+        if buf.capacity() > LINE_BUF_KEEP_BYTES {
+            buf = Vec::new();
+        }
         buf.clear();
         let reply = match read_line_bounded(&mut input, &mut buf, limit) {
             Ok(Line::End) | Err(_) => break,

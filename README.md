@@ -12,6 +12,10 @@ free, private, **on-device AI** built in.
 
 *Think Preview.app, but Markdown-aware, editable, and AI-native, and cross-platform.*
 
+<!-- fresh:begin version-badge -->
+[![Release: 0.4.0](https://img.shields.io/badge/release-0.4.0-0969da.svg)](https://github.com/ashlrai/ashlr-md/releases/tag/v0.4.0)
+<!-- fresh:end -->
+
 [![CI](https://github.com/ashlrai/ashlr-md/actions/workflows/ci.yml/badge.svg)](https://github.com/ashlrai/ashlr-md/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0969da.svg)](./LICENSE)
 [![Platform: macOS · Windows · Linux](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-1a1a17.svg)](#)
@@ -234,6 +238,8 @@ Open **Preferences → AI agents (MCP)** and click **Connect to Claude Code** or
 same panel. The **Agent Activity drawer (⌘B)** is the recommended way to watch an
 agent's output folder and open new `.md` files the moment they appear. Full guide
 + config snippets: [**docs/AGENTS.md**](./docs/AGENTS.md).
+
+MCP discovery metadata and offline validation: [docs/mcp-registry.md](./docs/mcp-registry.md).
 
 ## Download & install
 
