@@ -139,13 +139,17 @@ source and original build artifacts, no release-write permission, no OIDC and
 no signing key. It never creates tags or publishes a GitHub Release.
 
 `release-assemble-dispatch.yml` runs this dispatch automatically, as
-`github-actions[bot]`, when the push-triggered Release build for an exact
-`vX.Y.Z` tag completes successfully on attempt 1 and the tagged commit has
-successful full CI. Dispatch by hand only to retry.
+`github-actions[bot]`, when the Release build for an exact `vX.Y.Z` tag
+completes successfully on attempt 1 and the tagged commit has successful full
+CI. That build may be a tag push, or a `workflow_dispatch` of `release.yml` on
+`main` for an already existing tag (`-f version=X.Y.Z`). A dispatch run's head
+SHA is the workflow revision on main, not the tag; `source_sha` is still the
+peeled tag commit. Dispatch by hand only to retry.
 
 After the exact tagged source has successful full CI from a manual dispatch or
 a canonical push to `main`, and its original
-push release build has completed successfully on attempt 1, dispatch:
+release build (tag push, or main-only `workflow_dispatch` for that tag) has
+completed successfully on attempt 1, dispatch:
 
 ```sh
 gh workflow run release-assemble.yml --repo ashlrai/ashlr-md --ref main \
