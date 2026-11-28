@@ -48,13 +48,9 @@ Repository links below are relative to https://github.com/ashlrai/ashlr-md/blob/
 
 ## Ecosystem
 
-- [Part of Ashlr](README.md#part-of-ashlr): the mission and how Ashlr MD fits it
-- [Phantom](https://github.com/ashlrai/phantom): `phm`, the agent workbench; it opens its inbox and digest in Ashlr MD
-- [Phantom Secrets](https://github.com/ashlrai/phantom-secrets): `phantom`, `phm_` placeholders for API keys
-- [Locus](https://github.com/ashlrai/locus): `locus`, one account per agent session
-- [Lexicon](https://lexicon.ashlr.ai): `lexicon`, dictation corrections
-- [Ashlr Stack](https://stack.ashlr.ai): `stack`, service provisioning
-- [ashlr-plugin](https://plugin.ashlr.ai/): token-efficiency tools
+- [Part of Ashlr](README.md#part-of-ashlr): how Ashlr MD fits the AshlrAI open-source ecosystem
+- [AshlrAI open-source ecosystem](https://github.com/ashlrai#the-open-source-ecosystem): the other tools
+- [Phantom](https://github.com/ashlrai/phantom): `phm`, the agent workbench; it can open its inbox and digest in Ashlr MD
 
 ## Working on this repository
 
