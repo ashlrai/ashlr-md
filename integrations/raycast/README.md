@@ -64,12 +64,10 @@ after changing it (they are also listed in
 
 ## Part of Ashlr
 
-Phantom and its ecosystem form a fully autonomous, code-first, agent-native
-software factory, run by agents with the human as a passive board member,
-chasing open source RSI (recursive self improvement). Ashlr MD is the
-factory's Markdown surface: where an agent hands a document to a person.
-This extension opens recent Markdown files there from Raycast. The other tools are listed in
-[Part of Ashlr](https://github.com/ashlrai/ashlr-md/blob/main/README.md#part-of-ashlr).
+Ashlr MD is the Markdown workbench in the
+[AshlrAI open-source ecosystem](https://github.com/ashlrai#the-open-source-ecosystem). An agent can open, edit and export
+Markdown over MCP, then hand it to a person for review. This extension opens recent Markdown files there from Raycast.
+See [Part of Ashlr](https://github.com/ashlrai/ashlr-md/blob/main/README.md#part-of-ashlr).
 
 Agents maintain this extension with the rest of the repository. Phantom
 (`phm improve`) and other coding agents open pull requests and merge them once

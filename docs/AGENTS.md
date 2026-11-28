@@ -14,15 +14,12 @@ Markdown into Ashlr MD the moment your agent writes it.
 > any one to open it instantly. It's the recommended way to keep an eye on an
 > agent's `.md` output without polling the filesystem yourself.
 
-Ashlr MD is the Markdown surface of the Ashlr ecosystem: Phantom and its
-companions, a fully autonomous, code-first, agent-native software factory
-that agents run while the human acts as a passive board member, chasing open
-source RSI (recursive self improvement). Here an agent hands a document to a
+Ashlr MD is the Markdown workbench in the
+[AshlrAI open-source ecosystem](https://github.com/ashlrai#the-open-source-ecosystem). Here an agent hands a document to a
 person and waits for approval. Phantom (`phm companions`, `phm doctor`) and
 Ashlr Stack (`stack doctor --fix`) discover this server through
 `mdopener-mcp --ashlr-handshake`, the same contract that Locus, Lexicon and
-ashlr-plugin implement ([ashlr-handshake.md](./ashlr-handshake.md)). The
-companion tools are listed under
+ashlr-plugin implement ([ashlr-handshake.md](./ashlr-handshake.md)). See
 [Part of Ashlr](../README.md#part-of-ashlr) in the README.
 
 ---

@@ -5,11 +5,10 @@
 > a joy to read, edit, share, and act on. See [`docs/VISION.md`](./docs/VISION.md)
 > for the north star.
 
-Ashlr MD is part of Ashlr. Phantom and its ecosystem form a fully autonomous,
-code-first, agent-native software factory, run by agents with the human as a
-passive board member, chasing open source RSI (recursive self improvement).
-Ashlr MD is the factory's Markdown surface: where an agent hands a document to
-a person. The other tools are listed in [Part of Ashlr](./README.md#part-of-ashlr).
+Ashlr MD is the Markdown workbench in the
+[AshlrAI open-source ecosystem](https://github.com/ashlrai#the-open-source-ecosystem). An agent can open, edit and
+export Markdown over MCP, then hand it to a person for review. See
+[Part of Ashlr](./README.md#part-of-ashlr).
 
 ## The goal loop
 
