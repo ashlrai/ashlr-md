@@ -2574,6 +2574,27 @@ describe("autofix: undescribed image beside a described image quoting its source
     }
   });
 
+  it.each(["\n", "\r\n"])("repairs a touching link without changing its namesake image (%j)", (newline) => {
+    const image = '![draft](<images/draft chart.png?size=2#preview> "Draft chart")';
+    const link = "[draft](#)";
+    const repaired = "[draft](TODO)";
+    const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+
+    for (const imageFirst of [false, true]) {
+      const doc = `See ${imageFirst ? image + link : link + image}.${newline}`;
+      const expected = `See ${imageFirst ? image + repaired : repaired + image}.${newline}`;
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      const { from, to } = violations[0].range!;
+      expect(doc.slice(from.offset, to.offset)).toBe(link);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      expect(applyAllFixes(doc, violations)).toBe(expected);
+      expect(fixAllViolations(doc, violations)).toBe(expected);
+      expect(lintDocument(expected, { rules })).toEqual([]);
+    }
+  });
+
   it.each([
     "\n",
     "\r\n",
