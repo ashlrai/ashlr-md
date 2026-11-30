@@ -1629,6 +1629,25 @@ describe("invalid link beside a valid link", () => {
   });
 });
 
+describe("identical broken links inside and outside a fence", () => {
+  it.each(["\n", "\r\n"])("fixes only the prose link (%j)", (nl) => {
+    const block = ["```markdown", "[draft](#)", "```"].join(nl);
+    const doc = `${block}${nl}${nl}Read [draft](#).${nl}`;
+    const expected = `${block}${nl}${nl}Read [draft](TODO).${nl}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range?.from.offset).toBe(doc.lastIndexOf("[draft](#)"));
+    for (const fix of [applyAllFixes, fixAllViolations]) {
+      const fixed = fix(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    }
+    expect(applyFix(doc, violations[0])).toBe(expected);
+  });
+});
+
 describe("invalid link inside a fenced code block", () => {
   it.each([
     ["````", "```", "\n"],
