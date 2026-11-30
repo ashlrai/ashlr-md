@@ -1005,6 +1005,20 @@ describe("empty-alt image followed by punctuation", () => {
       }
     },
   );
+
+  it("preserves escaped punctuation at the end of the document", () => {
+    const frontmatter = "---\ntitle: Chart\n---\n\n";
+    const doc = `${frontmatter}See ![](images/chart.png)\\).`;
+    const expected = `${frontmatter}See ![TODO: describe image](images/chart.png)\\).`;
+    const violations = lintDocument(doc);
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    const fixed = fixAllViolations(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed)).toEqual([]);
+  });
 });
 
 describe("undescribed image on the last line", () => {
