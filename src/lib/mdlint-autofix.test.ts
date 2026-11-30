@@ -32567,6 +32567,25 @@ describe("invalid link in a task list item", () => {
   });
 });
 
+describe("missing image alt text in a nested task list", () => {
+  it.each(["\n", "\r\n"])("preserves both list levels and the image destination (%j)", (nl) => {
+    const source = 'images/chart%20one.png?year=2026#q4 "Chart"';
+    const image = `![](${source})`;
+    const doc = ["1. Report", `   - [ ] Review ${image} today.`, "   - [x] Done.", ""].join(nl);
+    const expected = ["1. Report", `   - [ ] Review ![TODO: describe image](${source}) today.`, "   - [x] Done.", ""].join(nl);
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    const { from, to } = violations[0].range!;
+    expect(doc.slice(from.offset, to.offset)).toBe(image);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("invalid link inside a fenced code block", () => {
   const invalidLines = ["[draft]()", "[draft](#)", "[draft]( )", "[a](b) and [broken]()"];
   const cases = ["\n", "\r\n"].flatMap((nl) =>
