@@ -32974,6 +32974,25 @@ describe("rule:missing-alt-text empty alt text inside a blockquote", () => {
   });
 });
 
+describe("invalid link in a list item", () => {
+  it.each(["\n", "\r\n"].flatMap((nl) =>
+    ["-", "*", "1.", "   2."].map((marker) => [nl, marker] as const),
+  ))("preserves the list marker and surrounding text (%j, %j)", (nl, marker) => {
+    const rules = [ruleInvalidLinkTarget];
+    const doc = ["Introduction.", "", "- Parent item", `${marker} Read [draft](#) before launch.`, "", "Next paragraph.", ""].join(nl);
+    const expected = ["Introduction.", "", "- Parent item", `${marker} Read [draft](TODO) before launch.`, "", "Next paragraph.", ""].join(nl);
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect(doc.slice(from.offset, to.offset)).toBe("[draft](#)");
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("invalid link in a task list item", () => {
   it.each(["\n", "\r\n"])("preserves the task markers and surrounding text (%j)", (nl) => {
     const rules = [ruleInvalidLinkTarget];
