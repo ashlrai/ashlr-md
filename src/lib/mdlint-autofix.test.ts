@@ -32648,6 +32648,34 @@ describe("invalid-link fix applied twice", () => {
 });
 
 describe("repeated autofix with multiple rules", () => {
+  it.each(["\n", "\r\n"].flatMap((nl) => [
+    [nl, true],
+    [nl, false],
+  ]))("fixes a link and image on separate lines in one pass (%j, link first: %s)", (nl, linkFirst) => {
+    const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+    const link = "Read [draft](#) for details.";
+    const image = 'See ![](images/chart.png "Chart") below.';
+    const fixedLink = "Read [draft](TODO) for details.";
+    const fixedImage = 'See ![TODO: describe image](images/chart.png "Chart") below.';
+    const document = (linkLine: string, imageLine: string) =>
+      ["Intro café 🚀.", ...(linkFirst ? [linkLine, imageLine] : [imageLine, linkLine]), "Keep [guide](./guide.md) unchanged.", ""].join(nl);
+    const doc = document(link, image);
+    const expected = document(fixedLink, fixedImage);
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId).sort()).toEqual([
+      "invalid-link-target",
+      "missing-alt-text",
+    ]);
+    for (const fix of [applyAllFixes, fixAllViolations]) {
+      const fixed = fix(doc, violations);
+      expect(fixed).toBe(expected);
+      const remaining = lintDocument(fixed, { rules });
+      expect(remaining).toEqual([]);
+      expect(fix(fixed, remaining)).toBe(fixed);
+    }
+  });
+
   it.each([
     ["[guide](#) and ![](chart.png)", "[guide](TODO) and ![TODO: describe image](chart.png)"],
     ["![](chart.png) and [guide](#)", "![TODO: describe image](chart.png) and [guide](TODO)"],
