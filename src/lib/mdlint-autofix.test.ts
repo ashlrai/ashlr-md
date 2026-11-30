@@ -122,6 +122,32 @@ describe("invalid link in the middle of a document", () => {
   });
 });
 
+describe("invalid link in a table cell", () => {
+  it.each(["\n", "\r\n"])("repairs the link without changing adjacent cells (%j)", (nl) => {
+    const rules = [ruleInvalidLinkTarget];
+    const rows = [
+      "| Name | Draft | Reference |",
+      "| :--- | :---: | ---: |",
+      "| Café 🚀 | Read [draft](#) today | [guide](./guide.md) |",
+      "| Other | Ready | Keep this cell |",
+      "",
+    ];
+    const doc = rows.join(nl);
+    const expected = rows.map((row, index) =>
+      index === 2 ? "| Café 🚀 | Read [draft](TODO) today | [guide](./guide.md) |" : row,
+    ).join(nl);
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect(doc.slice(from.offset, to.offset)).toBe("[draft](#)");
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("invalid link in a heading", () => {
   it.each(["\n", "\r\n"])("preserves the heading text and surrounding content (%j)", (newline) => {
     const doc = [`# Read the [release guide](#) before launch`, "", "Details follow.", ""].join(newline);
