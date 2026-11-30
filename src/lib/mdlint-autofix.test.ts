@@ -4775,6 +4775,22 @@ describe("rule:invalid-link-target", () => {
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
 
+  it.each(["\\!", "&#33;"])(
+    "preserves the Markdown spelling of trailing punctuation %j",
+    (punctuation) => {
+      const doc = `Read [draft](#)${punctuation}`;
+      const expected = `Read [draft](TODO)${punctuation}`;
+      const rules = [ruleInvalidLinkTarget];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      expect(applyAllFixes(doc, violations)).toBe(expected);
+      expect(fixAllViolations(doc, violations)).toBe(expected);
+      expect(lintDocument(expected, { rules })).toEqual([]);
+    },
+  );
+
   it.each([
     ["parentheses", "(", ")"],
     ["straight double quotes", '"', '"'],
