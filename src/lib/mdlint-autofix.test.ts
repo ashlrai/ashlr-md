@@ -122,6 +122,21 @@ describe("invalid link in the middle of a document", () => {
   });
 });
 
+describe("invalid link in a heading", () => {
+  it.each(["\n", "\r\n"])("preserves the heading text and surrounding content (%j)", (newline) => {
+    const doc = [`# Read the [release guide](#) before launch`, "", "Details follow.", ""].join(newline);
+    const expected = [`# Read the [release guide](TODO) before launch`, "", "Details follow.", ""].join(newline);
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("valid link followed by bare [sic]", () => {
   it.each(["\n", "\r\n"])("preserves both constructs and surrounding text during autofix (%j)", (nl) => {
     const rules = [ruleInvalidLinkTarget];
