@@ -76,6 +76,33 @@ describe("invalid link at the start of a document", () => {
   });
 });
 
+describe("invalid link in the middle of a document", () => {
+  it.each([
+    "\n",
+    "\r\n",
+  ])("changes only the destination on a later line (%j)", (newline) => {
+    const before = ["# Café 🚀", "", "Read the introduction first."].join(newline);
+    const after = [
+      "",
+      "See [guide](./guide.md) for details.",
+      "Final paragraph.",
+      "",
+    ].join(newline);
+    const doc = `${before}${newline}Open [draft](#) now.${newline}${after}`;
+    const expected = `${before}${newline}Open [draft](TODO) now.${newline}${after}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect(doc.slice(from.offset, to.offset)).toBe("[draft](#)");
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("valid link followed by bare [sic]", () => {
   it.each(["\n", "\r\n"])("preserves both constructs and surrounding text during autofix (%j)", (nl) => {
     const rules = [ruleInvalidLinkTarget];
