@@ -37,6 +37,8 @@ const OS_FAST = [
   /^biome\.json$/,
   /^vite\.config\.ts$/,
   /^vitest\.config\.ts$/,
+  /^vitest\.workspace\.ts$/,
+  /^scripts\/ci\/(select|first-failure)\.mjs$/,
   /^tsconfig(\.node)?\.json$/,
   /^package\.json$/,
   /^bun\.lockb?$/,
