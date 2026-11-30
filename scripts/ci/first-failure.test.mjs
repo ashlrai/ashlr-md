@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { annotation, firstBiome, firstBiomeGithub, firstTsc, firstVitest, workflowFile } from './first-failure.mjs';
+import { annotation, firstBiome, firstBiomeGithub, firstTsc, firstVitest, firstVitestText, workflowFile } from './first-failure.mjs';
 
 test('tsc annotation keeps the first file:line and drops the rest', () => {
   const text = [
@@ -92,4 +92,16 @@ test('a Windows vitest path still prints one file and line', () => {
     annotation(diag),
     '::error file=src/lib/sonar-q8-6.test.ts,line=199,col=3::toolPath rejects world-writable system directories too',
   );
+});
+
+test('vitest text keeps the first stack frame when JSON has no assertion', () => {
+  const text = [
+    'FAIL  src/lib/sonar-q8-6.test.ts > toolPath > rejects world-writable system directories on POSIX',
+    'AssertionError: expected',
+    ' ❯ src/lib/sonar-q8-6.test.ts:204:7',
+  ].join('\n');
+  const diag = firstVitestText(text);
+  assert.equal(diag.file, 'src/lib/sonar-q8-6.test.ts');
+  assert.equal(diag.line, '204');
+  assert.match(annotation(diag), /::error file=src\/lib\/sonar-q8-6\.test\.ts,line=204,col=7::/);
 });
