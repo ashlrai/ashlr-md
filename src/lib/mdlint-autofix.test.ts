@@ -357,6 +357,22 @@ describe("image with descriptive alt text", () => {
 
 describe("document with no invalid links or images", () => {
   it.each(["\n", "\r\n"])(
+    "preserves bare [sic] and surrounding prose while fixing a nearby link (%j)",
+    (newline) => {
+      const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+      const doc = `The source says "teh [sic] result"; see [draft]() for context.${newline}`;
+      const expected = `The source says "teh [sic] result"; see [draft](TODO) for context.${newline}`;
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      expect(applyAllFixes(doc, violations)).toBe(expected);
+      expect(fixAllViolations(doc, violations)).toBe(expected);
+      expect(lintDocument(expected, { rules })).toEqual([]);
+    },
+  );
+
+  it.each(["\n", "\r\n"])(
     "preserves a valid link and surrounding Unicode prose unchanged (%j)",
     (newline) => {
       const doc = `前文 🧭 café e\u0301 [ガイド](https://example.com/docs?q=caf%C3%A9#intro)، ثم تابع 👩🏽‍💻${newline}`;
