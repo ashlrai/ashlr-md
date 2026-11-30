@@ -35,6 +35,32 @@ import {
   ruleWikilinkTargetsExist,
 } from "./mdlint";
 
+describe("invalid link at the start of a document", () => {
+  it.each(["\n", "\r\n"])("replaces the href and preserves the complete remainder (%j)", (nl) => {
+    const remainder = [
+      " Continue reading café 🚀.",
+      "",
+      '[guide](./guide.md "Guide")',
+      "```markdown",
+      "[example]()",
+      "```",
+      "Final paragraph.",
+      "",
+    ].join(nl);
+    const doc = `[draft](#)${remainder}`;
+    const expected = `[draft](TODO)${remainder}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range?.from.offset).toBe(0);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("valid link followed by bare [sic]", () => {
   it.each(["\n", "\r\n"])("preserves both constructs and surrounding text during autofix (%j)", (nl) => {
     const rules = [ruleInvalidLinkTarget];
