@@ -111,7 +111,9 @@ function Select-FilenameDialogs($candidates, [int]$targetPid) {
     # also exposes exactly one confirm button (candidates sharing that same button are still one
     # picker). Different edits or different buttons stay ambiguous. Any provider failure returns the candidates unchanged so ambiguity fails closed.
     try {
-        $until = [DateTime]::UtcNow.AddSeconds(5)
+        $pollSeconds = $(Get-Variable -Name FilenamePollSeconds -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
+        if ($null -eq $pollSeconds) { $pollSeconds = 5 }  # tests set 0: one pass, no sleeping
+        $until = [DateTime]::UtcNow.AddSeconds($pollSeconds)
         do {
             $withEdit = @()
             $editKeys = @{}
@@ -131,8 +133,9 @@ function Select-FilenameDialogs($candidates, [int]$targetPid) {
                 }
                 if ($withButton.Count -ge 1 -and $buttonKeys.Count -eq 1) { return @($withButton[0]) }
             }
+            if ([DateTime]::UtcNow -ge $until) { break }
             Start-Sleep -Milliseconds 200
-        } while ([DateTime]::UtcNow -lt $until)
+        } while ($true)
     } catch { }
     return @($candidates)
 }
