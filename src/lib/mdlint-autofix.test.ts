@@ -35,6 +35,24 @@ import {
   ruleWikilinkTargetsExist,
 } from "./mdlint";
 
+describe("valid link followed by bare [sic]", () => {
+  it.each(["\n", "\r\n"])("preserves both constructs and surrounding text during autofix (%j)", (nl) => {
+    const rules = [ruleInvalidLinkTarget];
+    const text = 'Before [the guide](./guide.md "Guide") [sic], keep this wording.';
+    const doc = `${text}${nl}Fix [draft]() here.${nl}`;
+    const expected = `${text}${nl}Fix [draft](TODO) here.${nl}`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    const remaining = lintDocument(expected, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(expected, remaining)).toBe(expected);
+  });
+});
+
 describe("broken link followed by plain prose", () => {
   it.each(["\n", "\r\n"])('fixes a link while preserving bare [sic] on either side (%j)', (newline) => {
     const doc = `Quoted [sic], see [draft](#), then [sic] again.${newline}`;
