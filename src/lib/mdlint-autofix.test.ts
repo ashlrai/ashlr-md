@@ -30761,6 +30761,12 @@ describe("Original PR 1120: autofix preserves [1] prose brackets", () => {
       "![](fig.png)",
     ],
     [
+      "in a list item",
+      "- Noted [1]: ![](fig.png), cf. [2].",
+      "- Noted [1]: ![TODO: describe image](fig.png), cf. [2].",
+      "![](fig.png)",
+    ],
+    [
       "next to a described image whose alt is literally [1]",
       "Plot ![1](ref.png) vs ![](data.png) [1].",
       "Plot ![1](ref.png) vs ![TODO: describe image](data.png) [1].",
