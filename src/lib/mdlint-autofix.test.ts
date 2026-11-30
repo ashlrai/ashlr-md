@@ -226,6 +226,25 @@ describe("whitespace-only image alt text with a titled source", () => {
 });
 
 describe("empty or whitespace-only image description", () => {
+  it.each(["\n", "\r\n"])(
+    "fixes an image at the start of a document without changing the remainder (%j)",
+    (newline) => {
+      const source = 'images/chart.png?year=2026#q4 "Revenue chart"';
+      const remainder = `${newline}${newline}# Report${newline}${newline}Revenue grew. 🧭${newline}- See [details](./details.md)${newline}`;
+      const doc = `![](${source})${remainder}`;
+      const expected = `![TODO: describe image](${source})${remainder}`;
+      const rules = [ruleMissingAltText];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(violations[0].range?.from.offset).toBe(0);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      expect(applyAllFixes(doc, violations)).toBe(expected);
+      expect(fixAllViolations(doc, violations)).toBe(expected);
+      expect(lintDocument(expected, { rules })).toEqual([]);
+    },
+  );
+
   it.each(["\n", "\r\n"].flatMap((newline) => [
     [newline, true],
     [newline, false],
