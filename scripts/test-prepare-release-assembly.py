@@ -51,6 +51,18 @@ class HostedAssemblyTests(unittest.TestCase):
         self.assertEqual(len(self.downloads), 5)
         self.assertIn(900, self.downloads)
 
+    def test_push_release_with_binding_artifact_does_not_download_it(self):
+        path = f'{fixture.REPO}/actions/runs/{fixture.RUN}/artifacts?per_page=100&page=1'
+        data = self.fixture.data[path]
+        row = copy.deepcopy(data['artifacts'][0])
+        row.update(name='release-binding', id=900)
+        data['artifacts'].append(row)
+        data['total_count'] = len(data['artifacts'])
+        self.run_prepare()
+        self.assertEqual(len(self.downloads), 4)
+        self.assertNotIn(900, self.downloads)
+        self.assertFalse((self.directory / 'release-binding.zip').exists())
+
     def test_original_bytes_and_all_live_proofs_are_retained(self):
         evidence = self.run_prepare()
         self.assertEqual(evidence['sha'], fixture.SHA)
