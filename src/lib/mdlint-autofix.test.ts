@@ -168,6 +168,28 @@ describe("whitespace-only image alt text with a titled source", () => {
 });
 
 describe("empty or whitespace-only image description", () => {
+  it.each(["\n", "\r\n"].flatMap((newline) => [
+    [newline, true],
+    [newline, false],
+  ]))("fixes an image next to a valid link without changing the link (%j, image first: %s)", (newline, imageFirst) => {
+    const link = '[release guide](./guide.md?version=2#install "Install guide")';
+    const image = '![](images/chart.png "Chart")';
+    const fixedImage = '![TODO: describe image](images/chart.png "Chart")';
+    const document = (img: string) =>
+      `See ${imageFirst ? `${img}${link}` : `${link}${img}`} for details.${newline}`;
+    const doc = document(image);
+    const expected = document(fixedImage);
+    const rules = [ruleMissingAltText, ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+    expect(applyAllFixes(expected, lintDocument(expected, { rules }))).toBe(expected);
+  });
+
   it.each(["", " ", "\n", "\r\n\r\n"])(
     "preserves plain prose at EOF after an image separated by %j",
     (separator) => {
