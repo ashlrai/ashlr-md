@@ -30,6 +30,9 @@ public static class NativeDialogWindow {
 }
 '@
 $script:nextRuntimeId = 0
+# Ambiguous cases must fail closed at once; the real 5 second control-population poll
+# would add 5 seconds per case and blow the CI step's 1 minute timeout.
+$script:FilenamePollSeconds = 0
 function New-TestWindow([string]$className, [bool]$modal, [bool]$enabled=$true, [int]$ownerPid=123, [array]$children=@(), [int]$nativeWindowHandle=0) {
     $window = [pscustomobject]@{Current=[pscustomobject]@{ProcessId=$ownerPid;ClassName=$className;IsEnabled=$enabled;NativeWindowHandle=$nativeWindowHandle};Modal=$modal;Children=$children;Queries=0}
     $script:nextRuntimeId++
