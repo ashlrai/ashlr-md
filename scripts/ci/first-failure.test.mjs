@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { annotation, firstBiome, firstBiomeGithub, firstTsc, firstVitest } from './first-failure.mjs';
+import { annotation, firstBiome, firstBiomeGithub, firstTsc, firstVitest, workflowFile } from './first-failure.mjs';
 
 test('tsc annotation keeps the first file:line and drops the rest', () => {
   const text = [
@@ -72,4 +72,24 @@ test('vitest annotation uses the first failed test location', () => {
   assert.equal(diag.line, 18);
   assert.equal(diag.message, 'paths join on windows');
   assert.match(annotation(diag), /::error file=src\/path\.test\.ts,line=18,col=3::paths join on windows/);
+});
+
+test('a Windows vitest path still prints one file and line', () => {
+  const report = {
+    testResults: [{
+      name: 'D:\\a\\ashlr-md\\ashlr-md\\src\\lib\\sonar-q8-6.test.ts',
+      assertionResults: [{
+        status: 'failed',
+        fullName: 'toolPath rejects world-writable system directories too',
+        location: { line: 199, column: 3 },
+        failureMessages: ['AssertionError: expected\n    at D:\\a\\ashlr-md\\ashlr-md\\src\\lib\\sonar-q8-6.test.ts:199:3'],
+      }],
+    }],
+  };
+  const diag = firstVitest(report);
+  assert.equal(workflowFile(diag.file), 'src/lib/sonar-q8-6.test.ts');
+  assert.equal(
+    annotation(diag),
+    '::error file=src/lib/sonar-q8-6.test.ts,line=199,col=3::toolPath rejects world-writable system directories too',
+  );
 });

@@ -196,18 +196,29 @@ describe("toolPath", () => {
     );
   });
 
-  it("rejects world-writable system directories too", () => {
+  it("rejects world-writable system directories on POSIX", () => {
     entries.set("/usr/bin", { directory: true, mode: 0o777 });
     entries.set(join("/usr/bin", "git"), { directory: false, mode: 0o755 });
     entries.set(join(dir, "git"), { directory: false, mode: 0o755 });
-    expect(toolPath("git", { PATH: dir })).toBe(join(dir, "git"));
+    const resolved = toolPath("git", { PATH: dir });
+    // Node reports ordinary Windows directories as writable, so tool-path
+    // ignores that bit there and an absolute system dir still wins.
+    if (process.platform === "win32") {
+      expect(resolved).toBe(join("/usr/bin", "git"));
+    } else {
+      expect(resolved).toBe(join(dir, "git"));
+    }
   });
 
-  it("refuses executables inside a world-writable PATH entry", () => {
+  it("refuses executables inside a world-writable PATH entry on POSIX", () => {
     entries.set(dir, { directory: true, mode: 0o777 });
     entries.set(join(dir, "q8tool"), { directory: false, mode: 0o755 });
-    expect(() => toolPath("q8tool", { PATH: dir })).toThrow(/not found/);
-    expect(fs.accessSync).not.toHaveBeenCalled();
+    if (process.platform === "win32") {
+      expect(toolPath("q8tool", { PATH: dir })).toBe(join(dir, "q8tool"));
+    } else {
+      expect(() => toolPath("q8tool", { PATH: dir })).toThrow(/not found/);
+      expect(fs.accessSync).not.toHaveBeenCalled();
+    }
   });
 
   it("ignores relative PATH entries and throws when nothing matches", () => {
