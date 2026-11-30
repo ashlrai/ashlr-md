@@ -271,6 +271,21 @@ describe("empty or whitespace-only image description", () => {
     },
   );
 
+  it("preserves a parent-relative image path when inserting missing alt text", () => {
+    const doc = "![](../assets/charts/revenue.png)";
+    const expected = "![TODO: describe image](../assets/charts/revenue.png)";
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    const remaining = lintDocument(expected, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(expected, remaining)).toBe(expected);
+  });
+
   it("inserts missing alt text on a CRLF line while preserving surrounding text", () => {
     const doc =
       'Opening café paragraph.\r\n\r\nSee ![](images/chart.png "Chart") for details.\r\nClosing paragraph.\r\n';
