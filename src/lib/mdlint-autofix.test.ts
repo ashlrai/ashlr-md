@@ -121,6 +121,31 @@ describe("invalid link at the start of a document", () => {
   });
 });
 
+describe("link-like text inside inline code", () => {
+  it.each(["\n", "\r\n"])("fixes matching links outside code spans with %j line endings", (newline) => {
+    const code = "``[draft](#) and `[draft]()` ``";
+    const doc = `Café [draft](#) ${code} [draft]()${newline}`;
+    const expected = `Café [draft](TODO) ${code} [draft](TODO)${newline}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(lintDocument(code, { rules })).toEqual([]);
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "invalid-link-target",
+      "invalid-link-target",
+    ]);
+    expect(violations.map(({ range }) => range?.from.offset)).toEqual([
+      doc.indexOf("[draft](#)"),
+      doc.lastIndexOf("[draft]()"),
+    ]);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    const remaining = lintDocument(expected, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(expected, remaining)).toBe(expected);
+  });
+});
+
 describe("invalid link in the middle of a document", () => {
   it.each([
     "\n",
