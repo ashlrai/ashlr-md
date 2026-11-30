@@ -143,6 +143,10 @@ test('OS legs run for app, installer, lockfile and workflow changes, not docs', 
     'scripts/install.sh',
     'scripts/build-sidecars.sh',
     'integrations/vscode/package.json',
+    'vitest.workspace.ts',
+    'vitest.config.ts',
+    'scripts/ci/select.mjs',
+    'scripts/ci/first-failure.mjs',
   ]) {
     assert.equal(runOs('pull_request', [file]), true, file);
   }
