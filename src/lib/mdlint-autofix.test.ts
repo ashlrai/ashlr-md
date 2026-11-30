@@ -3080,6 +3080,27 @@ describe("autofix: two undescribed images on one line", () => {
 
 describe("autofix: undescribed images on separate lines", () => {
   it.each([
+    ["  ", "\n"],
+    ["  ", "\r\n"],
+    ["\\", "\n"],
+    ["\\", "\r\n"],
+  ])("fixes both images across a hard break made from %j and %j", (marker, nl) => {
+    const frontmatter = ["---", "title: Gallery", "---", "", ""].join(nl);
+    const lineBreak = `${marker}${nl}`;
+    const doc = `${frontmatter}![](before.png)${lineBreak}![](after.svg)`;
+    const expected = `${frontmatter}![TODO: describe image](before.png)${lineBreak}![TODO: describe image](after.svg)`;
+    const violations = lintDocument(doc);
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "missing-alt-text",
+      "missing-alt-text",
+    ]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed)).toEqual([]);
+  });
+
+  it.each([
     "\n",
     "\r\n",
   ])("fixes adjacent image lines with %j line endings under default rules", (nl) => {
