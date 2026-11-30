@@ -161,6 +161,24 @@ describe("broken link followed by plain prose", () => {
 });
 
 describe("broken link followed by punctuation and a valid link", () => {
+  it.each([".", ",", ";", ":", "!", "?"])(
+    "preserves trailing punctuation %j at the end of the document",
+    (punctuation) => {
+      const doc = `Read [draft](#)${punctuation}`;
+      const expected = `Read [draft](TODO)${punctuation}`;
+      const rules = [ruleInvalidLinkTarget];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      const { from, to } = violations[0].range!;
+      expect(doc.slice(from.offset, to.offset)).toBe("[draft](#)");
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      expect(applyAllFixes(doc, violations)).toBe(expected);
+      expect(fixAllViolations(doc, violations)).toBe(expected);
+      expect(lintDocument(expected, { rules })).toEqual([]);
+    },
+  );
+
   it.each(["\n", "\r\n"])("preserves a valid link inside inline code while fixing a broken link (%j)", (newline) => {
     const code = '`[guide](./guide.md?version=2#install "Install guide")`';
     const doc = `See ${code} and [draft](#).${newline}`;
