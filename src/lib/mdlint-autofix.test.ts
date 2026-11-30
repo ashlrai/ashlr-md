@@ -480,6 +480,25 @@ describe("document with no invalid links or images", () => {
 
 describe("image-like text in inline code", () => {
   it.each(["\n", "\r\n"])(
+    "preserves an image expression in code while fixing an image and a link (%j)",
+    (newline) => {
+      const code = '`![](# "example")`';
+      const doc = `Café ${code} ![](chart.png) [draft](#) 🧭${newline}`;
+      const expected = `Café ${code} ![TODO: describe image](chart.png) [draft](TODO) 🧭${newline}`;
+      const rules = [ruleMissingAltText, ruleInvalidLinkTarget];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId).sort()).toEqual([
+        "invalid-link-target",
+        "missing-alt-text",
+      ]);
+      expect(applyAllFixes(doc, violations)).toBe(expected);
+      expect(fixAllViolations(doc, violations)).toBe(expected);
+      expect(lintDocument(expected, { rules })).toEqual([]);
+    },
+  );
+
+  it.each(["\n", "\r\n"])(
     "preserves code spans while fixing identical real images (%j)",
     (newline) => {
       const rules = [ruleMissingAltText];
