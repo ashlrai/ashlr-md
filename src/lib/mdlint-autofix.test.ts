@@ -35,6 +35,21 @@ import {
   ruleWikilinkTargetsExist,
 } from "./mdlint";
 
+describe("missing image alt text followed by punctuation", () => {
+  it.each([".", ",", "!", "?", ";", ":"])("preserves the following %s", (punctuation) => {
+    const rules = [ruleMissingAltText];
+    const doc = `See ![](chart.png)${punctuation} Continue.\n`;
+    const expected = `See ![TODO: describe image](chart.png)${punctuation} Continue.\n`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("invalid link at the start of a document", () => {
   it.each(["\n", "\r\n"])("replaces the href and preserves the complete remainder (%j)", (nl) => {
     const remainder = [
