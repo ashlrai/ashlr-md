@@ -1599,6 +1599,24 @@ describe("invalid link inside a fenced code block", () => {
 });
 
 describe("invalid link surrounded by Unicode prose", () => {
+  it.each(["\n", "\r\n"].flatMap((nl) => ["#", "?"].map((href) => [nl, href])))(
+    "preserves adjacent Unicode graphemes with line ending %j and destination %j",
+    (nl, href) => {
+      const before = "🇯🇵✈️क्‍ष";
+      const after = "👨‍👩‍👧‍👦e\u0301🇨🇦";
+      const doc = `${before}[guide](${href})${after}${nl}`;
+      const expected = `${before}[guide](TODO)${after}${nl}`;
+      const rules = [ruleInvalidLinkTarget];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      expect(applyAllFixes(doc, violations)).toBe(expected);
+      expect(fixAllViolations(doc, violations)).toBe(expected);
+      expect(lintDocument(expected, { rules })).toEqual([]);
+    },
+  );
+
   it.each(["\n", "\r\n"].flatMap((nl) => ["", "#", "?", " \t "].map((href) => [nl, href])))("preserves Unicode exactly with line ending %j and destination %j", (nl, href) => {
     const before = "👩🏽‍💻 Cafe\u0301 — 日本語：";
     const after = "؛ مرحبا 🌍 e\u0301 fin";
