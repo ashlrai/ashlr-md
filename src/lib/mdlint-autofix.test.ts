@@ -639,7 +639,9 @@ describe("missing image alt text autofix idempotence", () => {
     expect(once).toBe('Before ![TODO: describe image](images/chart.png "Chart") after.\r\n');
     const remaining = lintDocument(once, { rules });
     expect(remaining).toEqual([]);
-    expect(applyAllFixes(once, remaining)).toBe(once);
+    const twice = applyAllFixes(once, remaining);
+    expect(twice).toBe(once);
+    expect(fixAllViolations(once, remaining)).toBe(once);
   });
 });
 
