@@ -6,12 +6,23 @@ import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// Workflow commands treat ":" as syntax, so a Windows path such as D:\a\...
+// drops file and line and the log shows only the message.
+export function workflowFile(file) {
+  const path = String(file ?? '').replaceAll('\\', '/').replace(/^[A-Za-z]:/, '');
+  const rel = path.match(/(?:^|\/)((?:src|test|scripts)\/.+)$/);
+  return rel ? rel[1] : path.replace(/^\/+/, '');
+}
+
 export function annotation(diag) {
   const message = String(diag.message ?? 'failed').replace(/\s+/g, ' ').slice(0, 500);
+  const file = workflowFile(diag.file);
+  const line = diag.line === undefined || diag.line === null || diag.line === '' ? '' : String(diag.line);
+  const col = diag.col === undefined || diag.col === null || diag.col === '' ? '' : String(diag.col);
   const parts = [];
-  if (diag.file) parts.push(`file=${diag.file}`);
-  if (diag.line) parts.push(`line=${diag.line}`);
-  if (diag.col) parts.push(`col=${diag.col}`);
+  if (file) parts.push(`file=${file}`);
+  if (line) parts.push(`line=${line}`);
+  if (col) parts.push(`col=${col}`);
   const loc = parts.length ? ` ${parts.join(',')}` : '';
   return `::error${loc}::${message}`;
 }
