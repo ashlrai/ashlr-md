@@ -32750,6 +32750,31 @@ describe("repeated autofix with multiple rules", () => {
 });
 
 describe("autofix preserves populated link and image descriptions", () => {
+  it.each(["\n", "\r\n"].flatMap((nl) =>
+    [true, false].flatMap((imageFirst) =>
+      ["", "#"].map((destination) => [nl, imageFirst, destination] as const),
+    ),
+  ))("fixes only an invalid link beside a valid image (%j, image first: %s, destination: %j)", (nl, imageFirst, destination) => {
+    const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+    const image = '![Revenue chart](images/chart.png?year=2026#q4 "Chart")';
+    const link = `[draft](${destination})`;
+    const build = (value: string) =>
+      `Before café ${imageFirst ? `${image}${value}` : `${value}${image}`} after. 🧭${nl}`;
+    const doc = build(link);
+    const expected = build("[draft](TODO)");
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect(doc.slice(from.offset, to.offset)).toBe(link);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    const remaining = lintDocument(expected, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(expected, remaining)).toBe(expected);
+  });
+
   it.each(["\n", "\r\n"])("leaves both unchanged when no fixes are needed (%j)", (nl) => {
     const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
     const doc = `Read [Annual report](./report.md "Report") and see ![Revenue chart](chart.png "Chart").${nl}`;
