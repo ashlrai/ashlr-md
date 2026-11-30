@@ -196,19 +196,27 @@ describe("toolPath", () => {
     );
   });
 
-  it("rejects world-writable system directories too", () => {
-    entries.set("/usr/bin", { directory: true, mode: 0o777 });
-    entries.set(join("/usr/bin", "git"), { directory: false, mode: 0o755 });
-    entries.set(join(dir, "git"), { directory: false, mode: 0o755 });
-    expect(toolPath("git", { PATH: dir })).toBe(join(dir, "git"));
-  });
+  // win32 skips the mode check and '/usr/bin' is absolute, so this cannot hold.
+  it.skipIf(process.platform === "win32")(
+    "rejects world-writable system directories too",
+    () => {
+      entries.set("/usr/bin", { directory: true, mode: 0o777 });
+      entries.set(join("/usr/bin", "git"), { directory: false, mode: 0o755 });
+      entries.set(join(dir, "git"), { directory: false, mode: 0o755 });
+      expect(toolPath("git", { PATH: dir })).toBe(join(dir, "git"));
+    },
+  );
 
-  it("refuses executables inside a world-writable PATH entry", () => {
-    entries.set(dir, { directory: true, mode: 0o777 });
-    entries.set(join(dir, "q8tool"), { directory: false, mode: 0o755 });
-    expect(() => toolPath("q8tool", { PATH: dir })).toThrow(/not found/);
-    expect(fs.accessSync).not.toHaveBeenCalled();
-  });
+  // On win32 dirIsUsable skips mode bits, so a world-writable PATH entry stays usable.
+  it.skipIf(process.platform === "win32")(
+    "refuses executables inside a world-writable PATH entry",
+    () => {
+      entries.set(dir, { directory: true, mode: 0o777 });
+      entries.set(join(dir, "q8tool"), { directory: false, mode: 0o755 });
+      expect(() => toolPath("q8tool", { PATH: dir })).toThrow(/not found/);
+      expect(fs.accessSync).not.toHaveBeenCalled();
+    },
+  );
 
   it("ignores relative PATH entries and throws when nothing matches", () => {
     entries.set(".", { directory: true, mode: 0o755 });
