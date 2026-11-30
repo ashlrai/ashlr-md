@@ -35,6 +35,25 @@ import {
   ruleWikilinkTargetsExist,
 } from "./mdlint";
 
+describe("missing image alt text on a later line", () => {
+  it.each(["\n", "\r\n"])("changes only the real image with %j line endings", (newline) => {
+    const image = "![](chart.png)";
+    const lines = ["Report", "", "```md", image, "```", "", `See ${image} below.`, "End.", ""];
+    const doc = lines.join(newline);
+    const expected = lines.map((line, index) =>
+      index === 6 ? "See ![TODO: describe image](chart.png) below." : line,
+    ).join(newline);
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("missing image alt text followed by punctuation", () => {
   it.each([".", ",", "!", "?", ";", ":"])("preserves the following %s", (punctuation) => {
     const rules = [ruleMissingAltText];
