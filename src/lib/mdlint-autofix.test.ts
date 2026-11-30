@@ -32156,6 +32156,18 @@ describe("autofix: valid absolute links", () => {
 
 
 describe("autofix: Unicode image paths", () => {
+  it.each(["\n", "\r\n"])("preserves Unicode prose around whitespace-only alt text (%j)", (nl) => {
+    const doc = `星 café\u0301 🚀 ![ \t](chart.png) 🧭 nai\u0308ve 終${nl}`;
+    const expected = `星 café\u0301 🚀 ![TODO: describe image](chart.png) 🧭 nai\u0308ve 終${nl}`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"])("preserves multibyte text before the intended image (%j)", (nl) => {
     const prefix = "東京 café cafe\u0301 🚀 ";
     const image = "![](chart.png)";
