@@ -94,6 +94,10 @@ def prepare(tag, sha, run_id, attempt, *, env, api=provenance.fetch, download=do
             name = artifact['name']
             if not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', name):
                 fail('invalid artifact filename')
+            if name == 'release-binding' and run.get('event') != 'workflow_dispatch':
+                # A push-triggered run also uploads this prepare binding, but only
+                # dispatch provenance reads it; the inventory below excludes it.
+                continue
             destination = directory / (name + '.zip')
             download(artifact, destination)
             if not stat.S_ISREG(destination.lstat().st_mode):
