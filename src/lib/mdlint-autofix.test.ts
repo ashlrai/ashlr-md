@@ -1714,6 +1714,27 @@ describe("autofix on a document without links or images", () => {
   });
 });
 
+describe("autofix on a document with only valid links and images", () => {
+  it.each(["\n", "\r\n"])("preserves a document without a final newline (%j)", (nl) => {
+    const doc = [
+      "---",
+      "title: Report",
+      "---",
+      "",
+      "# Report",
+      "",
+      '[Read the guide](./guide.md?version=2#install "Install guide").',
+      '![Revenue chart](images/revenue%20chart.png "Quarterly revenue")',
+      "[Visit the site](https://example.com) and ![Logo](images/logo.svg)",
+    ].join(nl);
+    const violations = lintDocument(doc);
+
+    expect(violations).toEqual([]);
+    expect(applyAllFixes(doc, violations)).toBe(doc);
+    expect(fixAllViolations(doc, violations)).toBe(doc);
+  });
+});
+
 
 describe("autofix preserves a described image with an absolute URL", () => {
   it.each(["\n", "\r\n"])("leaves the image and surrounding text unchanged (%j)", (nl) => {
