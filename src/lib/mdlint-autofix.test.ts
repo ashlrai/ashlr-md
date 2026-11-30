@@ -1579,6 +1579,22 @@ describe("autofix preserves [TODO] in prose", () => {
 });
 
 describe("invalid-link autofix across separate lines", () => {
+  it.each(["\n", "\r\n"])(
+    "preserves a Markdown hard line break between two repaired links (%j)",
+    (newline) => {
+      const doc = `[draft](#)  ${newline}[guide]()`;
+      const expected = `[draft](TODO)  ${newline}[guide](TODO)`;
+      const rules = [ruleInvalidLinkTarget];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations).toHaveLength(2);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(fixAllViolations(doc, violations)).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
+
   it.each(["\n", "\r\n"])("fixes two invalid links on adjacent lines without changing their text (%j)", (nl) => {
     const doc = `---${nl}title: Guide${nl}---${nl}${nl}Read [first]() now.${nl}Then see [second](#), please.${nl}`;
     const expected = `---${nl}title: Guide${nl}---${nl}${nl}Read [first](TODO) now.${nl}Then see [second](TODO), please.${nl}`;
