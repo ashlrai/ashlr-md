@@ -36,6 +36,19 @@ import {
 } from "./mdlint";
 
 describe("broken link followed by plain prose", () => {
+  it.each(["\n", "\r\n"])('fixes a link while preserving bare [sic] on either side (%j)', (newline) => {
+    const doc = `Quoted [sic], see [draft](#), then [sic] again.${newline}`;
+    const expected = `Quoted [sic], see [draft](TODO), then [sic] again.${newline}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each([" ", "\t", " \t "])(
     "replaces a whitespace-only destination %j while preserving the label and prose",
     (destination) => {
