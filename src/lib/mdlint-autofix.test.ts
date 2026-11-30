@@ -54,6 +54,30 @@ describe("missing image alt text on a later line", () => {
   });
 });
 
+describe("image-like text inside inline code", () => {
+  it.each(["\n", "\r\n"])("preserves code spans while fixing matching images outside them (%j)", (nl) => {
+    const image = "![](chart.png)";
+    const code = "``![](chart.png) and `![ ](other.png)` and ![][chart]``";
+    const doc = `Café ${image} ${code} ${image}.${nl}${nl}[chart]: chart.png${nl}`;
+    const expected = `Café ![TODO: describe image](chart.png) ${code} ![TODO: describe image](chart.png).${nl}${nl}[chart]: chart.png${nl}`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(lintDocument(code, { rules })).toEqual([]);
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text", "missing-alt-text"]);
+    expect(violations.map(({ range }) => range?.from.offset)).toEqual([
+      doc.indexOf(image),
+      doc.lastIndexOf(image),
+    ]);
+    expect(applyFix(doc, violations[0])).toBe(doc.replace(image, "![TODO: describe image](chart.png)"));
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    const remaining = lintDocument(expected, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(expected, remaining)).toBe(expected);
+  });
+});
+
 describe("image-like text inside fenced code", () => {
   it.each(["\n", "\r\n"].flatMap((nl) =>
     ["```", "~~~", "````"].map((fence) => [nl, fence] as const),
