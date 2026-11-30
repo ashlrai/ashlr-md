@@ -117,6 +117,20 @@ describe("broken link followed by plain prose", () => {
 });
 
 describe("broken link followed by punctuation and a valid link", () => {
+  it.each(["\n", "\r\n"])("preserves a valid link inside inline code while fixing a broken link (%j)", (newline) => {
+    const code = '`[guide](./guide.md?version=2#install "Install guide")`';
+    const doc = `See ${code} and [draft](#).${newline}`;
+    const expected = `See ${code} and [draft](TODO).${newline}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each([
     "",
     " ",
