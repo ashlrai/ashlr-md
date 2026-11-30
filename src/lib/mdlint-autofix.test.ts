@@ -1081,6 +1081,33 @@ describe("two invalid links on one line", () => {
     expect(fixAllViolations(doc, violations)).toBe(expected);
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
+
+  it("repairs both destinations in a footnote and preserves the hard break", () => {
+    const rules = [ruleInvalidLinkTarget];
+    const doc = [
+      "See the note[^draft].",
+      "",
+      "[^draft]: For café setup, read [the guide](), then [the notes](#).  ",
+      "    Keep this continuation.",
+      "",
+    ].join("\r\n");
+    const expected = [
+      "See the note[^draft].",
+      "",
+      "[^draft]: For café setup, read [the guide](TODO), then [the notes](TODO).  ",
+      "    Keep this continuation.",
+      "",
+    ].join("\r\n");
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "invalid-link-target",
+      "invalid-link-target",
+    ]);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
 });
 
 describe("invalid link beside a valid link", () => {
