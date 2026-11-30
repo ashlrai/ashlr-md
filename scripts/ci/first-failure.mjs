@@ -102,6 +102,7 @@ export function main(env = process.env) {
   const vitest = run(args);
   if (vitest.error) return die(null, `unit tests could not start: ${vitest.error.message}`);
   if (vitest.status === 0) return 0;
+  const text = `${vitest.stdout ?? ''}\n${vitest.stderr ?? ''}`;
   let report = null;
   if (existsSync(output)) {
     try {
@@ -110,7 +111,21 @@ export function main(env = process.env) {
       report = null;
     }
   }
-  return die(report ? firstVitest(report) : null, 'unit tests failed');
+  return die(firstVitest(report) ?? firstVitestText(text), 'unit tests failed');
+}
+
+export function firstVitestText(text) {
+  const arrow = String(text).match(/❯\s+((?:[A-Za-z]:)?[^\s:]+\.(?:ts|tsx|js|mjs)):(\d+):(\d+)/);
+  const stack = String(text).match(/((?:[A-Za-z]:)?[^:\n()]+\.(?:ts|tsx|js|mjs)):(\d+):(\d+)/);
+  const hit = arrow ?? stack;
+  if (!hit) return null;
+  const title = String(text).match(/FAIL\s+\S+\s+>\s+(.+)/);
+  return {
+    file: hit[1],
+    line: hit[2],
+    col: hit[3],
+    message: title?.[1]?.trim() || 'failed test',
+  };
 }
 
 if (process.argv[1] && process.argv[1].endsWith('first-failure.mjs')) {
