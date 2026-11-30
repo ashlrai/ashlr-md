@@ -54,6 +54,32 @@ describe("missing image alt text on a later line", () => {
   });
 });
 
+describe("image-like text inside fenced code", () => {
+  it.each(["\n", "\r\n"].flatMap((nl) =>
+    ["```", "~~~", "````"].map((fence) => [nl, fence] as const),
+  ))("preserves the fence while fixing an outside image (%j, %s)", (nl, fence) => {
+    const rules = [ruleMissingAltText];
+    const block = [
+      `${fence}markdown`,
+      "![](chart.png)",
+      '![ ](images/chart.png "Chart")',
+      "![][chart]",
+      fence,
+    ].join(nl);
+    const doc = `${block}${nl}${nl}See ![](chart.png) below.${nl}`;
+    const expected = `${block}${nl}${nl}See ![TODO: describe image](chart.png) below.${nl}`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(lintDocument(block, { rules })).toEqual([]);
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(violations[0].range?.from.offset).toBe(doc.lastIndexOf("![](chart.png)"));
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("missing image alt text followed by punctuation", () => {
   it.each([".", ",", "!", "?", ";", ":"])("preserves the following %s", (punctuation) => {
     const rules = [ruleMissingAltText];
