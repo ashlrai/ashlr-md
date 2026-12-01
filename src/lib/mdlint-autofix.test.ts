@@ -1511,6 +1511,24 @@ describe("two undescribed images on one line", () => {
     expect(lintDocument(fixed, { rules })).toEqual([]);
     expect(applyAllFixes(fixed, lintDocument(fixed, { rules }))).toBe(fixed);
   });
+
+  it("fills both linked images without changing their links or surrounding prose", () => {
+    const doc =
+      'Compare [![](chart.png)](./results.md) with [![ ](map.svg)](./routes.md "Routes"), then continue.';
+    const expected =
+      'Compare [![TODO: describe image](chart.png)](./results.md) with [![TODO: describe image](map.svg)](./routes.md "Routes"), then continue.';
+    const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "missing-alt-text",
+      "missing-alt-text",
+    ]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
 });
 
 describe("undescribed image surrounded by Unicode prose", () => {
