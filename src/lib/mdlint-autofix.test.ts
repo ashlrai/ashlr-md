@@ -35,6 +35,28 @@ import {
   ruleWikilinkTargetsExist,
 } from "./mdlint";
 
+describe("missing image alt text in a nested list", () => {
+  it.each(["\n", "\r\n"])("preserves indentation and the image source (%j)", (newline) => {
+    const doc = [
+      "- Parent",
+      "  - Child",
+      '    - See ![](../images/chart.png?size=2#preview "Chart") here.',
+      "  - Sibling",
+      "- Next",
+      "",
+    ].join(newline);
+    const expected = doc.replace("![](", "![TODO: describe image](");
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("missing image alt text on a later line", () => {
   it.each(["\n", "\r\n"])("changes only the real image with %j line endings", (newline) => {
     const image = "![](chart.png)";
