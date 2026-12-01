@@ -19789,6 +19789,21 @@ describe("autofix: [sic] prose preservation", () => {
     expect(fix(doc)).toBe('Said "wich" [sic] again.\nNext line.\n');
   });
 
+  it("preserves bare [sic] in emphasized prose between two repaired links", () => {
+    const prose = "she wrote *recieve [sic] the package* in the memo";
+    const doc = `See [draft](), where ${prose}, and [notes](#).\n`;
+    const expected = `See [draft](TODO), where ${prose}, and [notes](TODO).\n`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "invalid-link-target",
+      "invalid-link-target",
+    ]);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(fix(expected)).toBe(expected);
+  });
+
   it("leaves [sic] in a heading, quote, list item and code span unchanged while fixing the invalid links beside them", () => {
     const doc = [
       '## He said "teh" [sic]',
