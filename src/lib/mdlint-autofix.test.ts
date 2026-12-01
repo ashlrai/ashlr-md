@@ -167,6 +167,25 @@ describe("invalid link at the start of a document", () => {
   });
 });
 
+describe("invalid link at the start of a paragraph", () => {
+  it.each(["\n", "\r\n"].flatMap((nl) =>
+    ["", "#"].map((href) => [nl, href] as const),
+  ))("preserves following text (newline %j, href %j)", (nl, href) => {
+    const before = `---${nl}title: Guide${nl}---${nl}${nl}Earlier paragraph.${nl}${nl}`;
+    const after = ` continues with café 🚀 and [a guide](./guide.md).${nl}More text follows.${nl}`;
+    const doc = `${before}[draft](${href})${after}`;
+    const expected = `${before}[draft](TODO)${after}`;
+    const violations = lintDocument(doc);
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range?.from.offset).toBe(before.length);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected)).toEqual([]);
+  });
+});
+
 describe("link-like text inside inline code", () => {
   it.each(["\n", "\r\n"])("fixes matching links outside code spans with %j line endings", (newline) => {
     const code = "``[draft](#) and `[draft]()` ``";
