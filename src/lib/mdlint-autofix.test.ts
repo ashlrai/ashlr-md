@@ -33301,6 +33301,21 @@ describe("missing image alt text in a nested task list", () => {
   });
 });
 
+describe("missing image alt text at the start of a paragraph", () => {
+  it.each(["\n", "\r\n"])("inserts the placeholder and preserves following text (%j)", (nl) => {
+    const doc = `Intro.${nl}${nl}![](chart.png) shows quarterly results.${nl}More detail follows.${nl}`;
+    const expected = `Intro.${nl}${nl}![TODO: describe image](chart.png) shows quarterly results.${nl}More detail follows.${nl}`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("invalid link inside a fenced code block", () => {
   const invalidLines = ["[draft]()", "[draft](#)", "[draft]( )", "[a](b) and [broken]()"];
   const cases = ["\n", "\r\n"].flatMap((nl) =>
