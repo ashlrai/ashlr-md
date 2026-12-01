@@ -197,6 +197,24 @@ describe("invalid link in the middle of a document", () => {
   });
 });
 
+describe("invalid link at the end of a document without a final newline", () => {
+  it.each(["\n", "\r\n"])("replaces the href without adding a newline (%j)", (newline) => {
+    const doc = ["# Café 🚀", "", "Read [draft](#)"].join(newline);
+    const expected = ["# Café 🚀", "", "Read [draft](TODO)"].join(newline);
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect(doc.slice(from.offset, to.offset)).toBe("[draft](#)");
+    expect(to.offset).toBe(doc.length);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("invalid link in a table cell", () => {
   it.each(["\n", "\r\n"])("repairs the link without changing adjacent cells (%j)", (nl) => {
     const rules = [ruleInvalidLinkTarget];
