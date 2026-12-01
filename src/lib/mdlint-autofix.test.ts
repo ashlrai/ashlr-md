@@ -29534,6 +29534,25 @@ describe("autofix: numbered bracketed prose", () => {
     expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
     expect(applyAllFixes(doc, violations)).toBe("Note [1] and [draft](TODO) here.\n");
   });
+
+  it.each(["\n", "\r\n"])(
+    "preserves a bare [1] reference between a URL and a broken link (%j)",
+    (newline) => {
+      const url = "https://example.com/results";
+      const frontmatter = ["---", "title: Results", "---", "", ""].join(newline);
+      const doc = `${frontmatter}Compare ${url} with study [1], then read [draft]().${newline}`;
+      const expected = `${frontmatter}Compare [${url}](${url}) with study [1], then read [draft](TODO).${newline}`;
+      const violations = lintDocument(doc);
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+        "no-bare-urls",
+        "invalid-link-target",
+      ]);
+      expect(applyAllFixes(doc, violations)).toBe(expected);
+      expect(fixAllViolations(doc, violations)).toBe(expected);
+      expect(lintDocument(expected)).toEqual([]);
+    },
+  );
 });
 
 
