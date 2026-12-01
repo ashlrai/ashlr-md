@@ -6273,9 +6273,12 @@ describe("rule:invalid-link-target", () => {
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
 
-  it("replaces a whitespace-only href with TODO while preserving the link text", () => {
-    const doc =
-      "---\ntitle: Guide\n---\n\nRead [café guide](   ) and [reference](./guide.md).\n";
+  it.each([
+    "   ",
+    " \t\u00a0\u2003 ",
+  ])("replaces a whitespace-only href %j with TODO while preserving the link text", (href) => {
+    const link = `[café guide](${href})`;
+    const doc = `---\ntitle: Guide\n---\n\nRead ${link} and [reference](./guide.md).\n`;
     const expected =
       "---\ntitle: Guide\n---\n\nRead [café guide](TODO) and [reference](./guide.md).\n";
     const violations = lintDocument(doc);
@@ -6283,11 +6286,13 @@ describe("rule:invalid-link-target", () => {
     expect(violations).toHaveLength(1);
     expect(violations[0].ruleId).toBe("invalid-link-target");
     const { from, to } = violations[0].range!;
-    expect(doc.slice(from.offset, to.offset)).toBe("[café guide](   )");
+    expect(doc.slice(from.offset, to.offset)).toBe(link);
     expect(violations[0].fix).not.toBeNull();
     expect(applyFix(doc, violations[0])).toBe(expected);
     expect(applyAllFixes(doc, violations)).toBe(expected);
-    expect(lintDocument(expected)).toEqual([]);
+    const fixed = fixAllViolations(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed)).toEqual([]);
   });
 
   it("replaces a whitespace-only destination with TODO and keeps a label that has emphasis and punctuation", () => {
