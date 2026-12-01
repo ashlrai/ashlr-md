@@ -2047,6 +2047,23 @@ describe("autofix preserves [sic] in prose", () => {
 });
 
 describe("autofix preserves [TODO] in prose", () => {
+  it.each(["\n", "\r\n"])("preserves a bare note between fixes on the same line (%j)", (nl) => {
+    const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+    const doc = `Read [draft]() before [TODO], then inspect ![](chart.png) afterward.${nl}`;
+    const expected = `Read [draft](TODO) before [TODO], then inspect ![TODO: describe image](chart.png) afterward.${nl}`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "invalid-link-target",
+      "missing-alt-text",
+    ]);
+    for (const fix of [applyAllFixes, fixAllViolations]) {
+      const fixed = fix(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    }
+  });
+
   it.each([
     "",
     "#",
