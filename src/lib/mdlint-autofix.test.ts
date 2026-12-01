@@ -223,6 +223,31 @@ describe("invalid link in a table cell", () => {
   });
 });
 
+describe("invalid link in a blockquote", () => {
+  it.each(["\n", "\r\n"])("preserves the quote and surrounding text (%j)", (newline) => {
+    const doc = [
+      "Introduction.",
+      "",
+      "> Before the [draft](#), keep reading.",
+      "> A second quoted line.",
+      "",
+      "Closing paragraph.",
+      "",
+    ].join(newline);
+    const expected = doc.replace("[draft](#)", "[draft](TODO)");
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect(doc.slice(from.offset, to.offset)).toBe("[draft](#)");
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+});
+
 describe("invalid link in a heading", () => {
   it.each(["\n", "\r\n"])("preserves the heading text and surrounding content (%j)", (newline) => {
     const doc = [`# Read the [release guide](#) before launch`, "", "Details follow.", ""].join(newline);
