@@ -33133,6 +33133,34 @@ describe("rule:missing-alt-text empty alt text inside a blockquote", () => {
 });
 
 describe("invalid link in a list item", () => {
+  it.each(["\n", "\r\n"])("preserves a nested list and its surrounding text (%j)", (nl) => {
+    const rules = [ruleInvalidLinkTarget];
+    const lines = [
+      "Before the list.",
+      "",
+      "1. Parent item",
+      "   - First child",
+      "     - Read [draft](#) before launch.",
+      "       Keep this continuation.",
+      "   - Second child with [guide](./guide.md).",
+      "2. Next parent",
+      "",
+      "After the list.",
+      "",
+    ];
+    const doc = lines.join(nl);
+    const expected = lines.map((line, index) =>
+      index === 4 ? "     - Read [draft](TODO) before launch." : line,
+    ).join(nl);
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(fixAllViolations(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"].flatMap((nl) =>
     ["-", "*", "1.", "   2."].map((marker) => [nl, marker] as const),
   ))("preserves the list marker and surrounding text (%j, %j)", (nl, marker) => {
