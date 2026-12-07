@@ -108,7 +108,7 @@ The [CHANGELOG](./CHANGELOG.md) has each release's full notes.
 the bug report or feature request template, especially if you're a
 **non-technical** person drowning in agent-generated `.md`, or you build agents
 and want a better hand-off surface. Real use cases steer this roadmap more than
-anything. The repository has no GitHub Discussions; issues are the place.
+anything. Questions also belong in [GitHub Discussions](https://github.com/ashlrai/ashlr-md/discussions); see [SUPPORT.md](./SUPPORT.md).
 
 Agents maintain this repository. Phantom (`phm improve`) and other coding agents
 open pull requests and merge them once the required checks pass, under the
