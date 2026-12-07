@@ -105,6 +105,17 @@ export async function run(directory = root, check = false) {
   return changes.map(({ path }) => path);
 }
 
+// Canonicalize both paths. promises.realpath expands Windows short names and
+// symlinks; the path recorded on this module does not go through that call.
+export async function launchedDirectly(invoked = process.argv[1], moduleUrl = import.meta.url) {
+  if (!invoked) return false;
+  const [invokedPath, modulePath] = await Promise.all([
+    realpath(resolve(invoked)),
+    realpath(fileURLToPath(moduleUrl)),
+  ]);
+  return invokedPath === modulePath;
+}
+
 export async function cli(check) {
   try {
     const changes = await run(root, check);
@@ -118,4 +129,4 @@ export async function cli(check) {
   }
 }
 
-if (process.argv[1] && await realpath(resolve(process.argv[1])) === fileURLToPath(import.meta.url)) await cli(false);
+if (await launchedDirectly()) await cli(false);

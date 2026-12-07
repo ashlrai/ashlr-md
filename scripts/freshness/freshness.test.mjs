@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, mkdir, writeFile, readFile, cp, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, cp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { blocks, regenerate, root, run, sources } from './sync.mjs';
+import { blocks, launchedDirectly, regenerate, root, run, sources } from './sync.mjs';
 
 const expected = {
   'version-badge': 'release-0.4.0-0969da.svg',
@@ -32,6 +33,37 @@ test('rejects malformed, unknown, nested and unmatched markers', () => {
     '<!-- fresh:begin version-badge -->', '<!-- fresh:begin version-badge-->',
     '<!-- fresh:begin version-badge -->\n<!-- fresh:begin version-table -->',
   ]) assert.throws(() => regenerate(source, blocks({ publishedVersion: '0.4.0' }), 'fixture.md'), /fixture.md:/);
+});
+
+async function aliasDirectory(target, link) {
+  try {
+    await symlink(target, link, 'dir');
+  } catch (error) {
+    if (error?.code !== 'EPERM') throw error;
+    await symlink(target, link, 'junction');
+  }
+}
+
+test('direct launch canonicalizes both the invoked path and this module', async (t) => {
+  const directory = await mkdtemp(resolve(tmpdir(), 'md-release-freshness-'));
+  const realDir = resolve(directory, 'real');
+  const via = resolve(directory, 'via');
+  t.after(async () => {
+    await rm(via, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
+  });
+  await mkdir(realDir);
+  const target = resolve(realDir, 'target.mjs');
+  const other = resolve(directory, 'other.mjs');
+  await writeFile(target, '');
+  await writeFile(other, '');
+  await aliasDirectory(realDir, via);
+  const alias = resolve(via, 'target.mjs');
+  const aliasUrl = pathToFileURL(alias).href;
+  assert.equal(await launchedDirectly(alias, aliasUrl), true);
+  assert.equal(await launchedDirectly(target, aliasUrl), true);
+  assert.equal(await launchedDirectly(other, aliasUrl), false);
+  assert.equal(await launchedDirectly('', aliasUrl), false);
 });
 
 async function fixture(t) {
