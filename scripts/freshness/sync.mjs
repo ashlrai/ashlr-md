@@ -36,7 +36,7 @@ export async function sources(directory) {
 export function blocks({ publishedVersion: version, publishedDate: date }) {
   const url = `${releaseUrl}${version}`;
   return {
-    'version-badge': `[![Release: ${version}](https://img.shields.io/badge/release-${version}-0969da.svg)](${url})`,
+    'version-badge': '[![Release](https://img.shields.io/github/v/release/ashlrai/ashlr-md)](https://github.com/ashlrai/ashlr-md/releases/latest)',
     'install-snippet': `Download the desired release from [Releases](https://github.com/ashlrai/ashlr-md/releases/latest), replace \`X.Y.Z\` with that download's version, then run the Windows silent installer:\n\n\`\`\`bat\nAshlr_MD_X.Y.Z_x64-setup.exe /S\n\`\`\``,
     'version-table': `| Component | Released version |\n|---|---|\n| Desktop app | ${version} |\n| CLI and MCP sidecars (bundled) | ${version} |\n\nReleased ${date}. [Release notes and downloads](${url}).`,
     'example-release-page': `Example release page for automation (resolve and verify the matching artifact before installing):\n\n\`\`\`sh\nASHLR_MD_RELEASE='https://github.com/ashlrai/ashlr-md/releases/latest'\n\`\`\``,
