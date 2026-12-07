@@ -33,8 +33,10 @@ the same path: a pull request that passes the
   signing secrets), so pick one that does not.
 - **Your own bug or idea.**
   [Open an issue](https://github.com/ashlrai/ashlr-md/issues/new/choose) with
-  the bug report or feature request template, or send the pull request
-  directly. The repository has no GitHub Discussions.
+  the bug report or feature request template, start a
+  [GitHub Discussion](https://github.com/ashlrai/ashlr-md/discussions), or send
+  the pull request directly. Questions and bug reports are also covered in
+  [SUPPORT.md](./SUPPORT.md).
 
 ## Install
 
