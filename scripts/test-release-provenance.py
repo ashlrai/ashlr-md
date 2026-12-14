@@ -60,7 +60,7 @@ class ProvenanceTests(unittest.TestCase):
                                  'Rust clippy (workspace, Linux)', 'Rust tests (workspace)'],
             'macOS full suite': ['Rust check (workspace)', 'Rust clippy (workspace)'],
             'Check (Linux)': ['Require every needed job'],
-            'Typecheck, lint, crypto policy': [], 'Secret scan (diff)': [], 'Secret-shape scan': [],
+            'Typecheck, lint, unit tests, crypto policy': [], 'Secret scan (diff)': [], 'Secret-shape scan': [],
         }
         ci_jobs = [{'id':101+n, 'run_id':CI, 'run_attempt':1, 'head_sha':SHA, 'name':name,
                     'status':'completed', 'conclusion':'success',
@@ -270,7 +270,7 @@ class ProvenanceTests(unittest.TestCase):
         self.use_push_ci()
         self.data[f'{REPO}/actions/runs/{CI}/attempts/1/jobs?per_page=100&page=1'] = {
             'total_count':1, 'jobs':[{'id':501,'run_id':CI,'run_attempt':1,'head_sha':SHA,
-                                    'name':'Typecheck, lint, crypto policy','status':'completed','conclusion':'success'}]}
+                                    'name':'Typecheck, lint, unit tests, crypto policy','status':'completed','conclusion':'success'}]}
         with self.assertRaisesRegex(ValueError, 'no successful exact-SHA'): self.verify()
     def test_annotated_tag_peels_to_expected_sha(self):
         tagsha = 'c' * 40

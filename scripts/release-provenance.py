@@ -23,7 +23,7 @@ CI_STEPS = {
     # This role checks/clippies macOS code. It does not run macOS runtime tests.
     'macOS full suite': ('Rust check (workspace)', 'Rust clippy (workspace)'),
     'Check (Linux)': ('Require every needed job',),
-    'Typecheck, lint, crypto policy': (),
+    'Typecheck, lint, unit tests, crypto policy': (),
     'Secret scan (diff)': (),
     'Secret-shape scan': (),
 }
