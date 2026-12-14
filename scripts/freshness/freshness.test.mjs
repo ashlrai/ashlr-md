@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { blocks, launchedDirectly, regenerate, root, run, sources } from './sync.mjs';
 
 const expected = {
-  'version-badge': 'release-0.4.0-0969da.svg',
+  'version-badge': 'https://img.shields.io/github/v/release/ashlrai/ashlr-md',
   'install-snippet': 'Ashlr_MD_X.Y.Z_x64-setup.exe /S',
   'version-table': '| Desktop app | 0.4.0 |',
   'example-release-page': "ASHLR_MD_RELEASE='https://github.com/ashlrai/ashlr-md/releases/latest'",
@@ -106,7 +106,7 @@ test('a dated future source build does not publish it or change runtime version'
   assert.deepEqual(await sources(directory), { sourceVersion: '0.5.0', publishedVersion: '0.4.0', publishedDate: '2026-06-06' });
   await run(directory);
   assert.deepEqual(await run(directory, true), []);
-  assert.match(await read('README.md'), /release-0\.4\.0/);
+  assert.match(await read('README.md'), /github\/v\/release\/ashlrai\/ashlr-md/);
   assert.match(await read('CHANGELOG.md'), /Desktop app \| 0\.4\.0/);
   const html = await read('landing/index.html');
   assert.match(html, /href="https:\/\/github\.com\/ashlrai\/ashlr-md\/releases\/tag\/v0\.4\.0"/);
@@ -123,7 +123,7 @@ test('a dated future source build does not publish it or change runtime version'
   await run(directory);
   assert.deepEqual(await run(directory, true), []);
   assert.match(await read('landing/index.html'), /releases\/tag\/v0\.5\.0/);
-  assert.match(await read('README.md'), /release-0\.5\.0/);
+  assert.match(await read('README.md'), /github\/v\/release\/ashlrai\/ashlr-md/);
 });
 
 test('invalid or ambiguous receipts fail before any write', async (t) => {
