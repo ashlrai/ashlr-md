@@ -15,7 +15,7 @@ on:
   schedule:
     # Daily full suite at 04:23 ET (08:23 UTC), staggered from the other repos'
     # daily runs so the macOS job does not queue behind them (RQ-DAILY-15).
-    - cron: "23 * * * *"
+    - cron: "23 8 * * *"
   workflow_dispatch:
 
 # Cancel superseded PR runs; never cancel a queue or scheduled run.
