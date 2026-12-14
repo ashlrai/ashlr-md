@@ -19,6 +19,7 @@ Agents start at [llms.txt](../llms.txt). The long form is [llms-full.txt](../llm
 | [Raycast extension](../integrations/raycast/README.md) | You want to open a recently modified Markdown file from Raycast on macOS |
 | [mcp-registry.md](./mcp-registry.md) | You are publishing the MCP server |
 | [SECURITY.md](../SECURITY.md) | You want the threat model |
+| [SUPPORT.md](../SUPPORT.md) | You have a question, a bug report, or a security concern |
 | [VISION.md](./VISION.md) | You want the product goal |
 | [Part of Ashlr](../README.md#part-of-ashlr) | You want the mission and how Ashlr MD fits the ecosystem |
 | [CONTRIBUTING.md](../CONTRIBUTING.md#contribute-with-an-agent) | You are sending a change, as an agent or a person |
