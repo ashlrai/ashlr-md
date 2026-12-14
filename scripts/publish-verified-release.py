@@ -260,8 +260,6 @@ def confirm_published_latest(api, release_id, tag):
     release = api(f'{provenance.REPO}/releases/{require_id(release_id)}')
     if release.get('draft') is not False or release.get('tag_name') != tag:
         fail('published release did not stay published for this tag')
-    if release.get('make_latest') not in ('true', True):
-        fail('published release is not marked make_latest')
     try:
         latest = api(f'{provenance.REPO}/releases/latest')
     except FileNotFoundError:

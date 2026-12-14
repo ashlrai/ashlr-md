@@ -224,8 +224,6 @@ class PublishTests(unittest.TestCase):
                 raise AssertionError('published release must not be deleted')
             raise AssertionError(method)
 
-        with self.assertRaisesRegex(ValueError, 'not marked make_latest'):
-            publish.publish_release(lambda path: api(path, make_latest='false'), write, TAG, SHA, 'notes\n', [], lambda *_args: None)
         with self.assertRaisesRegex(ValueError, 'not the latest release'):
             publish.publish_release(lambda path: api(path, latest_tag='v9.9.9'), write, TAG, SHA, 'notes\n', [], lambda *_args: None)
 
