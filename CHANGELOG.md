@@ -14,6 +14,17 @@ Released 2026-11-09. [Release notes and downloads](https://github.com/ashlrai/as
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-14
+
+### Fixed
+
+- Freshness sync canonicalizes both paths when it is launched directly. ([#2206](https://github.com/ashlrai/ashlr-md/pull/2206))
+- Release assembly provenance matches the renamed CI typecheck job, so a qualified release can be assembled and published again. ([#2217](https://github.com/ashlrai/ashlr-md/pull/2217))
+
+### Documentation
+
+- Add SUPPORT.md, link it from the docs index, show the live GitHub release badge in the README and point the install guide to the packaging definitions. ([#2207](https://github.com/ashlrai/ashlr-md/pull/2207), [#2212](https://github.com/ashlrai/ashlr-md/pull/2212), [#2213](https://github.com/ashlrai/ashlr-md/pull/2213), [#2214](https://github.com/ashlrai/ashlr-md/pull/2214))
+
 ## [0.7.6] - 2026-11-24
 
 Release plumbing that publishes only verified builds, steadier Windows and Linux native checks, Read view jumps that land inside code blocks, and `--json` output for `mdopener-mcp --version`, `--help` and `--export-tool-schema`.
@@ -3856,7 +3867,8 @@ callouts), WYSIWYG + source editing, PDF/DOCX/HTML export, local-first tiered
 AI, agent hand-off (`mdopen` CLI · `mdopener://` · MCP server), the macOS `.md`
 default handler, and smart agent-output rendering.
 
-[Unreleased]: https://github.com/ashlrai/ashlr-md/compare/v0.7.6...HEAD
+[Unreleased]: https://github.com/ashlrai/ashlr-md/compare/v0.7.7...HEAD
+[0.7.7]: https://github.com/ashlrai/ashlr-md/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/ashlrai/ashlr-md/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/ashlrai/ashlr-md/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/ashlrai/ashlr-md/compare/v0.7.3...v0.7.4
