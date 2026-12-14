@@ -2,7 +2,9 @@
 
 Ashlr MD is available for macOS (Apple Silicon and Intel), Windows (x64) and Linux (x86_64)
 from [GitHub Releases](https://github.com/ashlrai/ashlr-md/releases/latest).
-There are no Homebrew, winget or AUR packages yet.
+Homebrew, winget and AUR packages are unpublished. The definitions live in
+[`packaging/`](../packaging/), and [the release guide](RELEASING.md) covers the
+manual publishing steps.
 
 ---
 
