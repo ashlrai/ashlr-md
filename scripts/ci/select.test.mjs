@@ -129,42 +129,16 @@ test('stdin file list and unreadable inputs behave (error -> full, exit 0)', () 
   assert.match(missing, /mode=full/);
 });
 
-test('OS legs run for app, installer, lockfile and workflow changes, not docs', () => {
-  assert.equal(runOs('pull_request', ['docs/INSTALL.md', 'README.md', 'landing/index.html', 'samples/showcase.md']), false);
-  assert.equal(runOs('merge_group', ['docs/VISION.md']), false);
-  for (const file of [
-    'src/lib/path.ts',
-    'src-tauri/src/lib.rs',
-    'src-tauri/tauri.conf.json',
-    'src-tauri/Cargo.lock',
-    'package.json',
-    'bun.lock',
-    '.github/workflows/ci.yml',
-    'scripts/install.sh',
-    'scripts/build-sidecars.sh',
-    'integrations/vscode/package.json',
-    'vitest.workspace.ts',
-    'vitest.config.ts',
-    'scripts/ci/select.mjs',
-    'scripts/ci/first-failure.mjs',
-  ]) {
-    assert.equal(runOs('pull_request', [file]), true, file);
-  }
-  assert.equal(runOs('pull_request', ['scripts/test-mcp-setup.py']), false);
-  assert.equal(runOs('schedule', ['docs/VISION.md']), true);
-  assert.equal(runOs('workflow_dispatch', null), true);
-  assert.equal(runOs('push', ['src/a.ts']), false);
-  assert.equal(runOs('pull_request', null), true);
-  assert.equal(runOs('merge_group', []), false);
+test('OS legs run only on schedule and workflow_dispatch', () => {
+  assert.equal(runOs('schedule'), true);
+  assert.equal(runOs('workflow_dispatch'), true);
+  for (const event of ['pull_request', 'merge_group', 'push', '']) assert.equal(runOs(event), false, event);
 });
 
-test('os-gate flag emits run_os from a file list', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ci-os-'));
-  const list = join(dir, 'files.txt');
-  writeFileSync(list, 'docs/VISION.md\nREADME.md\n');
-  const out = runSelect(['--os-gate', '--event', 'pull_request', '--files-file', list]);
-  assert.equal(out.trim(), 'run_os=false');
-  rmSync(dir, { recursive: true });
+test('os-gate flag emits run_os from the event alone', () => {
+  assert.equal(runSelect(['--os-gate', '--event', 'pull_request']).trim(), 'run_os=false');
+  assert.equal(runSelect(['--os-gate', '--event', 'merge_group']).trim(), 'run_os=false');
+  assert.equal(runSelect(['--os-gate', '--event', 'schedule']).trim(), 'run_os=true');
 });
 
 test('missing base/head on pull_request falls back to full via plan', () => {
