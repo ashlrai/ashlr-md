@@ -33,55 +33,36 @@ People get a rendered page instead of raw syntax. Agents get `mdopen`, `mdopener
 
 ## Get started
 
-Five steps. Each one says what you should see.
+1. **Install the app.** [Download Ashlr MD](#download) for your OS and open a
+   Markdown file.
 
-1. **Install.** From a checkout, on macOS or Linux. This builds `mdopen` and `mdopener-mcp` and links both onto `PATH`. On macOS the installer reports Apple Silicon (`arm64`) or Intel (`x86_64`) and stops if Xcode Command Line Tools are missing (`xcode-select --install`):
+2. **Connect your agent.** Open **Preferences → AI agents (MCP)** and choose
+   Claude Code, Cursor, or Codex. [Manual client setup](./docs/EXAMPLES.md#claude-code).
 
-   ```bash
-   SKIP_APP_BUILD=1 bash scripts/install.sh
-   ```
-
-   You should see `Installation complete.` and a short "Next steps" list. No checkout yet? The same script clones the repository into `~/ashlr-md`:
-
-   ```bash
-   SKIP_APP_BUILD=1 bash <(curl -fsSL https://raw.githubusercontent.com/ashlrai/ashlr-md/main/scripts/install.sh)
-   ```
-
-   Git, curl, Rust, Cargo, and Bun are required. If your shell cannot find the commands afterwards, run `export PATH="$HOME/.local/bin:$PATH"`.
-
-   On Windows, this downloads the latest release installer and installs it silently (`*-setup.exe /S`, or `msiexec /qn` for the `.msi`):
-
-   ```powershell
-   irm https://raw.githubusercontent.com/ashlrai/ashlr-md/main/scripts/install.ps1 | iex
-   ```
-
-2. **Check.** This looks only at this machine. It downloads nothing and writes no config:
+3. **Try the terminal tools.** On macOS or Linux, run these commands from a
+   checkout with Git, curl, Bun, and Rust. On macOS, install the Xcode Command
+   Line Tools first.
 
    ```bash
-   mdopener-mcp doctor --json
+   CLI_BIN_DIR="$HOME/.local/bin" SKIP_APP_BUILD=1 bash scripts/install.sh
+   export PATH="$HOME/.local/bin:$PATH"
+   mdopen --version
+   mdopener-mcp --version --json
    ```
 
-   You should see JSON with a `checks` list. The command exits `0`.
+   You should see the installed versions, in plain text for `mdopen` and JSON
+   for `mdopener-mcp`. For local AI diagnostics, run `mdopener-mcp doctor --json`
+   and inspect its `checks` list.
+   [Windows CLI examples](./docs/EXAMPLES.md#windows-after-the-release-installer).
 
-3. **Connect your agent.** The installer registers Claude Code when `claude` is installed. To add it yourself:
-
-   ```bash
-   claude mcp add --scope user ashlr-md "$(command -v mdopener-mcp)"
-   ```
-
-   You should see `ashlr-md` in `claude mcp list`. For Codex, run `codex mcp add ashlr-md -- "$(command -v mdopener-mcp)"`. For Cursor, run `python3 scripts/connect-cursor.py` from this checkout.
-
-4. **Open a file.** Do this after the app itself is installed ([Download](#download)):
+   After the app itself is installed, open the sample from the checkout:
 
    ```bash
    mdopen samples/agent-plan.md
    ```
 
-   You should see the plan rendered in an Ashlr MD window. `mdopen` starts the installed app if it is closed. If no window appears, read stderr, start Ashlr MD and retry; see the [exit-status notes](./docs/EXAMPLES.md#open-a-file).
-
-5. **Ask for review.** Your agent calls `request_review` on a document. The document stays open for you, and your verdict goes back to the agent as JSON.
-
-Next: [Commands and flags](#commands-and-flags) lists every command, [MCP tools](#mcp-tools) lists every tool, and [docs/AGENTS.md](./docs/AGENTS.md) is the full guide. Windows examples: [docs/EXAMPLES.md](./docs/EXAMPLES.md).
+4. **Review a document.** Ask your connected agent to call `request_review`.
+   It receives your verdict as JSON. [Agent guide](./docs/AGENTS.md#human-review-loop).
 
 ## Commands and flags
 
@@ -149,7 +130,7 @@ The server also serves resources (`mdopener://current`, `text://vault-search`, `
 
 ## One-click agent setup
 
-Open the app, then Preferences, then AI agents (MCP). Click **Connect to Claude Code**, **Connect to Cursor**, or **Connect to Codex**. Each button registers this app's `mdopener-mcp`. The terminal commands that do the same job are in [Get started](#get-started).
+Open the app, then Preferences, then AI agents (MCP). Click **Connect to Claude Code**, **Connect to Cursor**, or **Connect to Codex**. Each button registers this app's `mdopener-mcp`. For terminal setup, see the [client examples](./docs/EXAMPLES.md#claude-code).
 
 Discovery metadata: [docs/mcp-registry.md](./docs/mcp-registry.md).
 
@@ -269,30 +250,8 @@ That command only previews the repairs. Add `--apply` to make them.
 
 ## Develop
 
-Prerequisites: [Rust](https://rustup.rs) and [Bun](https://bun.sh) build the app. macOS also needs Xcode Command Line Tools (`xcode-select --install`). Windows needs the MSVC build tools. Linux needs a C toolchain and the [Tauri Linux packages](https://tauri.app/start/prerequisites/#linux). The checks below also need [Node.js](https://nodejs.org) and Python 3, and the secret-shape scan needs Perl. The full list is in [CONTRIBUTING.md](./CONTRIBUTING.md#prerequisites). `--frozen-lockfile` installs what `bun.lock` pins, as CI does; only a change that adds or bumps a dependency runs plain `bun install`.
-
-```bash
-bun install --frozen-lockfile
-bun run tauri dev
-bun run typecheck
-bun run lint
-bun run test
-bun run check:doc-links
-bun run check:version
-bun run fresh:check
-bun run doclive:check
-bun run check:workflow-bash
-python3 scripts/check-docs.py
-python3 scripts/test-mcp-setup.py
-python3 scripts/test-connect-cursor.py
-node --test scripts/check-readme-parity.test.mjs && node scripts/check-readme-parity.mjs
-```
-
-The optional on-device sidecar (macOS 26 or later):
-
-```bash
-cd src-tauri/bins/mdopener-afm && ./build.sh
-```
+Follow the [development loop](./CONTRIBUTING.md#develop) to install dependencies,
+run the frontend or desktop app, and check your changes.
 
 | Layer | What |
 |---|---|
@@ -348,8 +307,11 @@ AshlrAI is an engineering firm. We build tools like Ashlr MD to make our own wor
 
 ## Contributing
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md). Point your coding agent at [AGENTS.md](./AGENTS.md) and [llms.txt](./llms.txt) first. Before you push, `scripts/ci-local.sh` runs the gates your diff needs; from a fork clone, pass the upstream main branch as its base ref. It does not run the two diff secret scans or five steps of the required check's fast job, among them `bun run test:unit`, whose punctuation test fails on an em or en dash even in Markdown docs. [Contribute with an agent](./CONTRIBUTING.md#contribute-with-an-agent) lists those commands. Many docs, this README among them, are also test fixtures that no pull request job checks on a docs-only diff; the same section lists the test to run after editing each one. `Check (Linux)` is the one required check, and a green pull request merges through auto-merge and the merge queue; on a fork pull request a maintainer or fleet agent arms auto-merge for you. Local-first, no GPL in the bundle, and verify in the running app. Questions and bug reports: [SUPPORT.md](./SUPPORT.md). Security reports: [SECURITY.md](./SECURITY.md). Roadmap: [ROADMAP.md](./ROADMAP.md).
+Follow the [contributor guide](./CONTRIBUTING.md) to set up a fork, test your
+change, and open a pull request. For coding agents, start with
+[AGENTS.md](./AGENTS.md) and [llms.txt](./llms.txt). See [SUPPORT.md](./SUPPORT.md)
+for help and [SECURITY.md](./SECURITY.md) for private vulnerability reports.
 
 ## License
 
-[MIT](./LICENSE) © Ashlr MD contributors
+[MIT](./LICENSE). Copyright (c) 2026 AshlrAI, Inc.

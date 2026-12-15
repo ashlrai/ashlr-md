@@ -3,12 +3,6 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/ashlrai/ashlr-md/blob/main/SECURITY.md#reporting-a-vulnerability
     about: Report it privately, not in a public issue. SECURITY.md lists the private channels.
-  - name: Website
-    url: https://md.ashlr.ai
-    about: See what Ashlr MD does.
-  - name: Contribute with an agent
-    url: https://github.com/ashlrai/ashlr-md/blob/main/CONTRIBUTING.md#contribute-with-an-agent
-    about: Send the fix yourself, typed or agent-driven, through the same path the fleet uses.
-  - name: Vision & roadmap
-    url: https://github.com/ashlrai/ashlr-md/blob/main/ROADMAP.md
-    about: Where the project is headed and how to shape it.
+  - name: Ask a question
+    url: https://github.com/ashlrai/ashlr-md/discussions
+    about: Get help using Ashlr MD.

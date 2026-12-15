@@ -39,10 +39,8 @@ read for this proposal (see the gap below).
 | 43987780966 | Nov 17, 00:27 | `push` | 1a7527c1 (#1923) | 11, Prepare |
 | 43991582185 | Nov 17, 00:55 | `push` | 877fe944 (#1924) | 12, Install probe (105 s) |
 
-- The workflow was manual-only until #1920. The patch kept in
-  `handoff/RQ-FIX-md-WIN-NATIVE-QA/ashlr-md.patch` shows the `push` and
-  `release` triggers being added to a workflow whose header read "Specifically
-  approved manual original-artifact Windows QA".
+- The workflow was manual-only until [#1920](https://github.com/ashlrai/ashlr-md/pull/1920)
+  added `push` and `release` triggers.
 - Step 12 was already failing on Nov 2. `docs/WINDOWS-NATIVE-QA.md` records it
   as an open qualification: the original 0.5.0 app did not show its startup
   fixture, and the real Open-file scenario did not find the native dialog. Its

@@ -488,7 +488,6 @@ describe("doc facts: uninstalling", () => {
 describe("doc facts: README quick start", () => {
   it("says how mdopen gets on PATH before telling you to run it", () => {
     const start = readme.split("## Get started\n")[1]?.split("\n## ")[0] ?? "";
-    // Step 4 indents its code block under the numbered item, so match the line whatever its indent.
     const found = /\n[ \t]*mdopen samples\/agent-plan\.md\n/.exec(start);
     const command = found?.index ?? -1;
     expect(
@@ -496,10 +495,13 @@ describe("doc facts: README quick start", () => {
       "README Get started must retain its actual mdopen command",
     ).toBeGreaterThan(0);
     const beforeCommand = start.slice(0, command);
-    expect(beforeCommand).toContain("SKIP_APP_BUILD=1 bash scripts/install.sh");
-    expect(beforeCommand).toContain("links both onto `PATH`");
+    expect(beforeCommand).toContain(
+      'CLI_BIN_DIR="$HOME/.local/bin" SKIP_APP_BUILD=1 bash scripts/install.sh',
+    );
     expect(beforeCommand).toContain('export PATH="$HOME/.local/bin:$PATH"');
-    expect(beforeCommand).toContain("after the app itself is installed");
+    expect(beforeCommand).toContain("mdopen --version\n");
+    expect(beforeCommand).toContain("mdopener-mcp --version --json\n");
+    expect(beforeCommand).toContain("After the app itself is installed");
     const download = readme.split("## Download\n")[1]?.split("\n## ")[0] ?? "";
     expect(download).toContain("installers do not put `mdopen` on `PATH`");
     expect(download).toContain("Preferences, Command-line tool, Install mdopen");

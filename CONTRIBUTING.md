@@ -1,103 +1,27 @@
 # Contributing to Ashlr MD
 
-Thanks for your interest! Ashlr MD aims to be the instant, beautiful, AI-native
-home for Markdown: local-first and open source. See [`docs/VISION.md`](./docs/VISION.md)
-for the north star and the quality bar every change should clear.
-Behavior in community spaces follows [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
-Questions and introductions: [The Dev Shack](https://discord.gg/jBQrSU6XeD) on Discord.
-
-## Who contributes
-
-Ashlr MD is the Markdown workbench in the
-[AshlrAI open-source ecosystem](https://github.com/ashlrai#the-open-source-ecosystem). See
-[Part of Ashlr](./README.md#part-of-ashlr) for how this repository fits.
-
-Most changes here come from agents. Phantom (`phm improve`) and other coding
-agents open pull requests, merge them once the required checks pass, and fix
-`main` forward. Their rules are in [`AGENTS.md`](./AGENTS.md). People follow
-the same path: a pull request that passes the
-[quality gates](#quality-gates-all-must-pass) below.
-
-## Find something to work on
-
-- **A red `main` comes first.** When the scheduled full suite fails on
-  `main`, [`fix-main.yml`](./.github/workflows/fix-main.yml) opens (or
-  comments on) an issue labelled `FIX-MAIN` and `P0`. Fix it forward with a
-  new pull request; never revert or force-push.
-- **A good first issue.** The
-  [`good first issue`](https://github.com/ashlrai/ashlr-md/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
-  and [`help wanted`](https://github.com/ashlrai/ashlr-md/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
-  labels mark work that suits a newcomer, when any issue carries them.
-- **The roadmap.** Unchecked items under [Next](./ROADMAP.md#next) are open.
-  Some need maintainer credentials (the signed macOS build needs the Apple
-  signing secrets), so pick one that does not.
-- **Your own bug or idea.**
-  [Open an issue](https://github.com/ashlrai/ashlr-md/issues/new/choose) with
-  the bug report or feature request template, start a
-  [GitHub Discussion](https://github.com/ashlrai/ashlr-md/discussions), or send
-  the pull request directly. Questions and bug reports are also covered in
-  [SUPPORT.md](./SUPPORT.md).
-
-## Install
-
-One command per system. There is no Homebrew, winget, or AUR package yet.
-
-### macOS and Linux
-
-```bash
-SKIP_APP_BUILD=1 bash <(curl -fsSL https://raw.githubusercontent.com/ashlrai/ashlr-md/main/scripts/install.sh)
-```
-
-From a checkout, `bash scripts/setup.sh` prepares Rust, Bun, and JS
-dependencies. Then `SKIP_APP_BUILD=1 bash scripts/install.sh` builds `mdopen`
-and `mdopener-mcp`.
-
-### Windows
-
-```powershell
-irm https://raw.githubusercontent.com/ashlrai/ashlr-md/main/scripts/install.ps1 | iex
-```
-
-That downloads the latest release installer and installs it silently. Dev
-setup from a checkout is `pwsh -File scripts/setup.ps1`.
-
-## Pull request flow
-
-1. Fork `ashlrai/ashlr-md` and clone your fork.
-2. Run `bash scripts/setup.sh` on macOS or Linux, or `pwsh -File scripts/setup.ps1` on Windows. It is safe to run again.
-3. Branch from `main`.
-4. Open a pull request against `main`.
-5. `Check (Linux)` is the required check. Wait until it is green.
-6. The merge queue lands the pull request. On a fork, a maintainer or fleet agent arms auto-merge.
-
-The checks to run before you push are in
-[Contribute with an agent](#contribute-with-an-agent).
+Start with the [roadmap](./ROADMAP.md#next) or look for issues labeled
+[good first issue](https://github.com/ashlrai/ashlr-md/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+Use the [issue templates](https://github.com/ashlrai/ashlr-md/issues/new/choose)
+for bugs and feature requests, or see [SUPPORT.md](./SUPPORT.md) for questions.
+The [code of conduct](./CODE_OF_CONDUCT.md) applies to project spaces.
 
 ## Contribute with an agent
 
-The path is the same whether you type the change yourself, drive a coding
-agent, or are a fleet agent. Point your agent at [`AGENTS.md`](./AGENTS.md)
-and [`llms.txt`](./llms.txt) first: they index the docs, the `mdopen` CLI, the `mdopener-mcp` commands
-that print JSON (`--json`) and the MCP tool contract. `mdopen` itself has no
-`--json` flag.
+People and agents use the same pull request flow. Have your agent read
+[AGENTS.md](./AGENTS.md) and [llms.txt](./llms.txt).
 
-1. Install the [prerequisites](#prerequisites), or on macOS or Linux run
-   `bash scripts/setup.sh` (it installs the pinned Rust toolchain when rustup
-   is missing, installs Bun when it is missing, then `bun install`). Fork `ashlrai/ashlr-md`,
-   clone your fork, add the upstream remote and branch from `main`:
+1. Fork the repository and clone your fork. From the clone, track the project
+   and start your branch:
 
    ```bash
-   git clone https://github.com/<your-user>/ashlr-md.git
-   cd ashlr-md
    git remote add upstream https://github.com/ashlrai/ashlr-md.git
    git fetch upstream
    git switch -c my-change upstream/main
-   bun install --frozen-lockfile
    ```
 
-   `--frozen-lockfile` installs exactly what `bun.lock` pins, as CI does, and
-   fails rather than rewrite the lockfile. Only a change that adds or bumps a
-   dependency runs plain `bun install` and commits the updated `bun.lock`.
+   Follow [Develop](#develop) to install dependencies and start the app.
+   Keep the lockfiles pinned. Regenerate them when changing dependencies.
 
 2. Make one change per pull request and keep the diff small. Never commit
    secrets: both diff secret scans fail closed. Keep an agent's working
@@ -121,8 +45,8 @@ that print JSON (`--json`) and the MCP tool contract. `mdopen` itself has no
 
    ```bash
    bun run test:unit
-   node --test scripts/ci/gate.test.mjs scripts/ci/release-gate.test.mjs scripts/ci/assembly-workflow.test.mjs
-   python3 scripts/test-apt-dependency-plan.py && python3 scripts/test-apt-https-sources.py && python3 scripts/test-prefetch-tauri-bundler-tools.py
+   node --test scripts/ci/*.test.mjs scripts/setup.test.mjs
+   python3 scripts/test-apt-dependency-plan.py && python3 scripts/test-apt-https-sources.py && python3 scripts/test-prefetch-tauri-bundler-tools.py && python3 scripts/ci/apt-budget.test.py
    node --test scripts/package-scripts.test.mjs
    bun run check:workflow-bash
    ```
@@ -180,7 +104,7 @@ that print JSON (`--json`) and the MCP tool contract. `mdopen` itself has no
    count, never the matched value, and exits non-zero on a hit:
 
    ```bash
-   git diff --no-color --no-ext-diff "$(git merge-base upstream/main HEAD)" \
+   git diff --text --no-color --no-ext-diff "$(git merge-base upstream/main HEAD)" \
      | perl .github/tests/secret-shape/scrub.pl --check --allow-fixtures
    ```
 
@@ -188,18 +112,11 @@ that print JSON (`--json`) and the MCP tool contract. `mdopen` itself has no
    8.30.0 and ignores any repository Gitleaks config), scan your commits:
    `gitleaks git . --log-opts="upstream/main..HEAD" --redact`.
 
-4. Push the branch to your fork and open a pull request against `main`.
-   Fill in the template.
-5. `Check (Linux)` is the one required check (see
-   [what it runs](#quality-gates-all-must-pass)). Once it is green the pull
-   request merges through GitHub auto-merge (`gh pr merge --auto`) and the
-   merge queue. GitHub lets only accounts with write access arm auto-merge, so
-   on a fork pull request a maintainer or fleet agent arms it for you. Paths
-   listed in [`.github/CODEOWNERS`](./.github/CODEOWNERS) (CI workflows,
-   `CODEOWNERS` itself, the secret-shape scanner and its fixtures, and the
-   Rust files that make network or loopback requests) have a named owner, so expect a review there.
-6. After merge the full Linux and macOS suites run on `main`. If `main` goes
-   red, it is fixed forward with a new pull request, never by force-pushing.
+4. Push your branch to your fork and open a pull request against `main`. Fill
+   in the template with what changed and the checks you ran.
+5. `Check (Linux)` runs on the pull request and again in the merge queue.
+   A maintainer enables auto-merge on fork pull requests. See [CODEOWNERS](./.github/CODEOWNERS)
+   for paths that need an owner's review.
 
 ## Prerequisites
 
@@ -215,7 +132,8 @@ that print JSON (`--json`) and the MCP tool contract. `mdopen` itself has no
   The release assembly validator tests need Python 3.11 or later (`tomllib`).
   `scripts/test-mcp-setup.py` also compiles small test programs with `rustc`
 - Perl: the secret-shape scan (`.github/tests/secret-shape/scrub.pl`)
-- macOS: Xcode Command Line Tools (`xcode-select --install`)
+- macOS: Xcode Command Line Tools for the Rust CLIs. Use Xcode 26 or newer
+  with the macOS 26 SDK to build the desktop app and its Swift sidecars.
 - Windows: the MSVC build tools
 - Linux: a C toolchain and the
   [Tauri Linux packages](https://tauri.app/start/prerequisites/#linux)
@@ -228,43 +146,45 @@ toolchain are needed to build the app, change Rust code, or run
 
 ## Develop
 
-One command on macOS or Linux. It is safe to run again and does not ask
-questions. A dev container runs it on create
-(`.devcontainer/devcontainer.json`).
+Install the [platform prerequisites](#prerequisites). From the repository root
+on macOS or Linux:
 
 ```bash
 bash scripts/setup.sh
 ```
 
-That installs the pinned Rust toolchain, installs Bun if needed, and runs
-`bun install --frozen-lockfile --ignore-scripts`. It then checks rustc, the
-install, and `cargo metadata`. Tests for the script:
-`node --test scripts/setup.test.mjs`.
+On Windows, use PowerShell 7 and run `pwsh -File scripts/setup.ps1` from the
+repository root. Setup installs the pinned Rust toolchain and Bun if needed,
+installs JS dependencies with the frozen lockfile, and runs smoke checks.
 
-The desktop app, after setup:
+For frontend work, run `bun run dev` and open
+[localhost:1420](http://localhost:1420). The browser can render the frontend.
+Use the native app for file, menu, and MCP flows. On macOS or Linux, build
+the sidecars before the first desktop run and after changing their code:
 
 ```bash
-bun install --frozen-lockfile
-bun run tauri dev        # hot-reloading desktop app
+bash scripts/build-sidecars.sh
+bun run tauri dev
 ```
 
-Open a file while developing by passing it after a second `--` (arguments
-after the first go to `cargo run`, which refuses a file name):
+On macOS, check that the sidecar build reports success for both
+`mdopener-afm` and `mdopener-setdefault`. The desktop build needs both files
+in `src-tauri/target/release/`.
+
+On Windows, build the sidecars with
+`cargo build --release --manifest-path src-tauri/Cargo.toml -p mdopen -p mdopener-mcp`
+before running `bun run tauri dev`.
+
+In a second terminal, run the frontend checks:
 
 ```bash
-bun run tauri dev -- -- /path/to/file.md
-```
-
-### Check the frontend without the desktop shell
-
-On a machine with no Rust toolchain or display (for example a Linux CI box), these run the web part only. A full run takes several minutes on a laptop, and the heavy editor DOM tests can hit the timeout when the machine is busy; a handful of CLI tests build `mdopen` and `mdopener-mcp` with cargo first. `bun run tauri dev` needs the Tauri system libraries.
-
-```bash
-bun install --frozen-lockfile
 bun run typecheck
-bun run test
-bun run build
+bun run lint
+bun run test:unit
 ```
+
+The full `bun run test` also builds and tests the Rust CLIs. Run
+`bun run build` to check the production frontend bundle.
 
 ## Quality gates (all must pass)
 
@@ -277,8 +197,8 @@ bun run check:crypto     # classical-only crypto policy
 bun run check:doc-links  # relative links in the repo's Markdown resolve
 node --test scripts/package-scripts.test.mjs  # npm scripts point at files that exist
 node --test scripts/package-script-paths.test.mjs scripts/ignore-scripts.test.mjs scripts/patched-deps.test.mjs scripts/tauri-plugins-sync.test.mjs scripts/sonar-q9.test.mjs scripts/updater-tmpdir.test.mjs  # repo guards no CI job runs
-node --test scripts/ci/gate.test.mjs scripts/ci/release-gate.test.mjs scripts/ci/assembly-workflow.test.mjs  # CI and release gate regressions
-python3 scripts/test-apt-dependency-plan.py && python3 scripts/test-apt-https-sources.py && python3 scripts/test-prefetch-tauri-bundler-tools.py  # dependency plan parser regressions
+node --test scripts/ci/*.test.mjs scripts/setup.test.mjs  # CI and release gate regressions
+python3 scripts/test-apt-dependency-plan.py && python3 scripts/test-apt-https-sources.py && python3 scripts/test-prefetch-tauri-bundler-tools.py && python3 scripts/ci/apt-budget.test.py  # dependency plan parser regressions
 python3 scripts/test-mcp-setup.py && python3 scripts/test-connect-cursor.py  # MCP setup and Cursor connect helpers
 bun run test:select      # tests for scripts/ci/select.mjs, the diff classifier ci-local.sh uses (fails open to every gate)
 bun run test:conflicts   # fixture-rebase tests for scripts/resolve-conflicts.mjs
