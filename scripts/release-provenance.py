@@ -27,11 +27,8 @@ CI_STEPS = {
     'Secret scan (diff)': (),
     'Secret-shape scan': (),
 }
-# Jobs renamed in ci.yml after earlier releases ran. Historical-release QA (v0.5.0) verifies the
-# CI run that existed at the release SHA, so it still carries the old job name.
-CI_JOB_ALIASES = {
-    'Typecheck, lint, unit tests, crypto policy': ('Typecheck, lint, crypto policy',),
-}
+# Historical QA verifies the original CI run, which can predate a job rename.
+LEGACY_CI_JOBS = {'Typecheck, lint, unit tests, crypto policy': 'Typecheck, lint, crypto policy'}
 
 
 def fail(message): raise ValueError(message)
@@ -307,8 +304,9 @@ def verify_provenance(api, tag, expected_sha, run_id, zips, binding_zip=None, ch
         cjobs = pages(api, f'{REPO}/actions/runs/{c["id"]}/attempts/{c["run_attempt"]}/jobs', 'jobs')
         try:
             for name, steps in CI_STEPS.items():
-                present = [n for n in (name, *CI_JOB_ALIASES.get(name, ())) if any(j.get('name') == n for j in cjobs)]
-                job_ok(cjobs, present[0] if present else name, c['id'], expected_sha, steps, c['run_attempt'])
+                if not check_release_state and not any(job.get('name') == name for job in cjobs):
+                    name = LEGACY_CI_JOBS.get(name, name)
+                job_ok(cjobs, name, c['id'], expected_sha, steps, c['run_attempt'])
         except ValueError:
             continue
         same_ci_attempt(api, c, expected_sha, ci_workflow['id'])

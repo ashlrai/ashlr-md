@@ -272,12 +272,13 @@ class ProvenanceTests(unittest.TestCase):
             'total_count':1, 'jobs':[{'id':501,'run_id':CI,'run_attempt':1,'head_sha':SHA,
                                     'name':'Typecheck, lint, unit tests, crypto policy','status':'completed','conclusion':'success'}]}
         with self.assertRaisesRegex(ValueError, 'no successful exact-SHA'): self.verify()
-    def test_ci_run_with_pre_rename_typecheck_job_still_qualifies(self):
+    def test_historical_qa_accepts_pre_rename_typecheck_job_only(self):
         # Historical releases (v0.5.0 QA) ran CI before the typecheck job gained "unit tests".
         key = f'{REPO}/actions/runs/{CI}/attempts/1/jobs?per_page=100&page=1'
         for job in self.data[key]['jobs']:
             if job['name'] == 'Typecheck, lint, unit tests, crypto policy': job['name'] = 'Typecheck, lint, crypto policy'
-        self.verify()
+        with self.assertRaisesRegex(ValueError, 'no successful exact-SHA'): self.verify()
+        self.assertIsNotNone(self.verify(check_release_state=False))
     def test_ci_run_missing_typecheck_job_is_refused(self):
         key = f'{REPO}/actions/runs/{CI}/attempts/1/jobs?per_page=100&page=1'
         self.data[key]['jobs'] = [j for j in self.data[key]['jobs'] if 'crypto policy' not in j['name']]
