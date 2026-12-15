@@ -1082,6 +1082,32 @@ describe("invalid link target surrounded by prose", () => {
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
 
+  it.each(["", "#", "?", " ", "\t", " \t "])(
+    "replaces only the invalid target between unchanged Unicode text %j",
+    (target) => {
+      const rules = [ruleInvalidLinkTarget];
+      const before = "前置 👩🏽‍💻 café e\u0301 日本語 — ";
+      const after = " — مرحبا 🌍 समाप्त";
+      const originalLink = `[案内](${target})`;
+      const fixedLink = "[案内](TODO)";
+      const doc = `${before}${originalLink}${after}\n`;
+      const expected = `${before}${fixedLink}${after}\n`;
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      expect(fixAllViolations(doc, violations)).toBe(expected);
+
+      const targetStart = doc.indexOf(originalLink) + "[案内](".length;
+      expect(targetStart).toBeGreaterThanOrEqual(0);
+      expect(fixed.slice(0, targetStart)).toBe(doc.slice(0, targetStart));
+      expect(fixed.slice(targetStart + "TODO".length)).toBe(doc.slice(targetStart + target.length));
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
+
   it.each(["", "#", "?", " ", "\t", " \t "])("replaces only the target %j", (target) => {
     const doc = `Before the link, read [the guide](${target}) for details. Afterwards, continue reading.\n`;
     const expected = "Before the link, read [the guide](TODO) for details. Afterwards, continue reading.\n";
