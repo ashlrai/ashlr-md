@@ -32365,21 +32365,30 @@ describe("two undescribed images on one line", () => {
     );
   });
 
-  it.each(["\n", "\r\n"])("adds a placeholder to both images while preserving their paths (%j)", (newline) => {
-    const first = "![](images/before.png)";
-    const second = "![](images/after.svg)";
-    const doc = `Compare ${first} with ${second}.${newline}`;
-    const expected =
-      `Compare ![TODO: describe image](images/before.png) with ![TODO: describe image](images/after.svg).${newline}`;
-    const violations = lintDocument(doc, { rules });
+  it.each(["\n", "\r\n"])(
+    "adds the documented placeholder to both empty-alt images on one line while preserving their paths and surrounding text (%j)",
+    (newline) => {
+      const first = "![](images/before.png)";
+      const second = "![](images/after.svg)";
+      const before = "Compare ";
+      const middle = " with ";
+      const after = ".";
+      const doc = `${before}${first}${middle}${second}${after}${newline}`;
+      const expected =
+        `${before}![TODO: describe image](images/before.png)${middle}![TODO: describe image](images/after.svg)${after}${newline}`;
+      const violations = lintDocument(doc, { rules });
 
-    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text", "missing-alt-text"]);
-    expect(violations.map(({ range }) => doc.slice(range!.from.offset, range!.to.offset))).toEqual([first, second]);
-    const fixed = applyAllFixes(doc, violations);
-    expect(fixed).toBe(expected);
-    expect(lintDocument(fixed, { rules })).toEqual([]);
-    expect(applyAllFixes(fixed, lintDocument(fixed, { rules }))).toBe(fixed);
-  });
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text", "missing-alt-text"]);
+      expect(violations.map(({ range }) => doc.slice(range!.from.offset, range!.to.offset))).toEqual([first, second]);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(fixed.slice(0, before.length)).toBe(before);
+      expect(fixed.slice(fixed.indexOf(")") + 1, fixed.lastIndexOf("!["))).toBe(middle);
+      expect(fixed.slice(fixed.lastIndexOf(")") + 1)).toBe(`${after}${newline}`);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+      expect(applyAllFixes(fixed, lintDocument(fixed, { rules }))).toBe(fixed);
+    },
+  );
 
 
   it("preserves adjacent punctuation when fixing either image separately or both together", () => {
