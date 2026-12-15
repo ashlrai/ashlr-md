@@ -14,6 +14,19 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ## [Unreleased]
 
+### Fixed
+
+- The verified release publisher confirms the new release from the `releases/latest` pointer alone and no longer requires a `make_latest` field on the re-read release, which the API does not return. ([#2219](https://github.com/ashlrai/ashlr-md/pull/2219))
+- The secret-shape scan reads diffs for paths git treats as binary (`git diff --text --no-textconv`), so a NUL byte or a `-diff` attribute can no longer hide added lines from the scanner. ([#2222](https://github.com/ashlrai/ashlr-md/pull/2222))
+
+### Changed
+
+- The Windows and macOS typecheck, lint, unit test and install smoke jobs run only on the daily schedule and manual dispatch, not on pull requests or in the merge queue, so they cannot hold a merge. `Check (Linux)` is unchanged. ([#2221](https://github.com/ashlrai/ashlr-md/pull/2221))
+
+### Documentation
+
+- Advance the release receipt to 0.7.7. ([#2220](https://github.com/ashlrai/ashlr-md/pull/2220))
+
 ## [0.7.7] - 2026-12-14
 
 ### Fixed
