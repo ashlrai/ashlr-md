@@ -10,6 +10,7 @@ import resource
 import shutil
 import stat
 import subprocess
+from urllib.error import HTTPError
 
 spec = importlib.util.spec_from_file_location('assembly_provenance', Path(__file__).with_name('release-provenance.py'))
 provenance = importlib.util.module_from_spec(spec)
@@ -17,8 +18,12 @@ spec.loader.exec_module(provenance)
 MAX_ZIP = 2 * 1024**3
 
 
+class PreparationError(ValueError):
+    """A validation failure with a fixed message safe for CI logs."""
+
+
 def fail(message):
-    raise ValueError(message)
+    raise PreparationError(message)
 
 
 def validate_context(env, tag, sha, run_id, attempt):
@@ -122,6 +127,17 @@ def prepare(tag, sha, run_id, attempt, *, env, api=provenance.fetch, download=do
         raise
 
 
+def failure_reason(error):
+    # Only local validation messages and numeric status codes are safe to log.
+    if isinstance(error, PreparationError):
+        return str(error)
+    if isinstance(error, HTTPError) and type(error.code) is int:
+        return f'HTTPError HTTP {error.code}'
+    if isinstance(error, subprocess.CalledProcessError):
+        return f'{type(error).__name__} exit {error.returncode}'
+    return type(error).__name__
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tag', required=True)
@@ -131,8 +147,9 @@ def main():
     args = parser.parse_args()
     try:
         evidence = prepare(args.tag, args.source_sha, args.run_id, args.run_attempt, env=os.environ)
-    except (ValueError, OSError, KeyError, subprocess.SubprocessError):
-        parser.exit(1, 'assembly preparation failed; original release proof or download unavailable\n')
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as error:
+        parser.exit(1, 'assembly preparation failed; original release proof or download unavailable '
+                       f'({failure_reason(error)})\n')
     print(json.dumps({'source': evidence['sha'], 'releaseRun': evidence['release_run'],
                       'releaseAttempt': evidence['release_attempt'], 'artifactIds': sorted(a['id'] for a in evidence['artifacts'].values())}))
 
