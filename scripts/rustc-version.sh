@@ -1,4 +1,4 @@
-# Used by scripts/setup.sh. scripts/install.sh has its own rustc check.
+# Shared by the Bash setup and installer.
 # The pin is rust-toolchain.toml. The floor is the highest rust-version
 # in src-tauri/Cargo.lock (tauri-build 2.7.4 and tauri-utils 2.10.2).
 
@@ -41,26 +41,29 @@ version_ge() {
   return 0
 }
 
-# Install the pinned toolchain when rustup is present, then refuse a rustc
-# that cannot build the crates. Expects info() and die().
+# Reuse a complete pin or install it with rustup, then check the compiler.
+# Expects info() and die().
 require_rustc() {
   local root="$1" pin have need
-  pin=$(read_pinned_rustc "$root/rust-toolchain.toml")
-  if [[ -z "$pin" ]]; then
+  if ! pin=$(read_pinned_rustc "$root/rust-toolchain.toml") || [[ -z "$pin" ]]; then
     die "rust-toolchain.toml has no channel. The crates need rustc ${CRATE_RUST_FLOOR} or newer."
   fi
   if command -v rustup >/dev/null 2>&1; then
-    info "Installing Rust ${pin} from rust-toolchain.toml…"
-    if ! rustup toolchain install "$pin" --profile minimal --component clippy,rustfmt; then
-      die "rustup could not install Rust ${pin}. The crates need rustc ${CRATE_RUST_FLOOR} or newer (tauri-build 2.7.4 and tauri-utils 2.10.2). Fix the rustup error above, then run this again from the checkout."
+    if ! rustup which --toolchain "$pin" cargo >/dev/null 2>&1 ||
+       ! rustup which --toolchain "$pin" cargo-clippy >/dev/null 2>&1 ||
+       ! rustup which --toolchain "$pin" rustfmt >/dev/null 2>&1; then
+      info "Installing Rust ${pin} from rust-toolchain.toml…"
+      if ! rustup toolchain install "$pin" --profile minimal --component clippy,rustfmt; then
+        die "rustup could not install Rust ${pin}. The crates need rustc ${CRATE_RUST_FLOOR} or newer (tauri-build 2.7.4 and tauri-utils 2.10.2). Fix the rustup error above, then run this again from the checkout."
+      fi
     fi
     export RUSTUP_TOOLCHAIN="$pin"
     need="$pin"
   else
     need="$CRATE_RUST_FLOOR"
   fi
-  if ! have=$(rustc_release); then
-    die "rustc was not found. Install rustup from https://rustup.rs and run this again from the checkout. rust-toolchain.toml pins ${pin}. The crates need rustc ${CRATE_RUST_FLOOR} or newer."
+  if ! have=$(rustc_release) || ! command -v cargo >/dev/null 2>&1; then
+    die "rustc and cargo are required. Install rustup from https://rustup.rs and run this again from the checkout. rust-toolchain.toml pins ${pin}. The crates need rustc ${CRATE_RUST_FLOOR} or newer."
   fi
   if ! version_ge "$have" "$need"; then
     die "rustc ${have} is too old. The crates in src-tauri/Cargo.lock need rustc ${CRATE_RUST_FLOOR} or newer (tauri-build 2.7.4 and tauri-utils 2.10.2 set rust-version ${CRATE_RUST_FLOOR}). This checkout pins ${pin} in rust-toolchain.toml. Install rustup from https://rustup.rs and run this again from the checkout so rustup selects that toolchain. Cargo exits 101 when rustc is older than a crate's rust-version."

@@ -51,6 +51,7 @@ test('rustc 1.85.1 without rustup is refused before cargo', () => {
   const bin = join(dir, 'bin');
   spawnSync('mkdir', ['-p', bin]);
   writeFileSync(join(bin, 'rustc'), '#!/bin/sh\necho "rustc 1.85.1 (fake)"\n');
+  writeFileSync(join(bin, 'cargo'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   chmodSync(join(bin, 'rustc'), 0o755);
   const result = bash(
     `
@@ -70,42 +71,53 @@ test('rustc 1.85.1 without rustup is refused before cargo', () => {
   assert.doesNotMatch(`${result.stdout}\n${result.stderr}`, /cargo build/);
 });
 
-test('rustup installs the pin and an old default is then accepted', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ashlr-rustup-'));
-  const bin = join(dir, 'bin');
-  const log = join(dir, 'rustup.log');
-  spawnSync('mkdir', ['-p', bin]);
-  writeFileSync(
-    join(bin, 'rustc'),
-    '#!/bin/sh\nif [ "$RUSTUP_TOOLCHAIN" = "1.99.1" ]; then echo "rustc 1.99.1 (fake)"; else echo "rustc 1.85.1 (fake)"; fi\n',
-  );
-  writeFileSync(
-    join(bin, 'rustup'),
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> ${JSON.stringify(log)}\nexit 0\n`,
-  );
-  chmodSync(join(bin, 'rustc'), 0o755);
-  chmodSync(join(bin, 'rustup'), 0o755);
-  const result = bash(
-    `
-    set -euo pipefail
-    source scripts/rustc-version.sh
-    die() { printf '%s\\n' "$*" >&2; exit 1; }
-    info() { printf '%s\\n' "$*"; }
-    require_rustc "$PWD"
-    `,
-    { PATH: `${bin}:/usr/bin:/bin`, HOME: dir },
-  );
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /rustc 1\.99\.1 meets the requirement \(1\.99\.1\)/);
-  const calls = spawnSync('cat', [log], { encoding: 'utf8' }).stdout;
-  assert.match(calls, /toolchain install 1\.99\.1/);
-});
+for (const missing of ['cargo', 'cargo-clippy', 'rustfmt', '']) {
+  test(missing ? `rustup installs the pin when ${missing} is missing` : 'rustup reuses a complete pin', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ashlr-rustup-'));
+    const bin = join(dir, 'bin');
+    const log = join(dir, 'rustup.log');
+    spawnSync('mkdir', ['-p', bin]);
+    writeFileSync(
+      join(bin, 'rustc'),
+      '#!/bin/sh\nif [ "$RUSTUP_TOOLCHAIN" = "1.99.1" ]; then echo "rustc 1.99.1 (fake)"; else echo "rustc 1.85.1 (fake)"; fi\n',
+    );
+    writeFileSync(
+      join(bin, 'rustup'),
+      `#!/bin/sh
+      printf '%s\\n' "$*" >> "$RUSTUP_TEST_LOG"
+      if [ "$1" = which ]; then
+        [ "$3" = 1.99.1 ] && [ "$4" != "$RUSTUP_TEST_MISSING" ]
+      else
+        [ -n "$RUSTUP_TEST_MISSING" ] && [ "$1" = toolchain ] && [ "$2" = install ]
+      fi
+      `,
+    );
+    writeFileSync(join(bin, 'cargo'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    chmodSync(join(bin, 'rustc'), 0o755);
+    chmodSync(join(bin, 'rustup'), 0o755);
+    const result = bash(
+      `
+      set -euo pipefail
+      source scripts/rustc-version.sh
+      die() { printf '%s\\n' "$*" >&2; exit 1; }
+      info() { printf '%s\\n' "$*"; }
+      require_rustc "$PWD"
+      `,
+      { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, RUSTUP_TEST_LOG: log, RUSTUP_TEST_MISSING: missing },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /rustc 1\.99\.1 meets the requirement \(1\.99\.1\)/);
+    const calls = spawnSync('cat', [log], { encoding: 'utf8' }).stdout;
+    assert.equal(calls.includes('toolchain install 1.99.1 --profile minimal --component clippy,rustfmt'), Boolean(missing));
+  });
+}
 
 test('a compiler at the crate floor is accepted when rustup is absent', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ashlr-floor-'));
   const bin = join(dir, 'bin');
   spawnSync('mkdir', ['-p', bin]);
   writeFileSync(join(bin, 'rustc'), '#!/bin/sh\necho "rustc 1.90.0 (fake)"\n');
+  writeFileSync(join(bin, 'cargo'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   chmodSync(join(bin, 'rustc'), 0o755);
   const result = bash(
     `

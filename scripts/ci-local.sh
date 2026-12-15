@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # ci-local: run the gates your change needs, before pushing.
 # Usage: scripts/ci-local.sh [base-ref]   (default origin/main)
-# Scope comes from scripts/ci/select.mjs. ci.yml does not call the selector
-# today (the required check runs its own fixed fast job); the unapplied
-# scripts/ci/ci-shards.patch would add a `select` job that reuses it, so keep
-# classification in select.mjs rather than inlining it here. JS gates and Rust
-# checks run in parallel; target < 2 min on a warm machine.
+# Scope comes from scripts/ci/select.mjs. The required GitHub check runs
+# its own fixed fast job. JS gates and Rust checks run in parallel.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 base="${1:-origin/main}"

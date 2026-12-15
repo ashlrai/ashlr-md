@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 // Affected-scope selector. Emits GITHUB_OUTPUT-style key=value lines: mode,
-// js, js_base, rust, rust_args. scripts/ci-local.sh is its only caller today;
-// ci.yml does not run it. The unapplied scripts/ci/ci-shards.patch would add a
-// `select` job that appends stdout to $GITHUB_OUTPUT for a `linux-shard` matrix.
+// js, js_base, rust, rust_args. Used by scripts/ci-local.sh.
 //
 // Fail-open to the full suite, never to an empty one: any event that is not a
 // pull_request, any .github/** change, an empty or unavailable diff and any

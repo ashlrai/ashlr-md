@@ -162,10 +162,14 @@ class DocumentationContracts(unittest.TestCase):
         for button in buttons:
             self.assertIn(f'**{button}**', self.guide)
 
-    def test_readme_quality_commands_exist(self):
+    def test_root_quality_commands_exist(self):
         scripts = json.loads((ROOT / 'package.json').read_text(encoding="utf-8"))['scripts']
-        readme = (ROOT / 'README.md').read_text(encoding="utf-8")
-        for command in re.findall(r'^bun run ([a-z:-]+)\b', readme, re.M):
+        commands = set()
+        for name in ('README.md', 'CONTRIBUTING.md'):
+            doc = (ROOT / name).read_text(encoding="utf-8")
+            commands.update(re.findall(r'^bun run ([a-z:-]+)\b', doc, re.M))
+        self.assertTrue(commands)
+        for command in sorted(commands):
             with self.subTest(command=command):
                 self.assertIn(command, scripts)
 
