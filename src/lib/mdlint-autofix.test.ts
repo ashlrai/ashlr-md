@@ -33011,6 +33011,26 @@ describe("invalid-link fix applied twice", () => {
     expect(once).not.toBe(doc);
     expect(twice).toBe(once);
   });
+
+  it("stabilizes after fixing duplicate labels beside an existing TODO link", () => {
+    const rules = [ruleInvalidLinkTarget];
+    const doc = "See [guide](TODO) and [guide]().\r\n\nThen see [guide](#).";
+    const expected =
+      "See [guide](TODO) and [guide](TODO).\r\n\nThen see [guide](TODO).";
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "invalid-link-target",
+      "invalid-link-target",
+    ]);
+    for (const fix of [applyAllFixes, fixAllViolations]) {
+      const once = fix(doc, violations);
+      expect(once).toBe(expected);
+      const remaining = lintDocument(once, { rules });
+      expect(remaining).toEqual([]);
+      expect(fix(once, remaining)).toBe(once);
+    }
+  });
 });
 
 describe("repeated autofix with multiple rules", () => {
