@@ -1,13 +1,15 @@
 """Exercise original ZIP transport against the real provenance verifier."""
 import copy
-import os
-from unittest.mock import patch
 import importlib.util
+import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
 
 
 def load(name, file):
@@ -220,6 +222,19 @@ class HostedAssemblyTests(unittest.TestCase):
         with self.assertRaises(OSError):
             self.run_prepare(download=unavailable)
         self.assertFalse(self.directory.exists())
+
+    def test_failure_reason_is_specific_and_leaks_nothing(self):
+        reason = prepare.failure_reason
+        with self.assertRaises(prepare.PreparationError) as failure:
+            prepare.validate_context({}, 'v0.4.0', fixture.SHA, fixture.RUN, 1)
+        self.assertEqual(reason(failure.exception), 'assembly requires the canonical main-only manual workflow')
+        with HTTPError('https://api.github.com/secret-path', 404, 'x', {}, None) as http:
+            self.assertEqual(reason(http), 'HTTPError HTTP 404')
+        self.assertEqual(reason(subprocess.CalledProcessError(1, ['gh', 'TOKEN'])), 'CalledProcessError exit 1')
+        self.assertEqual(reason(OSError('/private/path')), 'OSError')
+        self.assertEqual(reason(KeyError('digest')), 'KeyError')
+        self.assertEqual(reason(ValueError('private path')), 'ValueError')
+        self.assertEqual(reason(json.JSONDecodeError('private response', '', 0)), 'JSONDecodeError')
 
 
 if __name__ == '__main__':
