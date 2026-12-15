@@ -308,6 +308,8 @@ def verify_provenance(api, tag, expected_sha, run_id, zips, binding_zip=None, ch
         try:
             for name, steps in CI_STEPS.items():
                 present = [n for n in (name, *CI_JOB_ALIASES.get(name, ())) if any(j.get('name') == n for j in cjobs)]
+                if len(present) > 1:
+                    fail(f'ambiguous CI job role {name}')
                 job_ok(cjobs, present[0] if present else name, c['id'], expected_sha, steps, c['run_attempt'])
         except ValueError:
             continue

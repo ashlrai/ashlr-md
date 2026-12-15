@@ -278,6 +278,20 @@ class ProvenanceTests(unittest.TestCase):
         for job in self.data[key]['jobs']:
             if job['name'] == 'Typecheck, lint, unit tests, crypto policy': job['name'] = 'Typecheck, lint, crypto policy'
         self.verify()
+    def test_legacy_typecheck_job_name_qualifies_for_main_push(self):
+        self.use_push_ci()
+        key = f'{REPO}/actions/runs/{CI}/attempts/1/jobs?per_page=100&page=1'
+        for job in self.data[key]['jobs']:
+            if job['name'] == 'Typecheck, lint, unit tests, crypto policy':
+                job['name'] = 'Typecheck, lint, crypto policy'
+        self.assertEqual(self.verify()['full_ci'], {'id':CI,'attempt':1,'event':'push','ref':'main'})
+    def test_ci_run_with_both_typecheck_job_names_is_refused(self):
+        key = f'{REPO}/actions/runs/{CI}/attempts/1/jobs?per_page=100&page=1'
+        page = self.data[key]
+        current_job = next(job for job in page['jobs'] if job['name'] == 'Typecheck, lint, unit tests, crypto policy')
+        page['jobs'].append(dict(current_job, id=999, name='Typecheck, lint, crypto policy'))
+        page['total_count'] = len(page['jobs'])
+        with self.assertRaisesRegex(ValueError, 'no successful exact-SHA'): self.verify()
     def test_ci_run_missing_typecheck_job_is_refused(self):
         key = f'{REPO}/actions/runs/{CI}/attempts/1/jobs?per_page=100&page=1'
         self.data[key]['jobs'] = [j for j in self.data[key]['jobs'] if 'crypto policy' not in j['name']]
