@@ -14,6 +14,20 @@ Released 2026-11-09. [Release notes and downloads](https://github.com/ashlrai/as
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-13
+
+Release assembly ignores the push-run `release-binding` artifact, steadier Windows native checks, a freshness sync that works when launched directly, and a new SUPPORT.md.
+
+### Added
+- `SUPPORT.md` says where to ask questions and report bugs, and the README, ROADMAP and CONTRIBUTING now point at GitHub Discussions and SUPPORT.md.
+- `docs/mdlint-autofix-fixture-index.md` and `src/lib/mdlint-autofix.test.ts` cover more autofix fixtures.
+
+### Fixed
+- Release assembly skips the `release-binding` artifact on push-triggered runs, since only dispatch provenance reads it.
+- `scripts/freshness/sync.mjs` canonicalizes both paths when launched directly, so the direct-run check no longer fails through a symlinked path.
+- The phantom-check test runs under Git bash on Windows.
+- The Windows native QA open-dialog filename poll takes a configurable window (tests set it to zero) and stops after one pass instead of sleeping.
+
 ## [0.7.6] - 2026-11-24
 
 Release plumbing that publishes only verified builds, steadier Windows and Linux native checks, Read view jumps that land inside code blocks, and `--json` output for `mdopener-mcp --version`, `--help` and `--export-tool-schema`.
@@ -3856,7 +3870,8 @@ callouts), WYSIWYG + source editing, PDF/DOCX/HTML export, local-first tiered
 AI, agent hand-off (`mdopen` CLI · `mdopener://` · MCP server), the macOS `.md`
 default handler, and smart agent-output rendering.
 
-[Unreleased]: https://github.com/ashlrai/ashlr-md/compare/v0.7.6...HEAD
+[Unreleased]: https://github.com/ashlrai/ashlr-md/compare/v0.7.7...HEAD
+[0.7.7]: https://github.com/ashlrai/ashlr-md/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/ashlrai/ashlr-md/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/ashlrai/ashlr-md/compare/v0.7.4...v0.7.5
 [0.7.4]: https://github.com/ashlrai/ashlr-md/compare/v0.7.3...v0.7.4
