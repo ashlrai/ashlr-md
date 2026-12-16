@@ -205,18 +205,27 @@ export function clearAllSnapshots(): void {
  * Returns a debounced wrapper around `fn` with `wait` ms delay.
  * Exported so tests can spy on / verify debounce behaviour.
  */
-export function debounce<T extends (...args: Parameters<T>) => void>(
-  fn: T,
+export type Debounced<Args extends unknown[]> = ((...args: Args) => void) & {
+  cancel: () => void;
+};
+
+export function debounce<Args extends unknown[]>(
+  fn: (...args: Args) => void,
   wait: number,
-): (...args: Parameters<T>) => void {
+): Debounced<Args> {
   let timer: ReturnType<typeof setTimeout> | null = null;
-  return (...args: Parameters<T>) => {
+  const debounced = ((...args: Args) => {
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
       fn(...args);
     }, wait);
+  }) as Debounced<Args>;
+  debounced.cancel = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
   };
+  return debounced;
 }
 
 /** Debounced (300 ms) version of saveSnapshot. */
