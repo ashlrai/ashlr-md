@@ -238,4 +238,31 @@ mod tests {
         p.queue(["/c.md".to_string()]);
         assert!(p.listening().is_empty());
     }
+
+    /// A plain `#[tauri::command] fn` runs on the main thread, so a vault walk,
+    /// a file read or a keychain call froze the window until it returned.
+    /// These read-only or idempotent commands run on the async runtime. The
+    /// writes (`write_markdown_file`, `apply_file_patch`, pasted images) stay
+    /// on the main thread on purpose: their check-then-rename saves rely on
+    /// running one at a time.
+    #[test]
+    fn blocking_read_commands_stay_off_the_main_thread() {
+        let names = "read_markdown_file resolve_wikilink detect_vault_root \
+            read_image_data_url filter_existing list_markdown_files \
+            scan_markdown_files set_ai_key get_ai_key delete_ai_key";
+        let sources = [
+            include_str!("document.rs"),
+            include_str!("activity.rs"),
+            include_str!("secrets.rs"),
+        ];
+        for name in names.split_whitespace() {
+            let head = format!("pub fn {name}(");
+            let found = sources.iter().find_map(|src| {
+                let lines: Vec<&str> = src.lines().collect();
+                let at = lines.iter().position(|l| l.starts_with(&head))?;
+                Some(lines[at - 1] == "#[tauri::command(async)]")
+            });
+            assert_eq!(found, Some(true), "{name}");
+        }
+    }
 }
