@@ -13332,6 +13332,25 @@ describe("rule:missing-alt-text", () => {
     expect(lintDocument(expected, { rules })).toHaveLength(0);
   });
 
+  it.each(["\n", "\r\n"])(
+    "fixes whitespace-only alt text and preserves a source with a wrapped title (%j)",
+    (nl) => {
+      const source = `<images/quarterly report.png?size=2#preview>${nl}  "Quarterly report"`;
+      const before = ["Report summary.", "", "See "].join(nl);
+      const after = [" for details.", "", "Next steps.", ""].join(nl);
+      const doc = `${before}![ \t ](${source})${after}`;
+      const expected = `${before}![TODO: describe image](${source})${after}`;
+      const rules = [ruleMissingAltText];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
+
   it.each([
     "\n",
     "\r\n",
