@@ -1541,6 +1541,25 @@ describe("empty-alt image followed by punctuation", () => {
     expect(fixed).toBe(expected);
     expect(lintDocument(fixed)).toEqual([]);
   });
+
+  it("preserves the ellipsis between an undescribed image and an invalid link", () => {
+    const doc = "Compare (![](chart.png)…[details](#)).\n";
+    const expected =
+      "Compare (![TODO: describe image](chart.png)…[details](TODO)).\n";
+    const rules = [ruleMissingAltText, ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "missing-alt-text",
+      "invalid-link-target",
+    ]);
+    expect(applyFix(doc, violations[0])).toBe(
+      "Compare (![TODO: describe image](chart.png)…[details](#)).\n",
+    );
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
 });
 
 describe("undescribed image on the last line", () => {
