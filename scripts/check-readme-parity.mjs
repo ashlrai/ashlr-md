@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Examples, installed/runtime files, and paths belonging to Phantom, not this tree.
 const examples = new Set(['PLAN.md', 'notes.md', 'file.md', 'image.png', 'docs/LOCAL-INFERENCE.md',
-  '.obsidian/', 'feat/ashlr-md-opener', 'sessions/', 'reviews/', '<file>.json', '<file>.bak-<UTC stamp>']);
+  '.obsidian/', 'sessions/', 'reviews/', '<file>.json', '<file>.bak-<UTC stamp>']);
 const external = /^(?:~\/|\/|%LOCALAPPDATA%|https?:|mdopener:)/;
 const commands = /\b(?:bun|npm|pnpm|yarn|node|python3|bash|cargo|cd|claude|codex|mdopen|mdopener-mcp|phantom|phm|ollama|omlx|chmod|xcode-select)\b(?:[ \t]+[^\n`;&|]+)?/g;
 

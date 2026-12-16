@@ -222,7 +222,7 @@ Macs (Apple Silicon and Intel), Windows x64, and Linux x86_64. The current relea
 
 ## How Ashlr MD plugs into Phantom
 
-[Phantom](https://phm.dev) hands Markdown to Ashlr MD (`phm inbox show <id> --open`, `phm digest --open`). It calls `mdopen` when Ashlr MD is installed, and prints in the terminal when it is not. On Phantom's `master` branch, that inbox and digest handoff is what is merged. The opener for any `.md`, and the `PHANTOM_ASHLR_MD=0` opt-out, are on Phantom's `feat/ashlr-md-opener` branch.
+[Phantom](https://phm.dev) hands Markdown to Ashlr MD (`phm inbox show <id> --open`, `phm digest --open`). It calls `mdopen` when Ashlr MD is installed, and prints in the terminal when it is not. Without `--open`, Phantom prints in the terminal. Phantom does not send other `.md` files to Ashlr MD; it opens them in your configured editor.
 
 Three hooks stay stable:
 

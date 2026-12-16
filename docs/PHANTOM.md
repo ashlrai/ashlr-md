@@ -5,16 +5,15 @@ When Phantom has Markdown to show a human (`phm inbox show <id> --open`,
 `phm digest --open`) and Ashlr MD is installed, Phantom hands the file to
 Ashlr MD; otherwise it falls back to terminal output.
 
-> **Status on Phantom `master`:** only the inbox/digest viewer seam
-> (`src/core/integrations/markdown.ts`, `presentMarkdown`) is merged. It finds
-> `mdopen` on `PATH` (searched in-process, no `which`) or at the fixed install
-> paths listed under [Detection paths](#detection-paths), runs `mdopen <file>`
-> synchronously with a 15-second backstop, and counts the file as shown only
-> when `mdopen` exits `0`. The "open any `.md` in
-> Ashlr MD" opener for `phantom open` and the web/desktop **Open** action, its
-> `"markdownOpener": "editor"` / `PHANTOM_ASHLR_MD=0` opt-outs, and
-> `docs/companions/ashlr-md.md` live on Phantom's unmerged
-> `feat/ashlr-md-opener` branch, not on `master`.
+> **What Phantom does:** the inbox/digest viewer seam
+> (`src/core/integrations/markdown.ts`, `presentMarkdown`) is the whole
+> integration. It finds `mdopen` on `PATH` (searched in-process, no `which`)
+> or at the fixed install paths listed under
+> [Detection paths](#detection-paths), runs `mdopen <file>` synchronously with
+> a 15-second backstop, and counts the file as shown only when `mdopen` exits
+> `0`. Phantom has no "open any `.md` in Ashlr MD" opener: other Markdown files
+> go to the configured editor, and Phantom ignores a leftover
+> `"markdownOpener"` key in an old config.
 
 ## Integration contract (stable hooks Phantom relies on)
 
@@ -94,8 +93,7 @@ change for Phantom; update Phantom's Markdown integration alongside it.
 
 ## Opting out (Phantom side)
 
-On the `feat/ashlr-md-opener` branch: `"markdownOpener": "editor"` in Phantom's
-config, or `PHANTOM_ASHLR_MD=0`. On `master`, simply omit `--open`.
+Omit `--open`. Phantom then prints the inbox item or digest in the terminal.
 
 ## Running under `phantom exec` (Phantom Secrets)
 
