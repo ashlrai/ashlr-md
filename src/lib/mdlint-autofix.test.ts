@@ -1899,6 +1899,25 @@ describe("undescribed image surrounded by Unicode prose", () => {
 });
 
 describe("undescribed image surrounded by ordinary prose", () => {
+  it.each([
+    "\n",
+    "\r\n",
+  ])("fills empty alt on a line by itself between two prose lines (%j)", (newline) => {
+    const before = "The café report is ready.";
+    const after = "Read the  notes below.";
+    const source = 'images/chart.png?size=2#preview "Quarterly chart"';
+    const doc = `${before}${newline}![](${source})${newline}${after}`;
+    const expected = `${before}${newline}![TODO: describe image](${source})${newline}${after}`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"])("preserves surrounding lines when the image appears later (%j)", (nl) => {
     const rules = [ruleMissingAltText];
     const doc = ["First paragraph of ordinary prose.", "More context before the chart.", "See ![](chart.png) for results.", "Continue reading after the chart.", ""].join(nl);
