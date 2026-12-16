@@ -309,7 +309,10 @@ function currentLayoutVars(): string {
  * the app's rendering overlay.
  */
 export function cloneWithoutInjectedChrome(el: Element): Element {
-  const clone = el.cloneNode(true) as Element;
+  const clone = el.cloneNode(true);
+  if (!(clone instanceof Element)) {
+    throw new TypeError("cloneNode did not return an Element.");
+  }
   // The remote images bar and its "Load remote images" buttons are the
   // app's too; a blocked image keeps its placeholder text.
   for (const node of clone.querySelectorAll(
@@ -611,6 +614,28 @@ export async function exportHtml(
   return true;
 }
 
+/** Resolve a dynamic import's default or CJS function export at runtime. */
+function resolveDefaultFn<T extends (...args: never[]) => unknown>(
+  mod: { default?: T } | T,
+): T | null {
+  if (typeof mod === "function") return mod;
+  return typeof mod.default === "function" ? mod.default : null;
+}
+
+/** Normalise a Blob, ArrayBuffer, or TypedArray/Buffer export result to bytes. */
+async function toUint8Array(result: unknown): Promise<Uint8Array> {
+  if (result instanceof Blob) {
+    return new Uint8Array(await result.arrayBuffer());
+  }
+  if (ArrayBuffer.isView(result)) {
+    return new Uint8Array(result.buffer, result.byteOffset, result.byteLength);
+  }
+  if (result instanceof ArrayBuffer) {
+    return new Uint8Array(result);
+  }
+  throw new TypeError("Export library returned an unsupported binary payload.");
+}
+
 /**
  * Export as a DOCX file.
  *
@@ -631,15 +656,13 @@ export async function exportDocx(
   const bodyHtml = captureMarkdownBody(); // throws if not in read view
 
   // Dynamic import so the rest of the app loads even if html-to-docx is absent.
-  let HTMLtoDOCX: (
-    html: string,
-    _headerHtml: null,
-    opts: Record<string, unknown>,
-  ) => Promise<Blob | ArrayBuffer>;
+  let HTMLtoDOCX: typeof import("html-to-docx").default;
   try {
     const mod = await import("html-to-docx");
     // The package ships a default export; handle both CJS interop shapes.
-    HTMLtoDOCX = (mod.default ?? mod) as typeof HTMLtoDOCX;
+    const fn = resolveDefaultFn(mod);
+    if (!fn) throw new Error("missing default export");
+    HTMLtoDOCX = fn;
   } catch {
     throw "html-to-docx is not installed. Run: bun add html-to-docx";
   }
@@ -655,7 +678,7 @@ export async function exportDocx(
   const { path } = dest;
 
   const meta = exportMetadata(title);
-  const result = await HTMLtoDOCX(bodyHtml, null, {
+  const result: unknown = await HTMLtoDOCX(bodyHtml, null, {
     title: meta.title,
     ...(meta.author ? { creator: meta.author } : {}),
     // The document's language (front matter `lang`), for Word's proofing.
@@ -668,12 +691,7 @@ export async function exportDocx(
   });
 
   // Normalise to Uint8Array regardless of whether we got a Blob or ArrayBuffer.
-  let bytes: Uint8Array;
-  if (result instanceof Blob) {
-    bytes = new Uint8Array(await result.arrayBuffer());
-  } else {
-    bytes = new Uint8Array(result);
-  }
+  const bytes = await toUint8Array(result);
 
   try {
     await writeExportBytes(path, bytes, dest.opts);
@@ -958,12 +976,13 @@ async function withEpubImages<T>(
 ): Promise<T> {
   if (images.size === 0) return fn();
   const realFetch = globalThis.fetch;
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+  const patchedFetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const blob = images.get(url);
     return blob ? Promise.resolve(new Response(blob)) : realFetch(input, init);
-  }) as typeof fetch;
+  };
+  globalThis.fetch = Object.assign(patchedFetch, realFetch);
   try {
     return await fn();
   } finally {
@@ -1008,14 +1027,13 @@ export async function exportEpub(
     cloneWithoutInjectedChrome(el).innerHTML,
   );
 
-  let epubGen: (
-    options: Record<string, unknown>,
-    content: EpubChapter[],
-  ) => Promise<Blob | ArrayBuffer>;
+  let epubGen: typeof import("epub-gen-memory").default;
 
   try {
     const mod = await import("epub-gen-memory");
-    epubGen = (mod.default ?? mod) as unknown as typeof epubGen;
+    const fn = resolveDefaultFn(mod);
+    if (!fn) throw new Error("missing default export");
+    epubGen = fn;
   } catch {
     throw "epub-gen-memory is not installed. Run: bun add epub-gen-memory";
   }
@@ -1029,7 +1047,7 @@ export async function exportEpub(
   const meta = exportMetadata(title);
   const chapters = buildEpubChapters(bodyHtml, meta.title);
 
-  const result = await withEpubImages(images, () =>
+  const result: unknown = await withEpubImages(images, () =>
     epubGen(
       {
         title: meta.title,
@@ -1048,13 +1066,8 @@ export async function exportEpub(
     ),
   );
 
-  // Normalise to Uint8Array regardless of whether we got a Blob or ArrayBuffer.
-  let bytes: Uint8Array;
-  if (result instanceof Blob) {
-    bytes = new Uint8Array(await result.arrayBuffer());
-  } else {
-    bytes = new Uint8Array(result as ArrayBuffer);
-  }
+  // Normalise to Uint8Array regardless of whether we got a Blob, Buffer, or ArrayBuffer.
+  const bytes = await toUint8Array(result);
 
   try {
     await writeExportBytes(path, bytes, dest.opts);

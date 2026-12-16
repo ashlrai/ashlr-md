@@ -14,8 +14,30 @@
  * nodes into the parent's children array, and skips code contexts.
  */
 
-import type { Root, Text } from "mdast";
+import type { Data, Parent, PhrasingContent, Root, Text } from "mdast";
 import { visit } from "unist-util-visit";
+
+export type HighlightProperties = {
+  className: string[];
+};
+
+export interface HighlightNode extends Parent {
+  type: "highlight";
+  data: Data & {
+    hName: "mark";
+    hProperties: HighlightProperties;
+  };
+  children: PhrasingContent[];
+}
+
+declare module "mdast" {
+  interface PhrasingContentMap {
+    highlight: HighlightNode;
+  }
+  interface RootContentMap {
+    highlight: HighlightNode;
+  }
+}
 
 /** Remark plugin: converts ==text== into <mark class="highlight"> nodes. */
 export function remarkHighlights() {
@@ -33,8 +55,7 @@ export function remarkHighlights() {
         return;
       }
 
-      // biome-ignore lint/suspicious/noExplicitAny: mdast→hast custom nodes
-      const replacement: any[] = [];
+      const replacement: (Text | HighlightNode)[] = [];
       let last = 0;
       HIGHLIGHT_RE.lastIndex = 0;
       let m: RegExpExecArray | null = HIGHLIGHT_RE.exec(node.value);

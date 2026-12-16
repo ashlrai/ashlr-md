@@ -812,8 +812,7 @@ describe("exportPdf", () => {
         // Trigger onload on next tick.
         setTimeout(() => {
           if (typeof iframe.onload === "function") {
-            // biome-ignore lint/suspicious/noExplicitAny: test helper
-            (iframe.onload as any)();
+            iframe.onload(new Event("load"));
           }
         }, 0);
         return result;
@@ -1342,8 +1341,7 @@ describe("buildExportHtml — notion-html profile", () => {
   });
 
   it("throws for an unknown profile id", () => {
-    // biome-ignore lint/suspicious/noExplicitAny: testing bad input
-    expect(() => buildExportHtml("bad-profile" as any)).toThrow(
+    expect(() => buildExportHtml("bad-profile" as ExportProfileId)).toThrow(
       /Unknown export profile/,
     );
   });
@@ -1699,10 +1697,9 @@ describe("exportWithProfile", () => {
   });
 
   it("throws for unknown profile id", async () => {
-    // biome-ignore lint/suspicious/noExplicitAny: testing bad input
-    await expect(exportWithProfile("bad-profile" as any, "X")).rejects.toMatch(
-      /Unknown export profile/,
-    );
+    await expect(
+      exportWithProfile("bad-profile" as ExportProfileId, "X"),
+    ).rejects.toMatch(/Unknown export profile/);
   });
 
   it("names the page's language by the front matter's lang, else en", async () => {
@@ -2041,8 +2038,11 @@ describe("exportEpub", () => {
   it("hands epub-gen-memory images it can fetch under the app's CSP", async () => {
     // The app's connect-src refuses data: URLs and the web, as here.
     const realFetch = globalThis.fetch;
-    const blocked = vi.fn(() => Promise.reject(new TypeError("CSP: connect-src")));
-    globalThis.fetch = blocked as unknown as typeof fetch;
+    const blocked = Object.assign(
+      vi.fn<typeof fetch>(() => Promise.reject(new TypeError("CSP: connect-src"))),
+      realFetch,
+    );
+    globalThis.fetch = blocked;
     document.body.innerHTML = "";
     setupEpubDom(
       `<h1>Pictures</h1>
@@ -2145,6 +2145,37 @@ describe("exportEpub", () => {
     const call = invokeMock.mock.calls.find((c) => c[0] === "write_file_bytes");
     expect(call).toBeDefined();
     expect(call![1]).toBeInstanceOf(Uint8Array);
+  });
+
+  it("preserves byteOffset and byteLength for Uint8Array views from epub-gen-memory", async () => {
+    const backing = new Uint8Array([0, 1, 80, 75, 3, 4, 9, 9]);
+    const slice = backing.subarray(2, 6);
+    vi.doMock("epub-gen-memory", () => ({ default: vi.fn().mockResolvedValue(slice) }));
+
+    const { exportEpub: fresh } = await import("./export");
+    await fresh("Slice");
+
+    const call = invokeMock.mock.calls.find((c) => c[0] === "write_file_bytes");
+    const bytes = call?.[1];
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    if (bytes instanceof Uint8Array) {
+      expect(Array.from(bytes)).toEqual([80, 75, 3, 4]);
+    }
+  });
+
+  it("rejects non-callable epub-gen-memory exports and non-binary payloads", async () => {
+    vi.doMock("epub-gen-memory", () => ({ default: "not-a-function" }));
+    const { exportEpub: badMod } = await import("./export");
+    await expect(badMod("BadMod")).rejects.toMatch("epub-gen-memory is not installed");
+
+    vi.resetModules();
+    vi.doMock("epub-gen-memory", () => ({
+      default: vi.fn().mockResolvedValue("not-bytes"),
+    }));
+    const { exportEpub: badPayload } = await import("./export");
+    await expect(badPayload("BadPayload")).rejects.toThrow(
+      /unsupported binary payload/i,
+    );
   });
 
   it("requests a .epub file filter in the save dialog", async () => {

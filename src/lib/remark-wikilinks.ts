@@ -14,8 +14,49 @@
  * schema (see lib/sanitizeSchema.ts).
  */
 
-import type { Root, Text } from "mdast";
+import type { Data, Parent, PhrasingContent, Root, Text } from "mdast";
 import { visit } from "unist-util-visit";
+
+export type WikilinkProperties = {
+  className: string[];
+  dataWikitarget: string;
+  dataWikialias: string;
+};
+
+export interface WikilinkNode extends Parent {
+  type: "wikilink";
+  data: Data & {
+    hName: "a";
+    hProperties: WikilinkProperties;
+  };
+  children: PhrasingContent[];
+}
+
+export type WikiembedProperties = {
+  className: string[];
+  dataEmbedTarget: string;
+  dataEmbedSize?: string;
+};
+
+export interface WikiembedNode extends Parent {
+  type: "wikiembed";
+  data: Data & {
+    hName: "div";
+    hProperties: WikiembedProperties;
+  };
+  children: PhrasingContent[];
+}
+
+declare module "mdast" {
+  interface PhrasingContentMap {
+    wikilink: WikilinkNode;
+    wikiembed: WikiembedNode;
+  }
+  interface RootContentMap {
+    wikilink: WikilinkNode;
+    wikiembed: WikiembedNode;
+  }
+}
 
 // bang? + [[ target (no ] | #) (#heading)? (|alias)? ]], on one line. A
 // paragraph's text node holds its soft line breaks, so an unclosed `[[`
@@ -44,8 +85,7 @@ export function remarkWikilinks() {
         return;
       }
 
-      // biome-ignore lint/suspicious/noExplicitAny: mdast→hast custom nodes
-      const replacement: any[] = [];
+      const replacement: (Text | WikilinkNode | WikiembedNode)[] = [];
       let last = 0;
       WIKILINK_RE.lastIndex = 0;
       let m: RegExpExecArray | null = WIKILINK_RE.exec(node.value);
@@ -69,7 +109,7 @@ export function remarkWikilinks() {
         if (bang === "!") {
           // For embeds the `|alias` slot is Obsidian's size hint (e.g.
           // `![[img.png|300]]` or `|300x200`). Pass it through for images.
-          const embedProps: Record<string, unknown> = {
+          const embedProps: WikiembedProperties = {
             className: ["wikiembed"],
             dataEmbedTarget: fullTarget,
           };
