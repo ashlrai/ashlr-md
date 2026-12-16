@@ -7,21 +7,14 @@
  *      middleware codepaths, silently poisoning test state across suite runs.
  *   2. No built-in reset between tests meant Zustand-persisted stores could
  *      bleed state from one test into the next.
- *   3. happy-dom lacks indexedDB — sessionPersistenceStore and any module that
- *      transitively calls syncDocToSession (e.g. bridge.ts via Zustand
- *      subscription) throw "ReferenceError: indexedDB is not defined" and
- *      pollute stderr with repeated error logs.
- *   4. happy-dom's navigator.clipboard is absent — copyRichText and pasteImage
+ *   3. happy-dom's navigator.clipboard is absent — copyRichText and pasteImage
  *      tests that exercise error-fallback paths log spurious clipboard errors.
- *   5. DOMException is undefined in some happy-dom versions, breaking mocks
+ *   4. DOMException is undefined in some happy-dom versions, breaking mocks
  *      that construct it directly.
  *
  * What this file does:
  *   - Installs a deterministic Map-backed localStorage mock on `globalThis`.
  *   - Installs a matching Map-backed sessionStorage mock on `globalThis`.
- *   - Installs a minimal in-memory IndexedDB shim so modules that call
- *     `indexedDB.open()` never throw "not defined" during tests that don't
- *     explicitly set up their own IDB mock.
  *   - Installs a navigator.clipboard stub (write + writeText both resolve) so
  *     clipboard error-path tests don't produce real clipboard errors.
  *   - Installs a ClipboardItem stub class for tests that construct items.
@@ -33,11 +26,7 @@
  */
 
 import { beforeEach } from "vitest";
-import {
-  createMockIDB,
-  createMockLocalStorage,
-  createMockSessionStorage,
-} from "./lib/test-utils";
+import { createMockLocalStorage, createMockSessionStorage } from "./lib/test-utils";
 
 // ---------------------------------------------------------------------------
 // DOMException polyfill
@@ -82,22 +71,6 @@ const sessionStorageMock = createMockSessionStorage();
 
 Object.defineProperty(globalThis, "sessionStorage", {
   value: sessionStorageMock,
-  writable: true,
-  configurable: true,
-});
-
-// ---------------------------------------------------------------------------
-// IndexedDB shim
-// ---------------------------------------------------------------------------
-// Provides a default no-op IDB so modules that call indexedDB.open() don't
-// throw "ReferenceError: indexedDB is not defined".  Tests that need specific
-// IDB behaviour (e.g. sessionPersistenceStore.test.ts) install their own mock
-// via Object.defineProperty({ configurable: true }) which overrides this.
-
-const defaultIdbMock = createMockIDB();
-
-Object.defineProperty(globalThis, "indexedDB", {
-  value: defaultIdbMock,
   writable: true,
   configurable: true,
 });

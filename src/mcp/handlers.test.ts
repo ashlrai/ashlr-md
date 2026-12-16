@@ -72,10 +72,6 @@ vi.mock("../store/toastStore", () => ({
   toast: { info: vi.fn(), success: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock("../store/sessionPersistenceStore", () => ({
-  syncDocToSession: vi.fn().mockResolvedValue(undefined),
-}));
-
 vi.mock("../lib/export", () => ({
   exportPdf: vi.fn().mockResolvedValue(undefined),
   exportDocx: vi.fn().mockResolvedValue(undefined),

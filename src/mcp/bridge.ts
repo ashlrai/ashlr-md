@@ -50,7 +50,6 @@ import { MAX_FILES, useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
 import { useConversationStore } from "../store/memoryStore";
 import { useRecentStore } from "../store/recentStore";
-import { syncDocToSession } from "../store/sessionPersistenceStore";
 // ── Handler modules ───────────────────────────────────────────────────────────
 import { handleOpen, handlePresent } from "./handlers/conversation";
 import {
@@ -156,17 +155,7 @@ export function useMcpBridge(): void {
       sessionTimer.current = setTimeout(flushSessionSync, 500);
     };
 
-    const schedulePersistenceSync = () => {
-      const { path, content } = useDocumentStore.getState();
-      if (path && content) {
-        void syncDocToSession(path, content).catch(() => {
-          // Non-fatal — persistence is best-effort.
-        });
-      }
-    };
-
     const unsubDoc = useDocumentStore.subscribe(scheduleSync);
-    const unsubDocPersistence = useDocumentStore.subscribe(schedulePersistenceSync);
     const unsubRecent = useRecentStore.subscribe(scheduleSync);
     const unsubActivity = useActivityStore.subscribe(scheduleVaultSync);
     const unsubConversation = useConversationStore.subscribe(scheduleSessionSync);
@@ -208,7 +197,6 @@ export function useMcpBridge(): void {
     return () => {
       disposed = true;
       unsubDoc();
-      unsubDocPersistence();
       unsubRecent();
       unsubActivity();
       unsubConversation();
