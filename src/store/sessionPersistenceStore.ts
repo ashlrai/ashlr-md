@@ -26,6 +26,8 @@
  * swallowed with a console.warn so the app continues running offline.
  */
 
+import { isRecord } from "../lib/values";
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface SessionSnapshot {
@@ -59,10 +61,6 @@ export interface RecoveredSession {
   content: string | null;
   /** Session metadata (from sessionStorage). Null if not saved. */
   snapshot: SessionSnapshot | null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 function parseSessionSnapshot(value: unknown): SessionSnapshot | null {
