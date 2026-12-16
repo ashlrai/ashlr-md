@@ -13,9 +13,9 @@
  *   Reject: silently discards the hunk from the UI (marks it "rejected") without
  *           touching document content — equivalent to "don't apply".
  *
- * Undo/redo: the OT op log (documentStore.opLog) records every applied hunk op.
- *   UndoHunk rebuilds the inverse operation (swap find/replace) and re-applies it
- *   via documentStore.applyOp(), maintaining the same OT convergence guarantees.
+ * Undo/redo: UndoHunk rebuilds the inverse operation (swap find/replace) and
+ *   re-applies it via documentStore.applyOp(), maintaining the same OT
+ *   convergence guarantees.
  *
  * Keyboard shortcuts (when a hunk has focus):
  *   Alt+Y  — apply focused hunk

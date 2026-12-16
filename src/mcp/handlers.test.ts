@@ -113,7 +113,6 @@ function resetStores(): void {
     reloadNonce: 0,
     tabs: [],
     activeId: null,
-    pendingOps: [],
   });
   useUiStore.setState({ exportOpen: false, exportFormat: null, zenMode: false });
   useReviewStore.setState({ pending: null, draftComment: "" } as unknown as Parameters<
