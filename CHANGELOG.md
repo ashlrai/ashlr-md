@@ -16,6 +16,7 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ### Fixed
 
+- Typing in a long document does less work per keystroke (about 29 ms of CPU down to 13 ms on a 10,000-line note). The closed Outline no longer re-reads every heading on each keystroke, the status bar's word count and task progress update after a short pause in typing (and at once for another document or tab), and the first-run agent-doc banner no longer analyses the document after the first run.
 - An Anthropic key saved by an old build (in plain text, before keys moved to the system keychain) is kept until the keychain has it. The first change to an AI preference, or the migration itself, used to drop it from storage, so a keychain that refused the key lost it at the next launch. Setting or removing the key in Preferences replaces it.
 - The first highlighted code block in a session shows its colors sooner. Each language grammar loads when a code block names it; eleven used to load with the highlighter (about 1 MB of JavaScript where a `bash` block needs 41 kB). Fenced code inside a `markdown` block is highlighted in any language Shiki has, where it was only in those eleven.
 - In Preferences, the "Default (no template)" choice sits inside the export-template listbox with the other templates; it was rendered outside it, so assistive tech announced a stray option that belonged to no list.
