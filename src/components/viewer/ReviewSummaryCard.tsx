@@ -11,9 +11,9 @@
  * documents are completely unaffected.
  */
 
-import GithubSlugger from "github-slugger";
-import { useMemo } from "react";
+import type { MouseEvent } from "react";
 import { smoothScrollBehavior } from "../../lib/motion";
+import { blockForLine } from "../../lib/revealLine";
 import {
   type ReviewSummary,
   SEVERITY_LABEL,
@@ -26,43 +26,23 @@ interface ReviewSummaryCardProps {
 }
 
 /**
- * Build a slug for a finding title that matches the id `rehype-slug` writes for
- * the corresponding heading, so the badge can scroll to it. We slug each
- * finding title with the same github-slugger the renderer/outline use; if a
- * finding isn't a heading there may be no target, in which case the chip simply
- * isn't a link.
- *
- * Note: this can't perfectly mirror every rendered heading id (only headings
- * get ids, and the document has other headings competing for the slugger's
- * dedupe counter). We therefore only link findings whose title is non-empty and
- * accept best-effort anchoring; a miss just leaves a non-scrolling chip.
+ * Scroll to the block of this document that holds source line `line` (blocks
+ * carry the line they start on, see rehype-source-lines). A finding used to
+ * link to a slug of its title, which is not the id of its heading (that is
+ * slugged with the severity tag) and is no id at all for a list item or a
+ * bold lead, so the entries went nowhere.
  */
-function useFindingAnchors(summary: ReviewSummary): Map<number, string> {
-  return useMemo(() => {
-    const slugger = new GithubSlugger();
-    // Keyed by source line, which is unique per finding (the parser emits at
-    // most one finding per line).
-    const map = new Map<number, string>();
-    for (const f of summary.findings) {
-      if (!f.title) continue;
-      map.set(f.line, slugger.slug(f.title));
-    }
-    return map;
-  }, [summary]);
-}
-
-function scrollToSlug(slug: string) {
-  const el = document.getElementById(slug);
-  if (el) {
-    el.scrollIntoView({ behavior: smoothScrollBehavior(), block: "start" });
-    // Briefly flag the target so the user sees where they landed.
-    el.classList.add("review-finding-flash");
-    window.setTimeout(() => el.classList.remove("review-finding-flash"), 1200);
-  }
+function scrollToFinding(e: MouseEvent<HTMLElement>, line: number) {
+  const body = e.currentTarget.closest(".markdown-body");
+  const el = body && blockForLine(line, body);
+  if (!el) return;
+  el.scrollIntoView({ behavior: smoothScrollBehavior(), block: "start" });
+  // Briefly flag the target so the user sees where they landed.
+  el.classList.add("review-finding-flash");
+  window.setTimeout(() => el.classList.remove("review-finding-flash"), 1200);
 }
 
 export function ReviewSummaryCard({ summary }: ReviewSummaryCardProps) {
-  const anchors = useFindingAnchors(summary);
   const present = SEVERITY_ORDER.filter(
     (s): s is Severity => (summary.counts[s] ?? 0) > 0,
   );
@@ -77,9 +57,7 @@ export function ReviewSummaryCard({ summary }: ReviewSummaryCardProps) {
           ⬡
         </span>
         <span className="review-card__title">Review</span>
-        <span className="review-card__total">
-          {summary.total} {summary.total === 1 ? "finding" : "findings"}
-        </span>
+        <span className="review-card__total">{summary.total} findings</span>
         {summary.averageConfidence !== undefined && (
           <span
             className="review-card__confidence"
@@ -106,36 +84,25 @@ export function ReviewSummaryCard({ summary }: ReviewSummaryCardProps) {
       </ul>
 
       <ol className="review-card__findings">
-        {summary.findings.map((f) => {
-          const slug = anchors.get(f.line);
-          const label = f.title || SEVERITY_LABEL[f.severity];
-          return (
-            <li key={f.line} className="review-card__finding">
-              <span
-                className="review-card__finding-dot"
-                data-severity={f.severity}
-                aria-hidden="true"
-              />
-              {slug ? (
-                <a
-                  className="review-card__finding-link"
-                  href={`#${slug}`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    scrollToSlug(slug);
-                  }}
-                >
-                  {label}
-                </a>
-              ) : (
-                <span className="review-card__finding-text">{label}</span>
-              )}
-              {f.confidence !== undefined && (
-                <span className="review-card__finding-conf">{f.confidence}%</span>
-              )}
-            </li>
-          );
-        })}
+        {summary.findings.map((f) => (
+          <li key={f.line} className="review-card__finding">
+            <span
+              className="review-card__finding-dot"
+              data-severity={f.severity}
+              aria-hidden="true"
+            />
+            <button
+              type="button"
+              className="review-card__finding-link"
+              onClick={(e) => scrollToFinding(e, f.line)}
+            >
+              {f.title || SEVERITY_LABEL[f.severity]}
+            </button>
+            {f.confidence !== undefined && (
+              <span className="review-card__finding-conf">{f.confidence}%</span>
+            )}
+          </li>
+        ))}
       </ol>
     </aside>
   );

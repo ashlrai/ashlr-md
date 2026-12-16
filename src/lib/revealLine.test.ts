@@ -88,6 +88,20 @@ describe("revealLine", () => {
       expect(blockForLine(lines + 1, body())?.textContent).toBe("End.");
     });
 
+    it("skips the blocks of a note embedded in the document, which number its own lines", () => {
+      const body = document.createElement("div");
+      body.innerHTML =
+        '<p data-source-line="1">Host</p>' +
+        '<div data-source-line="3"><div class="wikiembed"><div class="markdown-body">' +
+        '<p data-source-line="1">Embedded one</p><p data-source-line="9">Embedded nine</p>' +
+        "</div></div></div>";
+      expect(blockForLine(2, body)?.textContent).toBe("Host");
+      expect(blockForLine(9, body)?.textContent).toBe("Embedded oneEmbedded nine");
+      // Asked from inside the embed, its own blocks are the document.
+      const inner = body.querySelector(".wikiembed .markdown-body") as Element;
+      expect(blockForLine(9, inner)?.textContent).toBe("Embedded nine");
+    });
+
     it("finds no block above the first line", () => {
       expect(blockForLine(0, body())).toBeNull();
     });
