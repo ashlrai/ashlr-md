@@ -32516,6 +32516,21 @@ describe("autofix: valid absolute links", () => {
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
 
+  it("preserves a valid neighbor whose title contains the broken link verbatim", () => {
+    const rules = [ruleInvalidLinkTarget];
+    const before = 'See [guide](./guide.md "Example: [draft](#)")';
+    const after = ", then continue reading.\r\n";
+    const doc = `${before}[draft](#)${after}`;
+    const expected = `${before}[draft](TODO)${after}`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range?.from.offset).toBe(before.length);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each([
     ["an https URL", "https://example.com/docs/guide?topic=lint&v=2#links"],
     ["a root-relative path", "/docs/guide.md"],
