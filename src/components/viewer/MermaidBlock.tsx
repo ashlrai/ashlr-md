@@ -1,4 +1,3 @@
-import DOMPurify from "dompurify";
 import { useEffect, useRef, useState } from "react";
 import { useSettingsStore } from "../../store/settingsStore";
 
@@ -18,7 +17,11 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
     let active = true;
     void (async () => {
       try {
-        const mermaid = (await import("mermaid")).default;
+        // Both load on demand so neither is in the startup chunk.
+        const [mermaid, DOMPurify] = await Promise.all([
+          import("mermaid").then((m) => m.default),
+          import("dompurify").then((m) => m.default),
+        ]);
         // Re-init each render so a theme change is reflected.
         mermaid.initialize({
           startOnLoad: false,

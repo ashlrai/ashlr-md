@@ -12,8 +12,12 @@
  * localStorage; they follow the same shape.
  */
 
+import type { ExportProfileId } from "./exportTemplateIds";
+import { ALL_PROFILE_IDS, NO_TEMPLATE_ID, newTemplateId } from "./exportTemplateIds";
 import { ACADEMIC_THEME_CSS, EDITORIAL_THEME_CSS } from "./exportThemes";
-import { uniqueId } from "./uniqueId";
+
+export type { ExportProfileId };
+export { ALL_PROFILE_IDS, NO_TEMPLATE_ID, newTemplateId };
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -202,13 +206,6 @@ a:hover { text-decoration: underline; }
  * is purely additive CSS), a profile can also specify structural transformations
  * applied by buildExportHtml() in export.ts.
  */
-export type ExportProfileId =
-  | "notion-html"
-  | "slack-html"
-  | "email-html"
-  | "github-markdown"
-  | "confluence-wiki"
-  | "slack-rich-markdown";
 
 export interface ExportProfile {
   /** Stable machine id used in UI and routing logic. */
@@ -878,21 +875,6 @@ export const EXPORT_PROFILES: readonly ExportProfile[] = [
 ] as const;
 
 /**
- * The set of profile ids that are enabled by default when the user has not
- * configured per-profile toggles in their settings.  All 6 profiles are
- * enabled out of the box; users may disable individual profiles via
- * Settings → Export Profiles.
- */
-export const ALL_PROFILE_IDS: readonly ExportProfileId[] = [
-  "notion-html",
-  "slack-html",
-  "email-html",
-  "github-markdown",
-  "confluence-wiki",
-  "slack-rich-markdown",
-] as const;
-
-/**
  * Look up an export profile by id.
  * Returns `undefined` if the id is not a known profile.
  */
@@ -941,9 +923,6 @@ export const BUILTIN_TEMPLATES: readonly ExportTemplate[] = [
   },
 ] as const;
 
-/** ID sentinel meaning "no template — use base styles only". */
-export const NO_TEMPLATE_ID = "none";
-
 // ─── Template utilities ───────────────────────────────────────────────────────
 
 /**
@@ -979,16 +958,4 @@ export function validateTemplateCss(css: string): string | null {
     return "CSS must not import external URLs (keeps exports offline-ready).";
   }
   return null;
-}
-
-/**
- * Generate a new unique id for a user-created template.
- * Uses crypto.randomUUID when available, falls back to a timestamped
- * CSPRNG token from {@link uniqueId}.
- */
-export function newTemplateId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `user-${crypto.randomUUID()}`;
-  }
-  return uniqueId("user-", 6);
 }
