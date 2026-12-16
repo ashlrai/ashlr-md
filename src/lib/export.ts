@@ -654,6 +654,7 @@ export async function exportDocx(
 ): Promise<boolean> {
   await waitForRenderedContent();
   const bodyHtml = captureMarkdownBody(); // throws if not in read view
+  const meta = exportMetadata(title);
 
   // Dynamic import so the rest of the app loads even if html-to-docx is absent.
   let HTMLtoDOCX: typeof import("html-to-docx").default;
@@ -677,7 +678,6 @@ export async function exportDocx(
   if (!dest) return false; // user cancelled — no toast
   const { path } = dest;
 
-  const meta = exportMetadata(title);
   const result: unknown = await HTMLtoDOCX(bodyHtml, null, {
     title: meta.title,
     ...(meta.author ? { creator: meta.author } : {}),
@@ -966,28 +966,44 @@ export function prepareEpubImages(bodyHtml: string): {
   return { html: tpl.innerHTML, images };
 }
 
+// The generator reads images through the window's fetch. Only one image map
+// can own it at a time, since each book numbers its images from one.
+let lastImageExport = Promise.resolve();
+
 /**
  * Runs `fn` with `fetch` answering the URLs in `images` from memory. Every
  * other request goes to the real `fetch`, and it is restored afterwards.
  */
-async function withEpubImages<T>(
+function withEpubImages<T>(
   images: Map<string, Blob>,
   fn: () => Promise<T>,
 ): Promise<T> {
   if (images.size === 0) return fn();
-  const realFetch = globalThis.fetch;
-  const patchedFetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const blob = images.get(url);
-    return blob ? Promise.resolve(new Response(blob)) : realFetch(input, init);
-  };
-  globalThis.fetch = Object.assign(patchedFetch, realFetch);
-  try {
-    return await fn();
-  } finally {
-    globalThis.fetch = realFetch;
-  }
+  const result = lastImageExport.then(async () => {
+    const realFetch = globalThis.fetch;
+    const patchedFetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      const blob = images.get(url);
+      return blob ? Promise.resolve(new Response(blob)) : realFetch(input, init);
+    };
+    globalThis.fetch = Object.assign(patchedFetch, realFetch);
+    try {
+      return await fn();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+  // Report failures to this caller and let the next export start normally.
+  lastImageExport = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
 }
 
 /**
@@ -1026,6 +1042,8 @@ export async function exportEpub(
   const { html: bodyHtml, images } = prepareEpubImages(
     cloneWithoutInjectedChrome(el).innerHTML,
   );
+  const meta = exportMetadata(title);
+  const css = buildEpubThemeCss(currentTheme());
 
   let epubGen: typeof import("epub-gen-memory").default;
 
@@ -1042,9 +1060,6 @@ export async function exportEpub(
   if (!dest) return false; // user cancelled — no toast
   const { path } = dest;
 
-  const theme = currentTheme();
-  const css = buildEpubThemeCss(theme);
-  const meta = exportMetadata(title);
   const chapters = buildEpubChapters(bodyHtml, meta.title);
 
   const result: unknown = await withEpubImages(images, () =>

@@ -3611,14 +3611,18 @@ fn search_vault_semantic_false_uses_ipc_grep() {
 
 #[test]
 fn search_vault_semantic_false_ipc_down_falls_back_to_local_grep() {
-    use std::io::Write;
-    let mut f = tempfile::Builder::new()
-        .prefix("note")
-        .suffix(".md")
-        .tempfile()
-        .unwrap();
-    writeln!(f, "# Notes\nThis mentions the target topic explicitly.").unwrap();
-    let path = f.path().to_str().unwrap().to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.md");
+    let unrelated = dir.path().join("notes.txt");
+    let hidden = dir.path().join(".draft.md");
+    std::fs::write(
+        &path,
+        b"# Notes\rintro\r\nThis mentions the target topic explicitly.\rtail",
+    )
+    .unwrap();
+    for file in [&unrelated, &hidden] {
+        std::fs::write(file, "target topic").unwrap();
+    }
 
     // /search IPC fails; /vault succeeds so local grep can run.
     let ipc = MockIpc::new()
@@ -3626,7 +3630,7 @@ fn search_vault_semantic_false_ipc_down_falls_back_to_local_grep() {
             "/vault",
             Ok(json!({
                 "files": [{ "path": path, "name": "notes.md" }],
-                "recents": []
+                "recents": [unrelated, hidden]
             })),
         )
         .on_get("/search", Err("ipc-port not found".into()));
@@ -3648,7 +3652,17 @@ fn search_vault_semantic_false_ipc_down_falls_back_to_local_grep() {
         "should fall back to grep-local when IPC is down"
     );
     let results = text["results"].as_array().expect("results must be array");
-    assert!(!results.is_empty(), "local grep should find the match");
+    assert_eq!(results.len(), 1);
+    assert_eq!(
+        results[0]["path"],
+        std::fs::canonicalize(path).unwrap().to_str().unwrap()
+    );
+    assert_eq!(results[0]["lineNumber"], 3);
+    assert_eq!(
+        results[0]["snippet"],
+        "This mentions the target topic explicitly."
+    );
+    assert_eq!(results[0]["score"], 0.25);
 }
 
 #[test]
