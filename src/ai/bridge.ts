@@ -159,7 +159,7 @@ export function detectHostedToken(): string | null {
  * @param onDelta     Called synchronously for each token delta string
  * @param signal      Optional AbortSignal — cancels the stream
  */
-export async function aiGenerateStream(
+export function aiGenerateStream(
   providerId: string,
   model: string,
   apiKey: string | null,
@@ -167,75 +167,101 @@ export async function aiGenerateStream(
   onDelta: (delta: string) => void,
   signal?: AbortSignal,
 ): Promise<void> {
+  return streamViaEvents(
+    providerId,
+    PROVIDER_TIER[providerId] ?? 1,
+    "ai_generate",
+    (requestId) => ({
+      provider: providerId,
+      model,
+      apiKey,
+      messages: wireMessages(messages),
+      requestId,
+    }),
+    onDelta,
+    signal,
+  );
+}
+
+function wireMessages(messages: AIMessage[]) {
+  return messages.map((m) => ({ role: m.role, content: m.content }));
+}
+
+/**
+ * Shared stream driver: listeners are registered before the Rust command is
+ * invoked and removed once the request settles. The first of done / error /
+ * abort wins; anything after that (a late abort, a late invoke failure) is
+ * ignored so telemetry counts each request exactly once.
+ */
+function streamViaEvents(
+  providerId: string,
+  tier: number,
+  command: string,
+  buildArgs: (requestId: string) => Record<string, unknown>,
+  onDelta: (delta: string) => void,
+  signal?: AbortSignal,
+): Promise<void> {
   // Unique ID so multiple concurrent requests don't collide on events.
   const requestId = uniqueId("", 12);
-  const tier = PROVIDER_TIER[providerId] ?? 1;
   const startMs = Date.now();
 
   return new Promise<void>((resolve, reject) => {
-    let unlistenDelta: (() => void) | undefined;
-    let unlistenDone: (() => void) | undefined;
-    let unlistenError: (() => void) | undefined;
+    let settled = false;
+    let unlisten: Array<() => void> = [];
 
-    function cleanup() {
-      unlistenDelta?.();
-      unlistenDone?.();
-      unlistenError?.();
+    function onAbort() {
+      finish(() => {
+        recordAbort(providerId, tier);
+        reject(new DOMException("Aborted", "AbortError"));
+      });
     }
 
-    // Wire up all three event channels, then invoke.
+    function finish(outcome: () => void) {
+      if (settled) return;
+      settled = true;
+      for (const u of unlisten) u();
+      unlisten = [];
+      signal?.removeEventListener("abort", onAbort);
+      outcome();
+    }
+
+    function fail(err: unknown) {
+      finish(() => {
+        recordFailure(providerId, tier);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      });
+    }
+
     Promise.all([
       listen<DeltaPayload>("ai://delta", (e) => {
-        if (e.payload.requestId !== requestId) return;
-        if (signal?.aborted) return;
+        if (settled || e.payload.requestId !== requestId) return;
         onDelta(e.payload.delta);
       }),
       listen<{ requestId: string }>("ai://done", (e) => {
         if (e.payload.requestId !== requestId) return;
-        cleanup();
-        recordSuccess(providerId, tier, Date.now() - startMs);
-        resolve();
+        finish(() => {
+          recordSuccess(providerId, tier, Date.now() - startMs);
+          resolve();
+        });
       }),
       listen<ErrorPayload>("ai://error", (e) => {
         if (e.payload.requestId !== requestId) return;
-        cleanup();
-        recordFailure(providerId, tier);
-        reject(new Error(e.payload.error));
+        fail(new Error(e.payload.error));
       }),
     ])
-      .then(([ul1, ul2, ul3]) => {
-        unlistenDelta = ul1;
-        unlistenDone = ul2;
-        unlistenError = ul3;
-
-        // Handle abort before/during invoke.
-        if (signal?.aborted) {
-          cleanup();
-          recordAbort(providerId, tier);
-          reject(new DOMException("Aborted", "AbortError"));
+      .then((unlisteners) => {
+        unlisten = unlisteners;
+        // Aborted while the listeners were being registered.
+        if (settled || signal?.aborted) {
+          if (!settled) onAbort();
+          else for (const u of unlisteners) u();
           return;
         }
-
-        signal?.addEventListener("abort", () => {
-          cleanup();
-          recordAbort(providerId, tier);
-          reject(new DOMException("Aborted", "AbortError"));
-        });
-
-        // Kick off generation in Rust — returns quickly; results come via events.
-        return invoke("ai_generate", {
-          provider: providerId,
-          model,
-          apiKey,
-          messages: messages.map((m) => ({ role: m.role, content: m.content })),
-          requestId,
-        });
+        signal?.addEventListener("abort", onAbort);
+        // Kick off generation in Rust: it returns quickly, results come via events.
+        return invoke(command, buildArgs(requestId));
       })
-      .catch((err) => {
-        cleanup();
-        recordFailure(providerId, tier);
-        reject(err instanceof Error ? err : new Error(String(err)));
-      });
+      .catch(fail);
   });
 }
 
@@ -256,72 +282,17 @@ export async function detectAfm(): Promise<string | null> {
  * Invoke `afm_generate` and forward deltas. Reuses the same
  * "ai://delta" / "ai://done" / "ai://error" channels as aiGenerateStream.
  */
-export async function afmGenerateStream(
+export function afmGenerateStream(
   messages: AIMessage[],
   onDelta: (delta: string) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const requestId = uniqueId("", 12);
-  const providerId = "apple-fm";
-  const tier = PROVIDER_TIER[providerId];
-  const startMs = Date.now();
-
-  return new Promise<void>((resolve, reject) => {
-    let unlistenDelta: (() => void) | undefined;
-    let unlistenDone: (() => void) | undefined;
-    let unlistenError: (() => void) | undefined;
-
-    function cleanup() {
-      unlistenDelta?.();
-      unlistenDone?.();
-      unlistenError?.();
-    }
-
-    Promise.all([
-      listen<DeltaPayload>("ai://delta", (e) => {
-        if (e.payload.requestId !== requestId) return;
-        if (signal?.aborted) return;
-        onDelta(e.payload.delta);
-      }),
-      listen<{ requestId: string }>("ai://done", (e) => {
-        if (e.payload.requestId !== requestId) return;
-        cleanup();
-        recordSuccess(providerId, tier, Date.now() - startMs);
-        resolve();
-      }),
-      listen<ErrorPayload>("ai://error", (e) => {
-        if (e.payload.requestId !== requestId) return;
-        cleanup();
-        recordFailure(providerId, tier);
-        reject(new Error(e.payload.error));
-      }),
-    ])
-      .then(([ul1, ul2, ul3]) => {
-        unlistenDelta = ul1;
-        unlistenDone = ul2;
-        unlistenError = ul3;
-
-        if (signal?.aborted) {
-          cleanup();
-          recordAbort(providerId, tier);
-          reject(new DOMException("Aborted", "AbortError"));
-          return;
-        }
-        signal?.addEventListener("abort", () => {
-          cleanup();
-          recordAbort(providerId, tier);
-          reject(new DOMException("Aborted", "AbortError"));
-        });
-
-        return invoke("afm_generate", {
-          messages: messages.map((m) => ({ role: m.role, content: m.content })),
-          requestId,
-        });
-      })
-      .catch((err) => {
-        cleanup();
-        recordFailure(providerId, tier);
-        reject(err instanceof Error ? err : new Error(String(err)));
-      });
-  });
+  return streamViaEvents(
+    "apple-fm",
+    PROVIDER_TIER["apple-fm"],
+    "afm_generate",
+    (requestId) => ({ messages: wireMessages(messages), requestId }),
+    onDelta,
+    signal,
+  );
 }
