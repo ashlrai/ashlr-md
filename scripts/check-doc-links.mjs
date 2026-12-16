@@ -20,7 +20,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/; // http:, mailto:, tel:, data:, ...
-const MARKDOWN = /\.(md|markdown|mdown|mkd|mdx)$/i;
+export const MARKDOWN = /\.(md|markdown|mdown|mkd|mdx)$/i;
 // A line that ends a paragraph by starting a block of its own: an ATX
 // heading, a blockquote, a list item (any bullet marker interrupts a
 // paragraph; of the ordered markers only `1.`/`1)` does) or a setext
@@ -53,6 +53,23 @@ export function stripContainers(line) {
   }
 }
 
+/** Track fenced code across successive lines, including the delimiters. */
+export function fenceScanner() {
+  let closingFence;
+  return (line) => {
+    const body = stripContainers(line);
+    if (closingFence) {
+      if (!closingFence.test(body)) return 'code';
+      closingFence = undefined;
+      return 'close';
+    }
+    const open = /^ {0,3}(`{3,}|~{3,})/.exec(body);
+    if (!open || (open[1][0] === '`' && body.slice(open[0].length).includes('`'))) return false;
+    closingFence = new RegExp(`^ {0,3}${open[1][0]}{${open[1].length},}[ \t]*$`);
+    return 'open';
+  };
+}
+
 /**
  * Which characters of `src` a link or a heading cannot start in: fenced code
  * blocks, a leading `---` front matter block, inline code spans (a run of n
@@ -78,20 +95,9 @@ export function maskCode(src) {
       from = end + 1;
     }
   }
-  let fence = null;
+  const scanFence = fenceScanner();
   for (let i = from; i < lines.length; i++) {
-    const body = stripContainers(lines[i]);
-    if (fence) {
-      maskLine(i);
-      if (new RegExp(`^ {0,3}${fence.ch}{${fence.len},}[ \t]*$`).test(body)) fence = null;
-      continue;
-    }
-    const m = /^ {0,3}(`{3,}|~{3,})/.exec(body);
-    // An info string on a ``` fence cannot itself contain a backtick.
-    if (m && !(m[1][0] === '`' && body.slice(m[0].length).includes('`'))) {
-      fence = { ch: m[1][0], len: m[1].length };
-      maskLine(i);
-    }
+    if (scanFence(lines[i])) maskLine(i);
   }
   // Inline code spans over what is left.
   let i = 0;
@@ -309,27 +315,31 @@ export function headingSlugs(src, masked = maskCode(src)) {
   return slugs;
 }
 
+/** Walk files depth first. `skipEntry` also avoids stat calls for excluded names. */
+export function* walkFiles(dir, options = {}) {
+  for (const name of readdirSync(dir)) {
+    if (options.skipEntry?.(name)) continue;
+    const path = join(dir, name);
+    if (!statSync(path).isDirectory()) yield path;
+    else if (!options.skipDirectory?.(name)) yield* walkFiles(path, options);
+  }
+}
+
 /** The `.md` files under each of `dirs` (relative to `root`), sorted. An entry
  * that is itself a Markdown file is taken as a file, not walked as a
  * directory. */
 export function docFiles(root, dirs) {
   const out = [];
-  const walk = (dir) => {
-    for (const name of readdirSync(dir)) {
-      const p = join(dir, name);
-      const st = statSync(p);
-      if (st.isDirectory()) {
-        if ((!name.startsWith('.') || name === '.github') && name !== 'node_modules' && name !== 'target' && name !== 'dist' && name !== '__fixtures__') walk(p);
-        continue;
-      }
-      if (MARKDOWN.test(name)) out.push(p);
-    }
-  };
+  const skipDirectory = (name) => (name.startsWith('.') && name !== '.github')
+    || ['node_modules', 'target', 'dist', '__fixtures__'].includes(name);
   for (const d of dirs) {
     const abs = resolve(root, d);
     if (!existsSync(abs)) continue;
-    if (statSync(abs).isDirectory()) walk(abs);
-    else if (MARKDOWN.test(abs)) out.push(abs);
+    if (statSync(abs).isDirectory()) {
+      for (const path of walkFiles(abs, { skipDirectory })) {
+        if (MARKDOWN.test(path)) out.push(path);
+      }
+    } else if (MARKDOWN.test(abs)) out.push(abs);
   }
   return out.sort((a, b) => a < b ? -1 : Number(a > b));
 }

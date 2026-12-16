@@ -37,9 +37,10 @@
 //    `sync` rewrites the blocks and still reports claim problems.
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { headingSlugs, maskCode, stripContainers } from '../check-doc-links.mjs';
+import { MARKDOWN, fenceScanner, headingSlugs, maskCode, stripContainers, walkFiles } from '../check-doc-links.mjs';
+import { regenerateBlocks } from '../generated-blocks.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -61,11 +62,8 @@ export const WATCHED = [
   'bench',
 ];
 
-const MARKDOWN = /\.(md|markdown|mdown|mkd|mdx)$/i;
 const NEVER_TOP = new Set(['node_modules', 'target', 'dist', '.git']);
 const CLAIM_RE = /^[ \t]*<!-- doclive: (.+?) -->[ \t]*$/;
-const BLOCK_BEGIN = /^<!-- doclive:begin ([a-z-]+) -->$/;
-const BLOCK_END = '<!-- doclive:end -->';
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 // ── Line scanner ─────────────────────────────────────────────────────────────
@@ -79,26 +77,9 @@ const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
  */
 export function* codeLines(src) {
   const lines = src.split('\n');
-  let fence = null;
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
-    const body = stripContainers(raw.replace(/\r$/, ''));
-    if (fence) {
-      if (new RegExp(`^ {0,3}${fence.ch}{${fence.len},}[ \t]*$`).test(body)) {
-        fence = null;
-        yield { line: i + 1, text: raw, fence: 'close' };
-      } else {
-        yield { line: i + 1, text: raw, fence: 'code' };
-      }
-      continue;
-    }
-    const m = /^ {0,3}(`{3,}|~{3,})/.exec(body);
-    if (m && !(m[1][0] === '`' && body.slice(m[0].length).includes('`'))) {
-      fence = { ch: m[1][0], len: m[1].length };
-      yield { line: i + 1, text: raw, fence: 'open' };
-      continue;
-    }
-    yield { line: i + 1, text: raw, fence: false };
+  const scanFence = fenceScanner();
+  for (const [i, text] of lines.entries()) {
+    yield { line: i + 1, text, fence: scanFence(text.replace(/\r$/, '')) };
   }
 }
 
@@ -520,23 +501,19 @@ export function checkClaims(root = ROOT) {
 /** The docs `WATCHED` resolves to, sorted, absolute. */
 export function watchedFiles(root = ROOT) {
   const out = [];
-  const walk = (abs) => {
-    for (const name of readdirSync(abs)) {
-      if (name.startsWith('.')) continue;
-      const p = join(abs, name);
-      const st = statSync(p);
-      if (st.isDirectory()) {
-        if (!NEVER_TOP.has(name)) walk(p);
-      } else if (MARKDOWN.test(name) || name === 'llms.txt' || name === 'llms-full.txt') {
-        out.push(p);
-      }
-    }
+  const options = {
+    skipEntry: (name) => name.startsWith('.'),
+    skipDirectory: (name) => NEVER_TOP.has(name),
   };
   for (const entry of WATCHED) {
     const abs = resolve(root, entry);
     if (!existsSync(abs)) continue;
-    if (statSync(abs).isDirectory()) walk(abs);
-    else out.push(abs);
+    if (statSync(abs).isDirectory()) {
+      for (const path of walkFiles(abs, options)) {
+        const name = basename(path);
+        if (MARKDOWN.test(name) || name === 'llms.txt' || name === 'llms-full.txt') out.push(path);
+      }
+    } else out.push(abs);
   }
   return [...new Set(out)].sort();
 }
@@ -576,17 +553,7 @@ function posixLink(fromFile, toFile) {
  * heading, falling back to the file name.
  */
 export function renderDocsIndex(root, containingFile) {
-  const docsDir = join(root, 'docs');
-  const files = [];
-  const walk = (dir) => {
-    for (const name of readdirSync(dir)) {
-      const p = join(dir, name);
-      if (statSync(p).isDirectory()) walk(p);
-      else if (MARKDOWN.test(name)) files.push(p);
-    }
-  };
-  walk(docsDir);
-  files.sort();
+  const files = [...walkFiles(join(root, 'docs'))].filter((path) => MARKDOWN.test(path)).sort();
   const self = resolve(containingFile);
   const lines = [];
   for (const f of files) {
@@ -641,47 +608,19 @@ export function renderBlock(root, name, absPath) {
  * `required` maps a repo-relative path to the block name it must hold once.
  */
 export function regenerate(content, render, path, required) {
-  const newline = content.includes('\r\n') ? '\r\n' : '\n';
-  const lines = content.split(/\r?\n/);
   // Markers inside fenced code are documentation examples, not real blocks.
   const fenced = new Set();
   for (const { line, fence } of codeLines(content)) {
     if (fence) fenced.add(line);
   }
-  const output = [];
-  const found = [];
-  let active;
-  for (const [i, line] of lines.entries()) {
-    if (fenced.has(i + 1)) {
-      if (!active) output.push(line);
-      continue;
-    }
-    const begin = BLOCK_BEGIN.exec(line);
-    const end = line === BLOCK_END;
-    if (begin) {
-      if (active) throw new Error(`${path}: nested doclive block`);
-      active = begin[1];
-      found.push(active);
-      output.push(line, render(active));
-    } else if (end) {
-      if (!active) throw new Error(`${path}: unmatched doclive end`);
-      active = undefined;
-      output.push(line);
-    } else {
-      // Whole-line claim comments are legal prose; anything else holding
-      // `doclive:` is a malformed marker (claims must be alone on a line).
-      if (line.includes('<!-- doclive:') && !CLAIM_RE.test(line)) {
-        throw new Error(`${path}: malformed doclive marker`);
-      }
-      if (!active) output.push(line);
-    }
-  }
-  if (active) throw new Error(`${path}: unclosed doclive block`);
-  const need = required?.[path];
-  if (need && found.filter((n) => n === need).length !== 1) {
-    throw new Error(`${path}: expected exactly one ${need} doclive block`);
-  }
-  return output.join('\n').replaceAll('\n', newline);
+  return regenerateBlocks(content, {
+    path,
+    prefix: 'doclive',
+    render,
+    required,
+    fenced,
+    claimPattern: CLAIM_RE,
+  });
 }
 
 /**
