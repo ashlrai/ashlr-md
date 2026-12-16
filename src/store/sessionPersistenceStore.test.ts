@@ -260,6 +260,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  saveSnapshotDebounced.cancel();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -424,6 +426,15 @@ describe("clearAllSnapshots", () => {
 // =============================================================================
 
 describe("saveSnapshotDebounced", () => {
+  it("cancels a pending write so it cannot leak into the next test", () => {
+    vi.useFakeTimers();
+    const snap = makeSnapshot("/cancelled.md");
+    saveSnapshotDebounced(snap);
+    saveSnapshotDebounced.cancel();
+    vi.advanceTimersByTime(350);
+    expect(loadSnapshot("/cancelled.md")).toBeNull();
+  });
+
   it("does not save immediately — waits for the debounce delay", () => {
     vi.useFakeTimers();
     const snap = makeSnapshot("/debounce.md");
