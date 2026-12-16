@@ -400,6 +400,32 @@ describe("handlers integration — smoke tests per module", () => {
     await fireEvent("mcp://present", { path: null });
     expect(useUiStore.getState().zenMode).toBe(true);
   });
+
+  it("conversation handler: a thrown open failure reaches the agent in plain words", async () => {
+    // A raw "Permission denied (os error 13)" used to be the whole answer;
+    // the agent now gets why in plain words and what to do next.
+    const original = useDocumentStore.getState().openPath;
+    useDocumentStore.setState({
+      openPath: () =>
+        Promise.reject(
+          "Could not read /n.md: Permission denied (os error 13)",
+        ) as Promise<string | null>,
+    } as unknown as Parameters<typeof useDocumentStore.setState>[0]);
+    mountBridge();
+    try {
+      await fireEvent("mcp://open", { editId: "o1", path: "/n.md" });
+    } finally {
+      useDocumentStore.setState({ openPath: original });
+    }
+    const call = invokeMock.mock.calls.find((c) => c[0] === "mcp_edit_result");
+    expect(call).toBeDefined();
+    const reply = call![1] as { editId: string; ok: boolean; error: string };
+    expect(reply.editId).toBe("o1");
+    expect(reply.ok).toBe(false);
+    expect(reply.error).toContain("Opening /n.md failed in app");
+    expect(reply.error).toContain("you do not have permission");
+    expect(reply.error).toContain("chmod");
+  });
 });
 
 // ════════════════════════════════════════════════════════════════════════════

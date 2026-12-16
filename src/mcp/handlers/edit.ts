@@ -8,6 +8,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { errorText } from "../../lib/errorText";
 import { useDocumentStore } from "../../store/documentStore";
 import {
   applyEditAtOccurrence,
@@ -165,7 +166,7 @@ export function handleSetContent(syncNow: () => void): Promise<UnlistenFn> {
         }
         syncNow();
       } catch (err) {
-        error = `Replacing the content failed in app: ${String(err)}`;
+        error = `Replacing the content failed in app: ${errorText(err)}`;
       }
     }
     if (editId === undefined) return;
@@ -209,7 +210,11 @@ export function handleAtomicEdit(syncNow: () => void): Promise<UnlistenFn> {
         };
       }
     } catch (err) {
-      reply = { ok: false, replaced: 0, error: `Edit failed in app: ${String(err)}` };
+      reply = {
+        ok: false,
+        replaced: 0,
+        error: `Edit failed in app: ${errorText(err)}`,
+      };
     }
     // One reply only. When sending it fails, a second "Edit failed" reply
     // would tell the agent an edit that was applied did not happen, and a
@@ -339,7 +344,7 @@ export function handleStreamEdit(syncNow: () => void): Promise<UnlistenFn> {
         candidates: null,
         // No `matchCount`: the count did not reach a reply, so none is sent.
         previewLines,
-        error: `stream-edit failed in app: ${String(err)}`,
+        error: `stream-edit failed in app: ${errorText(err)}`,
       }).catch(() => {
         /* non-fatal */
       });
@@ -455,7 +460,7 @@ export function handleStreamEditApply(syncNow: () => void): Promise<UnlistenFn> 
         ok: false,
         replaced: 0,
         matchIndex,
-        error: `stream-edit-apply failed: ${String(err)}`,
+        error: `stream-edit-apply failed: ${errorText(err)}`,
       }).catch(() => {
         /* non-fatal */
       });

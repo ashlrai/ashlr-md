@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { errorText } from "../../lib/errorText";
 import { highlightCode } from "../../lib/shiki";
 import { CodeActions } from "./CodeActions";
 
@@ -43,7 +44,7 @@ export function CodeBlock({ code, lang }: CodeBlockProps) {
       const res = await invoke<RunOutput>("run_shell", { cmd });
       setOutput(res);
     } catch (e) {
-      setOutput({ stdout: "", stderr: String(e), success: false });
+      setOutput({ stdout: "", stderr: errorText(e), success: false });
     }
   }
 

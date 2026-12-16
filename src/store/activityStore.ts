@@ -14,6 +14,7 @@ import {
   type MdFileInfo,
   scanMarkdownFiles,
 } from "../lib/activity";
+import { errorText } from "../lib/errorText";
 import { notifyAgentActivity } from "../lib/notify";
 import { useActivationStore } from "./activationStore";
 import { useDocumentStore } from "./documentStore";
@@ -284,7 +285,7 @@ export const useActivityStore = create<ActivityState>()(
         } catch (e) {
           if (generation === scans) heard = null;
           if (get().watchedDir !== dir || generation !== scans) return;
-          set({ lastError: e instanceof Error ? e.message : String(e) });
+          set({ lastError: errorText(e) });
         }
       },
 

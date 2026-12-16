@@ -28,11 +28,18 @@ cd "$REPO_ROOT"
 # shellcheck source=scripts/rustc-version.sh
 source "$REPO_ROOT/scripts/rustc-version.sh"
 
+# A missing tool names the package manager install command for this OS.
+pkg_hint() {
+  case "$(uname -s)" in
+    Darwin) echo "Install it via Xcode Command Line Tools (xcode-select --install) or Homebrew (brew install $1)." ;;
+    *) echo "Install it: sudo apt install $1 (Debian/Ubuntu), sudo dnf install $1 (Fedora), sudo pacman -S $1 (Arch)." ;;
+  esac
+}
 if ! command -v curl >/dev/null 2>&1; then
-  die "curl is not installed."
+  die "curl is not installed. $(pkg_hint curl)"
 fi
 if ! command -v git >/dev/null 2>&1; then
-  die "git is not installed."
+  die "git is not installed. $(pkg_hint git)"
 fi
 
 if ! command -v rustup >/dev/null 2>&1; then

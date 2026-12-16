@@ -19,7 +19,9 @@ function Test-AshlrWindows {
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location -LiteralPath $repo
 
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not installed.' }
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    throw 'git is not installed. Install Git from https://git-scm.com/downloads, then run scripts/setup.ps1 again.'
+}
 
 if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
     $cargoBin = Join-Path $HOME '.cargo/bin/rustup'
@@ -31,10 +33,10 @@ if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
             $init = Join-Path ([System.IO.Path]::GetTempPath()) 'rustup-init.exe'
             Invoke-WebRequest -Uri 'https://win.rustup.rs/x86_64' -OutFile $init -UseBasicParsing
             & $init -y --default-toolchain none
-            if ($LASTEXITCODE -ne 0) { throw 'rustup-init failed' }
+            if ($LASTEXITCODE -ne 0) { throw "rustup-init failed (exit $LASTEXITCODE). Fix the error above, or install Rust from https://rustup.rs, then run scripts/setup.ps1 again." }
         } else {
             & curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
-            if ($LASTEXITCODE -ne 0) { throw 'rustup-init failed' }
+            if ($LASTEXITCODE -ne 0) { throw "rustup-init failed (exit $LASTEXITCODE). Fix the error above, or install Rust from https://rustup.rs, then run scripts/setup.ps1 again." }
         }
         $env:PATH = "$(Join-Path $HOME '.cargo/bin')$([IO.Path]::PathSeparator)$env:PATH"
     }
@@ -52,10 +54,10 @@ if (-not (Get-Command bun -ErrorAction SilentlyContinue)) {
             $bunInstaller = Join-Path ([System.IO.Path]::GetTempPath()) 'ashlr-bun-install.ps1'
             Invoke-WebRequest -Uri 'https://bun.sh/install.ps1' -OutFile $bunInstaller -UseBasicParsing
             & $bunInstaller
-            if ($LASTEXITCODE -ne 0) { throw 'Bun install failed' }
+            if ($LASTEXITCODE -ne 0) { throw "The Bun installer failed (exit $LASTEXITCODE). Fix the error above, or install Bun from https://bun.sh, then run scripts/setup.ps1 again." }
         } else {
             & curl --proto '=https' --tlsv1.2 -fsSL https://bun.sh/install | bash
-            if ($LASTEXITCODE -ne 0) { throw 'Bun install failed' }
+            if ($LASTEXITCODE -ne 0) { throw "The Bun installer failed (exit $LASTEXITCODE). Fix the error above, or install Bun from https://bun.sh, then run scripts/setup.ps1 again." }
         }
         $env:PATH = "$(Join-Path $HOME '.bun/bin')$([IO.Path]::PathSeparator)$env:PATH"
     }
@@ -66,14 +68,14 @@ if (-not (Get-Command bun -ErrorAction SilentlyContinue)) {
 
 Write-Host '[ashlr-md] Installing JS dependencies (bun install)...'
 & bun install --frozen-lockfile --ignore-scripts
-if ($LASTEXITCODE -ne 0) { throw 'bun install failed' }
+if ($LASTEXITCODE -ne 0) { throw "bun install failed (exit $LASTEXITCODE). Fix the error above, then run: bun install --frozen-lockfile --ignore-scripts" }
 
 Write-Host '[ashlr-md] Smoke test...'
 if (-not (Test-Path -LiteralPath (Join-Path $repo 'node_modules'))) {
-    throw 'smoke: node_modules is missing after bun install.'
+    throw 'smoke: node_modules is missing after bun install. Run: bun install --frozen-lockfile --ignore-scripts'
 }
 & cargo metadata --manifest-path (Join-Path $repo 'src-tauri/Cargo.toml') --format-version 1 --no-deps | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'smoke: cargo metadata failed' }
+if ($LASTEXITCODE -ne 0) { throw "smoke: cargo metadata failed (exit $LASTEXITCODE). Run 'cargo metadata --manifest-path src-tauri/Cargo.toml' to see why the workspace did not parse." }
 Write-Host '[ashlr-md] Setup complete. Smoke checks passed.'
 Write-Host 'Next: SKIP_APP_BUILD=1 bash scripts/install.sh on macOS and Linux. On Windows, scripts/install.ps1 installs the latest release.'
 Write-Host 'Discord: https://discord.gg/jBQrSU6XeD (The Dev Shack)'

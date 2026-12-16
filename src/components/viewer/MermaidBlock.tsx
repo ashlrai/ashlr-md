@@ -37,7 +37,10 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
           setError(null);
         }
       } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : String(e));
+        const why = e instanceof Error ? e.message : String(e);
+        if (active) {
+          setError(`${why}. Check the mermaid code block's syntax and fix it.`);
+        }
       }
     })();
     return () => {

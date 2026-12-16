@@ -219,7 +219,9 @@ export function getCommands(): Command[] {
         try {
           await invoke("open_in_obsidian", { path });
         } catch (e) {
-          toast.error("Could not open in Obsidian. Is it installed?");
+          // The backend's own message already asks "is it installed?" and
+          // names what failed; errorText translates any OS reason inside it.
+          toast.error(errorText(e));
           console.warn("[open in obsidian]", e);
         }
       },

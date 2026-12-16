@@ -81,6 +81,93 @@ test('setup.sh is non-interactive and names macOS and Linux', () => {
   assert.match(source, /discord\.gg\/jBQrSU6XeD/);
 });
 
+/** The text of `name() { ... }` in `source`, extracted by brace counting. */
+function shellFunction(source, name) {
+  const start = source.indexOf(`${name}() {`);
+  assert.ok(start >= 0, `${name} is missing`);
+  let depth = 0;
+  let end = -1;
+  for (let i = start; i < source.length; i++) {
+    if (source[i] === '{') depth++;
+    else if (source[i] === '}') {
+      depth--;
+      if (depth === 0) {
+        end = i + 1;
+        break;
+      }
+    }
+  }
+  assert.ok(end > start);
+  return source.slice(start, end);
+}
+
+function bashLines(script) {
+  return spawnSync('/bin/bash', ['--noprofile', '--norc', '-c', script], {
+    cwd: root,
+    env: { PATH: '/usr/bin:/bin' },
+    encoding: 'utf8',
+  });
+}
+
+test('setup.sh names the install command for the OS when a tool is missing', () => {
+  const source = spawnSync('cat', ['scripts/setup.sh'], { cwd: root, encoding: 'utf8' }).stdout;
+  const hint = shellFunction(source, 'pkg_hint');
+  for (const [os, expected] of [
+    ['Darwin', /xcode-select --install|brew install curl/],
+    ['Linux', /sudo apt install curl/],
+  ]) {
+    const out = bashLines(`uname() { printf '%s\\n' '${os}'; }\n${hint}\npkg_hint curl`);
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, expected);
+  }
+});
+
+test('install.sh gives an OS-appropriate hint when git is missing', () => {
+  const source = spawnSync('cat', ['scripts/install.sh'], { cwd: root, encoding: 'utf8' }).stdout;
+  const block = source.slice(
+    source.indexOf('check_cmd()'),
+    source.indexOf('# macOS probe'),
+  );
+  for (const [os, expected, absent] of [
+    ['Darwin', /xcode-select --install/, /sudo apt install/],
+    ['Linux', /sudo apt install git/, /xcode-select/],
+  ]) {
+    // Every `command -v` fails, so the first check_cmd (git) reports.
+    const result = bashLines(
+      `uname() { printf '%s\\n' '${os}'; }
+command() { return 1; }
+die() { printf '%s\\n' "$*" >&2; exit 7; }
+${block}`,
+    );
+    assert.equal(result.status, 7);
+    assert.match(result.stderr, /git is not installed/);
+    assert.match(result.stderr, expected);
+    assert.doesNotMatch(result.stderr, absent);
+  }
+});
+
+test('install.sh build failures name the rebuild command', () => {
+  const source = spawnSync('cat', ['scripts/install.sh'], { cwd: root, encoding: 'utf8' }).stdout;
+  assert.match(source, /mdopener-mcp binary not found.*cargo build --release --manifest-path src-tauri\/Cargo\.toml -p mdopen -p mdopener-mcp/);
+  assert.match(source, /mdopen binary not found.*cargo build --release/);
+  assert.match(source, /Ashlr MD\.app was not produced.*bun run tauri build/);
+});
+
+test('PowerShell setup and install errors name the fix', () => {
+  const read = (name) => spawnSync('cat', [`scripts/${name}`], { cwd: root, encoding: 'utf8' }).stdout;
+  const setup = read('setup.ps1');
+  assert.match(setup, /git is not installed\. Install Git from https:\/\/git-scm\.com\/downloads/);
+  assert.match(setup, /rustup-init failed \(exit \$LASTEXITCODE\).*rustup\.rs/);
+  assert.match(setup, /Bun installer failed \(exit \$LASTEXITCODE\).*bun\.sh/);
+  assert.match(setup, /bun install failed \(exit \$LASTEXITCODE\).*bun install --frozen-lockfile --ignore-scripts/);
+  assert.match(setup, /node_modules is missing after bun install\. Run: bun install/);
+  assert.match(setup, /cargo metadata failed \(exit \$LASTEXITCODE\).*cargo metadata --manifest-path/);
+  const install = read('install.ps1');
+  assert.match(install, /no single Windows installer.*github\.com\/\$Repo\/releases\/latest/);
+  assert.match(install, /Download URL returned HTTP.*releases page/);
+  assert.match(install, /installer exited.*Run it by hand to see why it failed/);
+});
+
 test('rustc 1.85.1 without rustup is refused before cargo', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ashlr-rustc-'));
   const bin = join(dir, 'bin');

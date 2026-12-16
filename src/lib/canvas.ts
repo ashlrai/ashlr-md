@@ -208,11 +208,23 @@ export function parseCanvas(raw: string): CanvasParseResult {
   try {
     parsed = JSON.parse(raw);
   } catch (e) {
-    return { ok: false, error: `Invalid JSON: ${String(e)}` };
+    const why = e instanceof Error ? e.message : String(e);
+    return {
+      ok: false,
+      error: `it is not valid JSON (${why}). A .canvas file must hold a JSON object with "nodes" and "edges" arrays. Fix the JSON and reload.`,
+    };
   }
 
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return { ok: false, error: "Canvas must be a JSON object" };
+    const kind = Array.isArray(parsed)
+      ? "an array"
+      : parsed === null
+        ? "null"
+        : `a ${typeof parsed}`;
+    return {
+      ok: false,
+      error: `the file holds ${kind}, not a JSON object. A .canvas file must hold "nodes" and "edges" arrays. Fix it and reload.`,
+    };
   }
 
   const obj = parsed as Record<string, unknown>;

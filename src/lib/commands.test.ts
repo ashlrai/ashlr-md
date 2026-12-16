@@ -941,6 +941,24 @@ describe("Command execution — delegates fire correctly", () => {
     expect(toastErrorMock).toHaveBeenCalled();
   });
 
+  it("file.openInObsidian.run() toasts the backend's reason, not a bare guess", async () => {
+    // The toast used to drop the backend's "is it installed?" plus the OS's
+    // reason; it now shows the message it came with.
+    docState.path = "/tmp/note.md";
+    invokeMock.mockRejectedValueOnce(
+      "Could not open in Obsidian (is it installed?): No such file or directory (os error 2)",
+    );
+    await getCommands()
+      .find((c) => c.id === "file.openInObsidian")!
+      .run();
+    expect(toastErrorMock).toHaveBeenCalledWith(
+      expect.stringContaining("Could not open in Obsidian"),
+    );
+    expect(toastErrorMock).toHaveBeenCalledWith(
+      expect.stringContaining("it is not there"),
+    );
+  });
+
   it("export commands (html/pdf/docx) do not throw when called with a doc open", async () => {
     docState.path = "/tmp/test.md";
     // runExport switches to read view then calls the export fn — since .markdown-body
