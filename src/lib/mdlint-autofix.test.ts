@@ -185,6 +185,23 @@ describe("invalid link at the start of a paragraph", () => {
 });
 
 describe("link-like text inside inline code", () => {
+  it.each([
+    "\n",
+    "\r\n",
+  ])("preserves a whitespace-only link destination across a code span line break (%j)", (newline) => {
+    const link = `[draft]( ${newline}  )`;
+    const code = `\`${link}\``;
+    const before = `Example ${code}, then open `;
+    const doc = `${before}${link}.`;
+    const rules = [ruleInvalidLinkTarget];
+
+    expect(applyAllFixes(code, lintDocument(code, { rules }))).toBe(code);
+
+    const violations = lintDocument(doc, { rules });
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyAllFixes(doc, violations)).toBe(`${before}[draft](TODO).`);
+  });
+
   it.each(["\n", "\r\n"])("fixes matching links outside code spans with %j line endings", (newline) => {
     const code = "``[draft](#) and `[draft]()` ``";
     const doc = `Café [draft](#) ${code} [draft]()${newline}`;
