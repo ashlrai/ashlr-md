@@ -222,7 +222,11 @@ function DiffHunkActions({
         }
         const ok = store.applyOp(op);
         if (!ok) {
-          toast.error("Apply failed: OT op was inconsistent with document state.");
+          // The op built just above no longer fits: the document changed
+          // under it (an edit landed between build and apply).
+          toast.error(
+            "Apply failed: the document changed while the hunk was being applied. Apply it again.",
+          );
           return;
         }
         await store.save();
@@ -272,7 +276,9 @@ function DiffHunkActions({
       }
       const ok = store.applyOp(op);
       if (!ok) {
-        toast.error("Undo failed: OT op was inconsistent with document state.");
+        toast.error(
+          "Undo failed: the document changed while the hunk was being undone. Try again.",
+        );
         return;
       }
       await store.save();

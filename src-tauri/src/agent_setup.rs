@@ -34,6 +34,7 @@ mod path_search;
 #[path = "sidecar_path.rs"]
 mod sidecar_path;
 
+pub(crate) use mcp_command::posix_single_quote;
 pub(crate) use sidecar_path::sidecar_file_name;
 
 // ── Binary path resolution ────────────────────────────────────────────────────
@@ -316,7 +317,11 @@ fn connect_agent_cli(
         if e.kind() == std::io::ErrorKind::NotFound {
             cli.not_found.to_string()
         } else {
-            format!("Failed to run {} CLI: {e}", cli.program)
+            format!(
+                "Failed to run {} CLI: {e}. Check that `{}` runs in a terminal, \
+                 then connect again.",
+                cli.program, cli.program
+            )
         }
     };
     let label = cli.label;
@@ -1371,6 +1376,25 @@ mod tests {
             |_: &[&str]| -> std::io::Result<CliOutput> { Err(std::io::ErrorKind::NotFound.into()) };
         let err = connect_agent_cli(&CODEX_CLI, MCP, &missing, &|_| true, false).unwrap_err();
         assert!(err.starts_with("Codex CLI not found"), "{err}");
+    }
+
+    /// A spawn failure that is not "not found" (a permission, a corrupted
+    /// install) names the program and the check, not just the OS error.
+    #[test]
+    fn a_spawn_failure_says_what_to_run_in_a_terminal() {
+        let denied = |_: &[&str]| -> std::io::Result<CliOutput> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "os error 13",
+            ))
+        };
+        let err =
+            connect_agent_cli(&CODEX_CLI, MCP, &denied, &|_| true, false).unwrap_err();
+        assert!(err.starts_with("Failed to run codex CLI:"), "{err}");
+        assert!(
+            err.ends_with("Check that `codex` runs in a terminal, then connect again."),
+            "{err}"
+        );
     }
 
     /// The module header listed four of the six commands; every

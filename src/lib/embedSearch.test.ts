@@ -430,7 +430,10 @@ describe("indexUnreadNotice", () => {
       },
       {
         path: "/v/big.md",
-        reason: "it is 16.0 MiB, more than the 16 MiB a document may be",
+        // The fix sentence is the reason's second sentence: the note keeps
+        // only the first.
+        reason:
+          "it is 16.0 MiB, more than the 16 MiB a document may be. Split it into smaller files, then try again.",
       },
       { path: "/v/pipe.md", reason: "it is not a regular file" },
       { path: "/v/w1.md", reason: "it is UTF-16 text, not UTF-8. Convert it." },

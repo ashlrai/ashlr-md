@@ -114,9 +114,14 @@ pub(crate) fn open_for_read(path: &Path, no_follow: bool) -> std::io::Result<std
     }
 }
 
+/// Why a document over the read cap was not read, and the fix: split it.
+/// The second sentence stays out of the "files not read" notes, which keep
+/// only the first (see `unread` reason truncation). Mirrors mdopener-mcp's
+/// `too_large` word for word.
 fn too_large(len: u64, max: u64) -> String {
     format!(
-        "it is {:.1} MiB, more than the {} MiB a document may be",
+        "it is {:.1} MiB, more than the {} MiB a document may be. \
+         Split it into smaller files, then try again.",
         len as f64 / (1024.0 * 1024.0),
         max / (1024 * 1024)
     )

@@ -102,7 +102,8 @@ async function applyHunk(
     if (!applied) {
       return {
         ok: false,
-        message: "Apply failed: OT op was inconsistent with document state.",
+        message:
+          "Apply failed: the document changed while the hunk was being applied. Apply it again.",
       };
     }
     await store.save();
@@ -411,7 +412,7 @@ describe("applyHunk — in-document patch via OT", () => {
     const [hunk] = parseDiffHunks(HEADERLESS_HUNK_DIFF);
     const outcome = await applyHunk(hunk, documentStoreState);
     expect(outcome.ok).toBe(false);
-    expect(outcome.message).toMatch(/inconsistent|OT/i);
+    expect(outcome.message).toMatch(/changed|apply it again/i);
     expect(saveMock).not.toHaveBeenCalled();
   });
 

@@ -4,7 +4,13 @@
  * the common ones now say why in plain words and what to do next.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { errorText, readErrorReason } from "./errorText";
+import {
+  commandError,
+  errorText,
+  launchOpenError,
+  listenError,
+  readErrorReason,
+} from "./errorText";
 
 function on(platform: string): void {
   vi.stubGlobal("navigator", { platform, userAgent: "" });
@@ -137,6 +143,53 @@ describe("errorText", () => {
       "Could not read /a.md: Too many open files (os error 24)",
     );
     expect(errorText(42)).toBe("42");
+  });
+});
+
+describe("listenError", () => {
+  it("names what stopped being listened for, why, and the restart fix", () => {
+    on("MacIntel");
+    expect(listenError("file changes", new Error("watcher failed"))).toBe(
+      "Could not listen for file changes: watcher failed. Restart Ashlr MD to try again.",
+    );
+  });
+
+  it("rewrites an OS reason, so a dropped-file listen says it in plain words", () => {
+    on("MacIntel");
+    // The OS-mapped reason keeps its own fix step; the restart step follows
+    // on its own sentence (no double period).
+    expect(listenError("dropped files", "Permission denied (os error 13)")).toBe(
+      "Could not listen for dropped files: you do not have permission. Give yourself access (in a terminal: `chmod u+rw` and the file's path), then try again. Restart Ashlr MD to try again.",
+    );
+  });
+});
+
+describe("launchOpenError", () => {
+  it("names both jobs the launch open does, and the manual fix", () => {
+    on("MacIntel");
+    expect(launchOpenError(new Error("boom"))).toBe(
+      "Could not restore your files or listen for file opens: boom. Open them again with File > Open.",
+    );
+  });
+});
+
+describe("commandError", () => {
+  it("names the command title in quotes, then the reason", () => {
+    on("MacIntel");
+    expect(commandError("Copy as HTML", new Error("no markdown-body"))).toBe(
+      'Could not run "Copy as HTML": no markdown-body',
+    );
+    // An OS reason is rewritten just like errorText's.
+    expect(commandError("Export PDF", "No such file or directory (os error 2)")).toBe(
+      'Could not run "Export PDF": it is not there (moved, renamed or deleted). Check where it is now, then try again.',
+    );
+  });
+
+  it("keeps the reason's own fix step without a double period", () => {
+    on("MacIntel");
+    expect(launchOpenError("No such file or directory (os error 2)")).toBe(
+      "Could not restore your files or listen for file opens: it is not there (moved, renamed or deleted). Check where it is now, then try again. Open them again with File > Open.",
+    );
   });
 });
 

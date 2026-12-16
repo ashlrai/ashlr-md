@@ -369,22 +369,69 @@ pub fn set_default_md_handler(app: AppHandle) -> Result<(), String> {
     set_default_impl(app)
 }
 
+/// The macOS manual-set steps, in the same words `open_default_apps_help`
+/// gives, for a set that could not run to the end.
+#[cfg(any(target_os = "macos", test))]
+const MACOS_SET_BY_HAND: &str = "Set it by hand: right-click any .md file in Finder \
+    → Get Info → Open With → select Ashlr MD → Change All.";
+
+/// The error when `mdopener-setdefault` is absent from the install: the
+/// one-click set cannot run at all.
+#[cfg(any(target_os = "macos", test))]
+fn helper_missing_error() -> String {
+    "mdopener-setdefault, the helper that sets the default app, is missing from \
+     this install, so it cannot be set from here. Reinstall Ashlr MD; in a \
+     source checkout, run `src-tauri/bins/mdopener-setdefault/build.sh` first."
+        .to_string()
+}
+
+/// The error when the helper cannot even be run.
+#[cfg(any(target_os = "macos", test))]
+fn helper_exec_error(bin: &std::path::Path, e: &std::io::Error) -> String {
+    format!(
+        "Could not run mdopener-setdefault ({}): {e}. Reinstall Ashlr MD, then \
+         try again.",
+        bin.display()
+    )
+}
+
+/// The error when the helper ran but did not set the default: what it printed
+/// (when it said anything), then the manual steps.
+#[cfg(any(target_os = "macos", test))]
+fn helper_failed_error(status: &std::process::ExitStatus, stderr: &str) -> String {
+    let why = stderr.trim();
+    if why.is_empty() {
+        format!("mdopener-setdefault failed ({status}). {MACOS_SET_BY_HAND}")
+    } else {
+        format!("mdopener-setdefault failed ({status}): {why}. {MACOS_SET_BY_HAND}")
+    }
+}
+
+/// The error when `xdg-mime default` ran but refused: the .desktop file it
+/// names must exist, and the desktop's own file-association settings are the
+/// fallback.
+#[cfg(target_os = "linux")]
+fn xdg_default_error(mime: &str, code: i32) -> String {
+    format!(
+        "`xdg-mime default {LINUX_DESKTOP_FILE} {mime}` failed (status {code}). \
+         Check that `{LINUX_DESKTOP_FILE}` is installed (an installed package \
+         puts it in /usr/share/applications), or set the default in your \
+         desktop's file-association settings."
+    )
+}
+
 // --- macOS implementation ---
 
 #[cfg(target_os = "macos")]
 fn set_default_impl(app: AppHandle) -> Result<(), String> {
     let url = bundle_url()?;
 
-    let bin = find_helper_binary(&app).ok_or_else(|| {
-        "mdopener-setdefault binary not found. \
-         Run: src-tauri/bins/mdopener-setdefault/build.sh"
-            .to_string()
-    })?;
+    let bin = find_helper_binary(&app).ok_or_else(helper_missing_error)?;
 
     let output = Command::new(&bin)
         .args(["set", &url])
         .output()
-        .map_err(|e| format!("Failed to run mdopener-setdefault: {e}"))?;
+        .map_err(|e| helper_exec_error(&bin, &e))?;
 
     // Parse the JSON response for graceful-failure messages.
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -404,11 +451,7 @@ fn set_default_impl(app: AppHandle) -> Result<(), String> {
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!(
-            "mdopener-setdefault exited with status {}. {}",
-            output.status,
-            stderr.trim()
-        ));
+        return Err(helper_failed_error(&output.status, &stderr));
     }
 
     Ok(())
@@ -434,10 +477,7 @@ fn set_default_impl(_app: AppHandle) -> Result<(), String> {
             })?;
 
         if !status.success() {
-            return Err(format!(
-                "`xdg-mime default {LINUX_DESKTOP_FILE} {mime}` exited with status {}.",
-                status.code().unwrap_or(-1)
-            ));
+            return Err(xdg_default_error(mime, status.code().unwrap_or(-1)));
         }
     }
 
@@ -635,5 +675,37 @@ mod tests {
         // The UI keys off `state == "not-default"` to show the prompt, so
         // `unknown` must never be mistaken for a definitive not-default.
         assert_ne!(s.state, "not-default");
+    }
+
+    /// A macOS helper failure ends on the manual steps, in the same words
+    /// `open_default_apps_help` gives.
+    #[test]
+    fn a_macos_helper_failure_ends_on_the_manual_steps() {
+        let err = super::helper_failed_error(
+            &std::process::Command::new("false").status().unwrap(),
+            "some stderr",
+        );
+        assert!(err.contains("some stderr"), "{err}");
+        assert!(err.ends_with("Change All."), "{err}");
+        assert!(err.contains("right-click any .md file in Finder"), "{err}");
+        let quiet = super::helper_failed_error(
+            &std::process::Command::new("false").status().unwrap(),
+            "",
+        );
+        assert!(!quiet.contains(": ."), "{quiet}");
+        assert!(quiet.ends_with("Change All."), "{quiet}");
+        assert!(super::helper_missing_error().contains("Reinstall Ashlr MD"));
+    }
+
+    /// A refused `xdg-mime default` says which file must be installed, so the
+    /// same command can be run by hand once it is.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_refused_xdg_default_names_the_desktop_file_to_install() {
+        let err = super::xdg_default_error("text/markdown", 4);
+        assert!(err.contains("`xdg-mime default Ashlr MD.desktop text/markdown`"), "{err}");
+        assert!(err.contains("status 4"), "{err}");
+        assert!(err.contains("/usr/share/applications"), "{err}");
+        assert!(err.contains("file-association settings"), "{err}");
     }
 }

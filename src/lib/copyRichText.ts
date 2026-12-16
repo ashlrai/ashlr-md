@@ -38,6 +38,7 @@ import { useDocumentStore } from "../store/documentStore";
 import { toast } from "../store/toastStore";
 import markdownCss from "../styles/markdown.css?raw";
 import themesCss from "../styles/themes.css?raw";
+import { errorText } from "./errorText";
 import {
   buildStandaloneHtml,
   cloneWithoutInjectedChrome,
@@ -119,6 +120,21 @@ function captureRenderedBodyHtml(): string {
 }
 
 /**
+ * Why a clipboard write failed and what to do instead. The common failure is
+ * a NotAllowedError when the window is not focused; anything else is met
+ * with "copy the text yourself" — the Markdown is always selectable.
+ *
+ * Exported for tests.
+ */
+export function clipboardError(e: unknown): string {
+  const reason = errorText(e);
+  if (/not allowed|denied|permission/i.test(reason)) {
+    return `Couldn't copy to the clipboard: ${reason}. Click the window to focus it, then copy again.`;
+  }
+  return `Couldn't copy to the clipboard: ${reason}. Select the text and copy it yourself.`;
+}
+
+/**
  * Copy the current document to the clipboard as rich text.
  *
  * - No/empty document → `toast.info` and return.
@@ -157,7 +173,7 @@ export async function copyDocumentAsRichText(): Promise<void> {
       await navigator.clipboard.writeText(markdown);
       toast.success("Copied as rich text");
     } catch (e) {
-      toast.error("Couldn't copy to the clipboard");
+      toast.error(clipboardError(e));
       console.warn("[copyRichText] writeText fallback failed", e);
     }
     return;
@@ -177,7 +193,7 @@ export async function copyDocumentAsRichText(): Promise<void> {
       await navigator.clipboard.writeText(markdown);
       toast.success("Copied as rich text");
     } catch (inner) {
-      toast.error("Couldn't copy to the clipboard");
+      toast.error(clipboardError(inner));
       console.warn("[copyRichText] clipboard write failed", e, inner);
     }
   }
@@ -407,7 +423,7 @@ export async function copyAsRichText(
       await navigator.clipboard.writeText(plainText);
       toast.success("Copied as rich HTML");
     } catch (e) {
-      toast.error("Couldn't copy to the clipboard");
+      toast.error(clipboardError(e));
       console.warn("[copyAsRichText] writeText fallback failed", e);
     }
     return;
@@ -426,7 +442,7 @@ export async function copyAsRichText(
       await navigator.clipboard.writeText(plainText);
       toast.success("Copied as rich HTML");
     } catch (inner) {
-      toast.error("Couldn't copy to the clipboard");
+      toast.error(clipboardError(inner));
       console.warn("[copyAsRichText] clipboard write failed", e, inner);
     }
   }

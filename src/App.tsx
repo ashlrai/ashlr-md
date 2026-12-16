@@ -6,6 +6,7 @@ import { detectProvider } from "./ai/registry";
 import { Shell } from "./components/layout/Shell";
 import { installCloseGuard } from "./lib/closeGuard";
 import { classify } from "./lib/docClassifier";
+import { errorText, launchOpenError, listenError } from "./lib/errorText";
 import { listenForOpenedFiles, openOpenedFiles } from "./lib/fileOpens";
 import { handleGlobalKeyDown } from "./lib/globalKeys";
 import {
@@ -117,8 +118,8 @@ export default function App() {
       // above and the listener being registered.
       unlisten = await listenForOpenedFiles(openPath);
       if (gone) unlisten();
-    })().catch(() => {
-      if (!gone) toast.error("Could not restore files or listen for file opens.");
+    })().catch((e) => {
+      if (!gone) toast.error(launchOpenError(e));
     });
     return () => {
       gone = true;
@@ -141,16 +142,16 @@ export default function App() {
           setDragOver(false);
           const md = p.paths.find((path) => MD_EXT.test(path)) ?? p.paths[0];
           if (md)
-            void openPath(md).catch(() => {
-              toast.error("Could not open dropped file.");
+            void openPath(md).catch((e) => {
+              toast.error(`Could not open the dropped file: ${errorText(e)}`);
             });
         } else {
           setDragOver(false);
         }
       });
       if (gone) unlisten();
-    })().catch(() => {
-      if (!gone) toast.error("Could not listen for dropped files.");
+    })().catch((e) => {
+      if (!gone) toast.error(listenError("dropped files", e));
     });
     return () => {
       gone = true;
@@ -191,8 +192,8 @@ export default function App() {
         void useDocumentStore.getState().refreshFromDisk(e.payload);
       });
       if (gone) unlisten();
-    })().catch(() => {
-      if (!gone) toast.error("Could not listen for file changes.");
+    })().catch((e) => {
+      if (!gone) toast.error(listenError("file changes", e));
     });
     return () => {
       gone = true;
@@ -210,8 +211,8 @@ export default function App() {
         void useDocumentStore.getState().followRename(e.payload.from, e.payload.to);
       });
       if (gone) unlisten();
-    })().catch(() => {
-      if (!gone) toast.error("Could not listen for file renames.");
+    })().catch((e) => {
+      if (!gone) toast.error(listenError("file renames", e));
     });
     return () => {
       gone = true;

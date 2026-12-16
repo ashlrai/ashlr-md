@@ -10,6 +10,7 @@
 import { toast } from "../store/toastStore";
 import { useUiStore } from "../store/uiStore";
 import { getShortcutCommands } from "./commands";
+import { commandError } from "./errorText";
 import { isDismissEscape, matchShortcut } from "./keymap";
 
 export function handleGlobalKeyDown(e: KeyboardEvent): void {
@@ -25,12 +26,13 @@ export function handleGlobalKeyDown(e: KeyboardEvent): void {
     if (cmd.shortcut && matchShortcut(e, cmd.shortcut)) {
       if (cmd.when && !cmd.when()) return; // shortcut owned but unavailable
       e.preventDefault();
+      // A command that throws is named so the failure is not a bare
+      // "a shortcut failed"; its reason is kept.
+      const fail = (err: unknown) => toast.error(commandError(cmd.title, err));
       try {
-        void Promise.resolve(cmd.run()).catch(() => {
-          toast.error("Could not run keyboard shortcut.");
-        });
-      } catch {
-        toast.error("Could not run keyboard shortcut.");
+        void Promise.resolve(cmd.run()).catch(fail);
+      } catch (err) {
+        fail(err);
       }
       return;
     }
