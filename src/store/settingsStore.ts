@@ -1,7 +1,11 @@
 import { create } from "zustand";
 import { type PersistStorage, persist, type StorageValue } from "zustand/middleware";
+import {
+  ALL_PROFILE_IDS,
+  NO_TEMPLATE_ID,
+  newTemplateId,
+} from "../lib/exportTemplateIds";
 import type { ExportProfileId, ExportTemplate } from "../lib/exportTemplates";
-import { ALL_PROFILE_IDS, NO_TEMPLATE_ID, newTemplateId } from "../lib/exportTemplates";
 import type { LintRuleConfig } from "../lib/mdlint";
 import type { UserSnippet } from "../lib/snippets";
 import { clamp, isRecord } from "../lib/values";

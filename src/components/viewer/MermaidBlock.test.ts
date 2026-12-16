@@ -7,17 +7,19 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 let draw: (svg: string) => void = () => {};
+const mermaidRender = vi.hoisted(() => vi.fn());
 vi.mock("mermaid", () => ({
   default: {
     initialize: vi.fn(),
-    render: vi.fn(
-      () =>
-        new Promise<{ svg: string }>((resolve) => {
-          draw = (svg) => resolve({ svg });
-        }),
-    ),
+    render: mermaidRender,
   },
 }));
+mermaidRender.mockImplementation(
+  () =>
+    new Promise<{ svg: string }>((resolve) => {
+      draw = (svg) => resolve({ svg });
+    }),
+);
 
 import { MermaidBlock } from "./MermaidBlock";
 
@@ -40,11 +42,15 @@ describe("MermaidBlock", () => {
     );
     const loading = host.querySelector(".mermaid-block--loading");
     expect(loading?.getAttribute("data-code")).toBe("graph TD; A-->B");
+    // Both libraries load on demand: wait until the render has really started.
+    await vi.waitFor(() => expect(mermaidRender).toHaveBeenCalled());
     await act(async () => {
       draw(
         '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"></rect></svg>',
       );
-      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+      // mermaid and dompurify both load on demand: poll for the drawn diagram.
+      for (let i = 0; i < 200 && host.querySelector(".mermaid-block--loading"); i++)
+        await new Promise((r) => setTimeout(r, 5));
     });
     expect(host.querySelector(".mermaid-block--loading")).toBeNull();
     expect(host.querySelector(".mermaid-block rect")).not.toBeNull();
@@ -61,7 +67,9 @@ describe("MermaidBlock", () => {
       root.render(createElement(MermaidBlock, { code: "graph TD; A-->" })),
     );
     await act(async () => {
-      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+      // mermaid and dompurify both load on demand: poll for the drawn diagram.
+      for (let i = 0; i < 200 && host.querySelector(".mermaid-block--loading"); i++)
+        await new Promise((r) => setTimeout(r, 5));
     });
     const error = host.querySelector(".mermaid-error");
     expect(error?.textContent).toContain("Parse error on line 2");
