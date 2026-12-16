@@ -317,6 +317,16 @@ fn payload_for(
 // Commands
 // ---------------------------------------------------------------------------
 
+/// The refusal for a watch or scan of a path that is not a folder, and what
+/// to pick instead. It used to end on "Not a directory: {path}", so a file's
+/// path — which a caller may have — was refused with no way forward.
+fn not_a_folder(path: &str, doing: &str) -> String {
+    format!(
+        "{path} is not a folder, so it cannot be {doing}. Pick the folder that \
+         holds the notes (for a file, the folder containing it), then try again."
+    )
+}
+
 /// Start watching `path` recursively for Markdown file creates, modifies,
 /// removals and renames. Replaces any previously active directory watch.
 ///
@@ -330,7 +340,7 @@ pub fn watch_directory(
 ) -> Result<(), String> {
     let watch_root = PathBuf::from(&path);
     if !watch_root.is_dir() {
-        return Err(format!("Not a directory: {path}"));
+        return Err(not_a_folder(&path, "watched"));
     }
 
     // We borrow last_seen via the state in the closure by passing in an Arc.
@@ -424,7 +434,7 @@ pub fn list_markdown_files(path: String, limit: Option<usize>) -> Result<Vec<MdF
 pub fn scan_markdown_files(path: String, limit: Option<usize>) -> Result<MdFileScan, String> {
     let root = PathBuf::from(&path);
     if !root.is_dir() {
-        return Err(format!("Not a directory: {path}"));
+        return Err(not_a_folder(&path, "scanned"));
     }
     Ok(scan_newest(&root, limit.unwrap_or(100), MAX_SCAN_ENTRIES))
 }
@@ -583,7 +593,7 @@ impl Walk {
 
 #[cfg(test)]
 mod tests {
-    use super::{list_markdown_files, scan_newest, ActivityFilePayload, EventRouter};
+    use super::{list_markdown_files, not_a_folder, scan_newest, ActivityFilePayload, EventRouter};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, UNIX_EPOCH};
 
@@ -955,5 +965,18 @@ mod tests {
         let tmp = TempDir::new("zero");
         write_md(&tmp.0, "a.md", 5);
         assert!(scan_newest(&tmp.0, 0, 100).files.is_empty());
+    }
+
+    /// A file's path refused for a watch or a scan says what to pick: the
+    /// folder holding it. It used to end on "Not a directory: …".
+    #[test]
+    fn a_file_path_names_the_folder_to_pick() {
+        let msg = not_a_folder("/notes/plan.md", "watched");
+        assert!(msg.contains("/notes/plan.md"), "{msg}");
+        assert!(msg.contains("not a folder"), "{msg}");
+        assert!(msg.contains("watched"), "{msg}");
+        assert!(msg.contains("the folder containing it"), "{msg}");
+        let msg = not_a_folder("/notes/plan.md", "scanned");
+        assert!(msg.contains("scanned"), "{msg}");
     }
 }

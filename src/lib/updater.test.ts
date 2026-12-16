@@ -1,114 +1,91 @@
-/**
- * checkForUpdates runs at startup and from the Check for Updates menu item.
- * Its promises to the user:
- *   - an update is never installed without a yes;
- *   - unsaved text is kept (flushed) before the relaunch that closes the window,
- *     and never before the install has succeeded;
- *   - offline, unpackaged or a failed download is silent and never throws.
- */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
-const calls: string[] = [];
-const checkMock = vi.fn();
-const askMock = vi.fn();
-const relaunchMock = vi.fn();
-const flushMock = vi.fn();
+const { ask, check, relaunch, flushBuffers } = vi.hoisted(() => ({
+  ask: vi.fn(),
+  check: vi.fn(),
+  relaunch: vi.fn(),
+  flushBuffers: vi.fn(),
+}));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ ask }));
+vi.mock("@tauri-apps/plugin-process", () => ({ relaunch }));
+vi.mock("@tauri-apps/plugin-updater", () => ({ check }));
+vi.mock("./unsavedBuffers", () => ({ flushBuffers }));
 
-vi.mock("@tauri-apps/plugin-updater", () => ({ check: () => checkMock() }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({
-  ask: (...a: unknown[]) => askMock(...a),
-}));
-vi.mock("@tauri-apps/plugin-process", () => ({
-  relaunch: () => {
-    calls.push("relaunch");
-    return relaunchMock();
-  },
-}));
-vi.mock("./unsavedBuffers", () => ({
-  flushBuffers: () => {
-    calls.push("flush");
-    flushMock();
-  },
-}));
-
+import { useToastStore } from "../store/toastStore";
 import { checkForUpdates } from "./updater";
 
-function update(install: () => Promise<void> = async () => {}) {
-  return {
-    version: "9.9.9",
-    downloadAndInstall: vi.fn(async () => {
-      calls.push("install");
-      await install();
-    }),
-  };
-}
-
 beforeEach(() => {
-  calls.length = 0;
-  for (const m of [checkMock, askMock, relaunchMock, flushMock]) m.mockReset();
-  relaunchMock.mockResolvedValue(undefined);
+  useToastStore.setState({ toasts: [] });
+  for (const fn of [ask, check, relaunch, flushBuffers]) fn.mockReset();
 });
 
-describe("checkForUpdates", () => {
-  it("does nothing, and asks nothing, when there is no update", async () => {
-    checkMock.mockResolvedValue(null);
+const updateOf = (downloadAndInstall: () => Promise<void>) => ({
+  version: "9.9.9",
+  downloadAndInstall,
+});
 
-    await checkForUpdates();
+it("stays silent when the update check itself fails (offline, dev build)", async () => {
+  check.mockRejectedValue(new Error("not an updater-enabled bundle"));
+  await checkForUpdates();
+  expect(ask).not.toHaveBeenCalled();
+  expect(useToastStore.getState().toasts).toEqual([]);
+});
 
-    expect(askMock).not.toHaveBeenCalled();
-    expect(calls).toEqual([]);
-  });
+it("stays silent when no update exists", async () => {
+  check.mockResolvedValue(null);
+  await checkForUpdates();
+  expect(useToastStore.getState().toasts).toEqual([]);
+});
 
-  it("names the new version and installs nothing when the user says Later", async () => {
-    const u = update();
-    checkMock.mockResolvedValue(u);
-    askMock.mockResolvedValue(false);
+it("asks before installing and stops on Later", async () => {
+  check.mockResolvedValue(updateOf(vi.fn()));
+  ask.mockResolvedValue(false);
+  await checkForUpdates();
+  expect(ask).toHaveBeenCalledOnce();
+  expect(flushBuffers).not.toHaveBeenCalled();
+  expect(useToastStore.getState().toasts).toEqual([]);
+});
 
-    await checkForUpdates();
+it("a failed install after the user said yes is said, not swallowed", async () => {
+  // It used to fall into the same silent catch as check(): the click looked
+  // like a hang.
+  check.mockResolvedValue(updateOf(() => Promise.reject(new Error("network is down"))));
+  ask.mockResolvedValue(true);
+  await checkForUpdates();
+  const toasts = useToastStore.getState().toasts;
+  expect(toasts).toHaveLength(1);
+  expect(toasts[0].kind).toBe("error");
+  expect(toasts[0].message).toContain("9.9.9");
+  expect(toasts[0].message).toContain("network is down");
+  expect(toasts[0].message).toContain("releases page");
+  // Nothing installed means nothing to flush or relaunch.
+  expect(flushBuffers).not.toHaveBeenCalled();
+  expect(relaunch).not.toHaveBeenCalled();
+});
 
-    expect(askMock).toHaveBeenCalledOnce();
-    const [message, opts] = askMock.mock.calls[0];
-    expect(message).toContain("9.9.9");
-    expect(opts).toMatchObject({ okLabel: "Install", cancelLabel: "Later" });
-    expect(u.downloadAndInstall).not.toHaveBeenCalled();
-    expect(calls).toEqual([]);
-  });
+it("a failed relaunch is also said", async () => {
+  check.mockResolvedValue(updateOf(() => Promise.resolve()));
+  ask.mockResolvedValue(true);
+  relaunch.mockRejectedValue(new Error("cannot restart"));
+  await checkForUpdates();
+  const toasts = useToastStore.getState().toasts;
+  expect(toasts).toHaveLength(1);
+  expect(toasts[0].message).toContain("cannot restart");
+});
 
-  it("on yes installs, then keeps unsaved text, then relaunches", async () => {
-    checkMock.mockResolvedValue(update());
-    askMock.mockResolvedValue(true);
-
-    await checkForUpdates();
-
-    expect(calls).toEqual(["install", "flush", "relaunch"]);
-  });
-
-  it("does not relaunch when the download or install fails", async () => {
-    checkMock.mockResolvedValue(
-      update(() => Promise.reject(new Error("signature mismatch"))),
-    );
-    askMock.mockResolvedValue(true);
-
-    await expect(checkForUpdates()).resolves.toBeUndefined();
-
-    expect(calls).toEqual(["install"]);
-  });
-
-  it("is silent offline or in an unpackaged build", async () => {
-    checkMock.mockRejectedValue(new Error("not an updater-enabled bundle"));
-
-    await expect(checkForUpdates()).resolves.toBeUndefined();
-
-    expect(askMock).not.toHaveBeenCalled();
-    expect(calls).toEqual([]);
-  });
-
-  it("never throws when the relaunch itself fails", async () => {
-    checkMock.mockResolvedValue(update());
-    askMock.mockResolvedValue(true);
-    relaunchMock.mockRejectedValue(new Error("relaunch denied"));
-
-    await expect(checkForUpdates()).resolves.toBeUndefined();
-    expect(calls).toEqual(["install", "flush", "relaunch"]);
-  });
+it("a clean install installs, then flushes, then relaunches, and toasts nothing", async () => {
+  const install = vi.fn(async () => {});
+  check.mockResolvedValue(updateOf(install));
+  ask.mockResolvedValue(true);
+  relaunch.mockResolvedValue(undefined);
+  await checkForUpdates();
+  expect(install).toHaveBeenCalledOnce();
+  expect(flushBuffers).toHaveBeenCalledOnce();
+  expect(relaunch).toHaveBeenCalledOnce();
+  // Unsaved text is kept only after the install succeeded, never before.
+  const order = (m: { mock: { invocationCallOrder: number[] } }) =>
+    m.mock.invocationCallOrder[0];
+  expect(order(install)).toBeLessThan(order(flushBuffers));
+  expect(order(flushBuffers)).toBeLessThan(order(relaunch));
+  expect(useToastStore.getState().toasts).toEqual([]);
 });

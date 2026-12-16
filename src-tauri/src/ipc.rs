@@ -378,6 +378,26 @@ pub fn mcp_sync_state(
 /// countdown running out with no decision; `dismissed` is the human closing it.
 const REVIEW_VERDICTS: &[&str] = &["approved", "changes_requested", "dismissed", "timeout"];
 
+/// The refusal for a verdict the review panel does not record. It used to say
+/// "Invalid verdict: <v>", leaving the caller to guess which verdicts the
+/// panel accepts.
+fn invalid_verdict(verdict: &str) -> String {
+    format!(
+        "Invalid verdict '{verdict}': expected one of {}.",
+        REVIEW_VERDICTS.join(", ")
+    )
+}
+
+/// The refusal for a verdict on a review id the panel no longer holds. It
+/// used to say "Review <id> not found"; the id the panel holds is real, so a
+/// miss means the review already ended.
+fn review_not_waiting(review_id: &str) -> String {
+    format!(
+        "Review {review_id} is no longer waiting for a verdict. It was already \
+         decided or dismissed, so there is nothing to send; close the panel."
+    )
+}
+
 /// Called by the frontend review panel when the human clicks Approve / Request-
 /// changes / Dismiss, or when its countdown runs out. Records the verdict so
 /// the polling MCP binary returns it to the agent.
@@ -389,13 +409,13 @@ pub fn set_review_verdict(
     state: tauri::State<ReviewState>,
 ) -> Result<(), String> {
     if !REVIEW_VERDICTS.contains(&verdict.as_str()) {
-        return Err(format!("Invalid verdict: {verdict}"));
+        return Err(invalid_verdict(&verdict));
     }
     let now = now_ms();
     let decided = {
         let mut map = state.0.lock_recover();
         match map.get_mut(&review_id) {
-            None => return Err(format!("Review {review_id} not found")),
+            None => return Err(review_not_waiting(&review_id)),
             Some(r) => {
                 record_verdict(r, verdict, comments, now);
                 r.clone()
@@ -595,7 +615,12 @@ fn parse_session_file(path: &std::path::Path) -> Result<Vec<SessionMessage>, Str
     use std::io::Read as _;
     let meta = std::fs::metadata(path).ok().filter(|m| m.is_file());
     let Some(meta) = meta else {
-        return Err(format!("{} is not a regular file", path.display()));
+        // It used to end on "… is not a regular file", with no way forward.
+        return Err(format!(
+            "{} is not a regular file, so the session was not read; move it aside \
+             and it starts afresh.",
+            path.display()
+        ));
     };
     let too_large = |len: u64| {
         format!(
@@ -612,14 +637,24 @@ fn parse_session_file(path: &std::path::Path) -> Result<Vec<SessionMessage>, Str
     let mut text = String::new();
     std::fs::File::open(path)
         .and_then(|f| f.take(MAX_SESSION_FILE_BYTES + 1).read_to_string(&mut text))
-        .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+        .map_err(|e| {
+            format!(
+                "Cannot read the session file {}: {e}. Check that you can read it, \
+                 then retry.",
+                path.display()
+            )
+        })?;
     // It grew while it was read.
     if text.len() as u64 > MAX_SESSION_FILE_BYTES {
         return Err(too_large(text.len() as u64));
     }
     match serde_json::from_str::<SessionFile>(&text) {
         Ok(SessionFile::Log { messages } | SessionFile::Bare(messages)) => Ok(messages),
-        Err(e) => Err(format!("{} is not a session file: {e}", path.display())),
+        Err(e) => Err(format!(
+            "{} is not a session file ({e}), so it was not read; move it aside to \
+             start the session afresh.",
+            path.display()
+        )),
     }
 }
 
@@ -651,11 +686,24 @@ fn load_own_session(
     Ok((vec![], false))
 }
 
+/// The reason a sessions-dir step failed, naming the dir and the fix. These
+/// used to end on the bare step ("Cannot create sessions dir: …", "Cannot
+/// make the sessions dir private: …"), so neither where the dir is nor what
+/// to do about it was said.
+fn sessions_dir_error(what: String, e: &std::io::Error) -> String {
+    format!(
+        "Cannot {what}: {e}. Check that it is a folder you own and can write \
+         to, then retry."
+    )
+}
+
 /// Hold the sessions directory's lock file while reading and rewriting a
 /// session, so the app and mdopener-mcp (which takes the same lock) never
 /// write back a stale copy over each other's appends.
 fn lock_sessions_dir(dir: &std::path::Path) -> Result<std::fs::File, String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("Cannot create sessions dir: {e}"))?;
+    std::fs::create_dir_all(dir).map_err(|e| {
+        sessions_dir_error(format!("create the sessions dir {}", dir.display()), &e)
+    })?;
     // Owner-only, as mdopener-mcp makes it (`create_private_dir`): session
     // files hold the agent's actions and the human's verdicts. The window
     // created the directory `0755` and its files `0644`, so persisting a
@@ -663,17 +711,33 @@ fn lock_sessions_dir(dir: &std::path::Path) -> Result<std::fs::File, String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| format!("Cannot make the sessions dir private: {e}"))?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| {
+            sessions_dir_error(
+                format!("make the sessions dir {} private", dir.display()),
+                &e,
+            )
+        })?;
     }
+    let lock_path = dir.join(".lock");
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join(".lock"))
-        .map_err(|e| format!("Cannot open the sessions lock: {e}"))?;
-    lock.lock()
-        .map_err(|e| format!("Cannot lock the sessions dir: {e}"))?;
+        .open(&lock_path)
+        .map_err(|e| {
+            format!(
+                "Cannot open the sessions lock {}: {e}. Check that its folder is \
+                 writable, then retry.",
+                lock_path.display()
+            )
+        })?;
+    lock.lock().map_err(|e| {
+        format!(
+            "Cannot lock the sessions dir {}: {e}. Close whatever holds it \
+             (another Ashlr MD or mdopener-mcp), then retry.",
+            dir.display()
+        )
+    })?;
     Ok(lock)
 }
 
@@ -691,8 +755,10 @@ fn write_session_file(
     let (mut merged, foreign) = load_own_session(dir, session_id)?;
     let name = session_file_name(session_id);
     if foreign {
+        // It used to stop at "not overwriting it", with no way forward.
         return Err(format!(
-            "Session file {} also holds another session's messages; not overwriting it.",
+            "Session file {} also holds another session's messages; not overwriting \
+             it. Move it aside and retry to start the session afresh.",
             dir.join(&name).display()
         ));
     }
@@ -713,10 +779,20 @@ fn write_session_file(
     // a torn file.
     let target = dir.join(&name);
     let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
-    write_private_new(&tmp, json.as_bytes()).map_err(|e| format!("Write failed: {e}"))?;
+    write_private_new(&tmp, json.as_bytes()).map_err(|e| {
+        format!(
+            "Cannot write the new session file {}: {e}. Check free space and that \
+             its folder is writable, then retry.",
+            tmp.display()
+        )
+    })?;
     std::fs::rename(&tmp, &target).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("Rename failed: {e}")
+        format!(
+            "Cannot move the new session file over {}: {e}. Check that the \
+             folder is writable, then retry.",
+            target.display()
+        )
     })?;
     Ok(merged)
 }
@@ -742,8 +818,13 @@ fn cited_once(m: &SessionMessage) -> SessionMessage {
 /// the newest message alone is too large.
 fn fit_session_json(merged: &mut Vec<SessionMessage>) -> Result<String, String> {
     loop {
-        let json = serde_json::to_string_pretty(&SessionFileOut { messages: merged })
-            .map_err(|e| format!("JSON serialisation failed: {e}"))?;
+        let json =
+            serde_json::to_string_pretty(&SessionFileOut { messages: merged }).map_err(|e| {
+                format!(
+                    "The session log could not be serialised to JSON ({e}), so it \
+                     was not written. Retry; report it if that keeps failing."
+                )
+            })?;
         let len = json.len() as u64;
         if len <= MAX_SESSION_FILE_BYTES {
             return Ok(json);
@@ -781,7 +862,10 @@ fn write_private_new(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()
 /// are kept (see [`write_session_file`]), and the write is atomic. Without a
 /// home directory there is nowhere to persist to, and the call does nothing.
 #[tauri::command]
-pub fn mcp_persist_session(session_id: String, messages: Vec<SessionMessage>) -> Result<(), String> {
+pub fn mcp_persist_session(
+    session_id: String,
+    messages: Vec<SessionMessage>,
+) -> Result<(), String> {
     if session_id.trim().is_empty() {
         return Err("`session_id` must not be empty".into());
     }
@@ -858,19 +942,33 @@ pub fn remove_port_file() {
 
 // ── Server startup ────────────────────────────────────────────────────────────
 
+/// Why the IPC server did not start, named for the consequence: `mdopen`,
+/// `mdopener-mcp` and the MCP tools cannot reach the app without it. Each
+/// failure used to name only the failed step ("IPC server bind failed",
+/// "Token generation failed", "IPC thread spawn failed"), so stderr said
+/// nothing about what broke or what to do.
+fn startup_failure(what: &str) -> String {
+    format!(
+        "{what}. Agent commands (mdopen, mdopener-mcp) will not reach this app \
+         until Ashlr MD is restarted."
+    )
+}
+
 /// Start the IPC HTTP server on a background thread.  Returns the bound port.
 /// Call this once from `.setup()`.
 pub fn start(app: AppHandle) -> Result<u16, String> {
     // Bind to any free loopback port.
-    let server = Server::http("127.0.0.1:0").map_err(|e| format!("IPC server bind failed: {e}"))?;
+    let server = Server::http("127.0.0.1:0")
+        .map_err(|e| startup_failure(&format!("IPC server could not bind a loopback port: {e}")))?;
 
     let port = server
         .server_addr()
         .to_ip()
         .map(|a| a.port())
-        .ok_or("could not get IPC server port")?;
+        .ok_or_else(|| startup_failure("the bound IPC server gave back no port"))?;
 
-    let token = generate_token()?;
+    let token = generate_token()
+        .map_err(|e| startup_failure(&format!("IPC token generation failed: {e}")))?;
     // Write the token first, then the port — the port file is the MCP binary's
     // "app is ready" signal, so it must not appear before the token exists.
     write_token(&token);
@@ -880,7 +978,7 @@ pub fn start(app: AppHandle) -> Result<u16, String> {
     std::thread::Builder::new()
         .name("mdopener-ipc".into())
         .spawn(move || run_server(server, app, bearer))
-        .map_err(|e| format!("IPC thread spawn failed: {e}"))?;
+        .map_err(|e| startup_failure(&format!("IPC server thread could not start: {e}")))?;
 
     Ok(port)
 }
@@ -2047,9 +2145,13 @@ fn editor_busy() -> serde_json::Value {
 }
 
 /// Why a request did not reach the window: the app's event could not be
-/// delivered, so nothing will act on it or report back.
+/// delivered, so nothing will act on it or report back. It used to end on the
+/// reason, with no next step.
 fn window_unreachable_msg(e: &dyn std::fmt::Display) -> String {
-    format!("The app could not reach its window: {e}")
+    format!(
+        "The app could not reach its window: {e}. It may still be starting, so \
+         retry in a moment; if this repeats, restart Ashlr MD."
+    )
 }
 
 /// The `{ "ok": false }` reply for an event that could not be delivered, or
@@ -2590,13 +2692,33 @@ fn read_json_from<T: serde::de::DeserializeOwned>(
 ) -> Result<T, (u16, String)> {
     use std::io::Read;
     let mut buf = String::new();
-    body.take(max + 1)
-        .read_to_string(&mut buf)
-        .map_err(|e| (400, format!("Failed to read request body: {e}")))?;
+    body.take(max + 1).read_to_string(&mut buf).map_err(|e| {
+        (
+            400,
+            format!(
+                "Could not read the request body ({e}); the connection dropped \
+                     while it was read. Send it again."
+            ),
+        )
+    })?;
     if buf.len() as u64 > max {
-        return Err((413, format!("Request body is larger than {max} bytes.")));
+        // It used to name the byte cap with nothing to do about it.
+        return Err((
+            413,
+            format!(
+                "Request body is larger than the {} bytes the app accepts in one \
+                 request. For document text, write the file on disk and send its \
+                 path instead.",
+                max
+            ),
+        ));
     }
-    serde_json::from_str(&buf).map_err(|e| (400, format!("Invalid JSON body: {e}")))
+    serde_json::from_str(&buf).map_err(|e| {
+        (
+            400,
+            format!("Invalid JSON body: {e}. Send a JSON object for the endpoint."),
+        )
+    })
 }
 
 #[cfg(test)]
@@ -3415,10 +3537,9 @@ mod tests {
         assert_eq!(emitted_reply(Ok::<(), String>(()), ok.clone()), ok);
         let v = emitted_reply(Err("window closed"), ok);
         assert_eq!(v["ok"], false);
-        assert_eq!(
-            v["error"],
-            "The app could not reach its window: window closed"
-        );
+        let e = v["error"].as_str().unwrap();
+        assert!(e.starts_with("The app could not reach its window: window closed"), "{e}");
+        assert!(e.contains("restart Ashlr MD"), "{e}");
         assert_eq!(emit_failure(Ok::<(), String>(())), None);
         assert!(emit_failure(Err("gone")).is_some());
     }
@@ -4236,5 +4357,95 @@ mod tests {
             std::fs::read_to_string(d.0.join("s1.json")).unwrap(),
             "{ torn"
         );
+    }
+
+    /// A verdict the panel does not record names the verdicts it does, and a
+    /// verdict on a review that already ended says so instead of "not found".
+    /// Both used to stop at "Invalid verdict: <v>" / "Review <id> not found".
+    #[test]
+    fn verdict_refusals_name_the_next_step() {
+        use super::{invalid_verdict, review_not_waiting};
+        let msg = invalid_verdict("lgtm");
+        assert!(msg.contains("'lgtm'"), "{msg}");
+        for v in ["approved", "changes_requested", "dismissed", "timeout"] {
+            assert!(msg.contains(v), "{msg}");
+        }
+        let msg = review_not_waiting("rev_7");
+        assert!(msg.contains("rev_7"), "{msg}");
+        assert!(msg.contains("already decided or dismissed"), "{msg}");
+    }
+
+    /// A session file that is not one, is not a regular file, or is shared
+    /// with another session names the remedy, and a sessions dir that cannot
+    /// be made or written names the dir and the check. These used to stop at
+    /// "is not a session file" / "Cannot create sessions dir" / "Write failed".
+    #[test]
+    fn session_errors_name_the_dir_and_the_remedy() {
+        use super::lock_sessions_dir;
+        let d = Scratch::new("errors");
+
+        let dir_path = d.0.join("a-dir.json");
+        std::fs::create_dir(&dir_path).unwrap();
+        let err = parse_session_file(&dir_path).err().unwrap();
+        assert!(err.contains("not a regular file"), "{err}");
+        assert!(err.contains("move it aside"), "{err}");
+
+        let torn = d.0.join("torn.json");
+        std::fs::write(&torn, "{ torn").unwrap();
+        let err = parse_session_file(&torn).err().unwrap();
+        assert!(err.contains("not a session file"), "{err}");
+        assert!(err.contains("move it aside"), "{err}");
+
+        // A file shared with another session says to move it aside.
+        let shared = mcp_file(&[msg("m1", "plan", 1)]);
+        std::fs::write(d.0.join("Plan.json"), &shared).unwrap();
+        let err = write_session_file(&d.0, "Plan", &[msg("m2", "Plan", 2)])
+            .err()
+            .unwrap();
+        assert!(err.contains("another session's messages"), "{err}");
+        assert!(err.contains("Move it aside"), "{err}");
+
+        // A sessions dir path that is a file names the path and the check.
+        let file = d.0.join("not-a-dir");
+        std::fs::write(&file, "x").unwrap();
+        let err = lock_sessions_dir(&file).unwrap_err();
+        assert!(err.contains(&file.display().to_string()), "{err}");
+        assert!(err.contains("folder you own and can write"), "{err}");
+    }
+
+    /// A window the app cannot reach is told to retry then restart; an IPC
+    /// server that cannot start names what stops working. Both used to end on
+    /// the bare reason.
+    #[test]
+    fn window_and_startup_failures_name_the_consequence() {
+        use super::{startup_failure, window_unreachable_msg};
+        let msg = window_unreachable_msg(&"gone");
+        assert!(msg.contains("could not reach its window"), "{msg}");
+        assert!(msg.contains("retry"), "{msg}");
+        assert!(msg.contains("restart Ashlr MD"), "{msg}");
+        let msg = startup_failure("IPC server could not bind a loopback port: x");
+        assert!(msg.contains("bind"), "{msg}");
+        assert!(msg.contains("mdopen"), "{msg}");
+        assert!(msg.contains("restarted"), "{msg}");
+    }
+
+    /// Request-body refusals say what a well-formed request looks like: a
+    /// body over the cap names the file-path alternative, and one that is not
+    /// JSON names the shape. They used to end on the bare reason.
+    #[test]
+    fn body_refusals_name_the_fix() {
+        #[derive(serde::Deserialize, Debug)]
+        struct B {
+            #[allow(dead_code)]
+            content: String,
+        }
+        let big = format!(r#"{{"content":"{}"}}"#, "x".repeat(100));
+        let (code, msg) = read_json_from::<B>(big.as_bytes(), 64).unwrap_err();
+        assert_eq!(code, 413, "{msg}");
+        assert!(msg.contains("64"), "{msg}");
+        assert!(msg.contains("send its path"), "{msg}");
+        let (code, msg) = read_json_from::<B>(&b"{ nope"[..], 64).unwrap_err();
+        assert_eq!(code, 400, "{msg}");
+        assert!(msg.contains("JSON object"), "{msg}");
     }
 }

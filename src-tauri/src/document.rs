@@ -705,7 +705,18 @@ pub fn read_image_data_url(path: String) -> Result<String, String> {
         Some("webp") => "image/webp",
         Some("bmp") => "image/bmp",
         Some("avif") => "image/avif",
-        _ => return Err("Unsupported image type for embed".into()),
+        // It used to end on "Unsupported image type for embed", naming neither
+        // the types that do embed nor the way forward.
+        other => {
+            let what = match other {
+                Some(ext) => format!("A .{ext} image"),
+                None => "An image with no extension".to_string(),
+            };
+            return Err(format!(
+                "{what} cannot be embedded; PNG, JPEG, GIF, SVG, WebP, BMP or AVIF \
+                 can. Convert it to one of those, then try again."
+            ));
+        }
     };
     // Cap so a hostile/huge file can't balloon webview memory.
     const MAX_IMAGE_BYTES: u64 = 25 * 1024 * 1024;
@@ -1030,6 +1041,19 @@ mod tests {
         let url = read_image_data_url(png.to_string_lossy().into_owned()).unwrap();
         assert_eq!(url, "data:image/png;base64,iVBORw==");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An image type embeds cannot read names the type and the types that
+    /// work. It used to end on "Unsupported image type for embed".
+    #[test]
+    fn an_unsupported_embed_names_the_types_that_work() {
+        let err = read_image_data_url("/tmp/pic.tiff".to_string()).unwrap_err();
+        assert!(err.contains(".tiff"), "{err}");
+        assert!(err.contains("PNG"), "{err}");
+        assert!(err.contains("AVIF"), "{err}");
+        assert!(err.contains("Convert"), "{err}");
+        let err = read_image_data_url("/tmp/pic".to_string()).unwrap_err();
+        assert!(err.contains("no extension"), "{err}");
     }
 
     /// `read_markdown_file` read whatever the path named, whole: a FIFO

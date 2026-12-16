@@ -65,6 +65,31 @@ pub struct AfmMsg {
     pub content: String,
 }
 
+/// The error for a sidecar that could not even be brought up: what it did,
+/// and the fix the sibling init errors already name (a missing or broken
+/// helper is the install's). These used to say only "sidecar has no stdin" /
+/// "sidecar has no stdout", with no next step.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn sidecar_init_failure(what: &str) -> String {
+    format!("mdopener-afm {what}. Reinstall Ashlr MD, then try again.")
+}
+
+/// The error for a sidecar that was running and then could not finish a
+/// request: what happened, and the fix. These used to name only the I/O or
+/// JSON reason ("Failed to write to sidecar stdin: ...", "mdopener-afm
+/// sidecar closed stdout unexpectedly", "Failed to parse sidecar response:
+/// ... (line: ...)"), with no next step — and a raw `{:?}` dump of the
+/// helper's line. The dead or desynced sidecar is dropped by the caller, so
+/// retrying starts a fresh one.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn sidecar_lost(what: &str) -> String {
+    format!(
+        "The on-device model helper (mdopener-afm) {what}. No answer came back. \
+         Retry: a dead helper restarts itself. If this keeps happening, restart \
+         Ashlr MD, then reinstall it."
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Managed state — one definition used on all platforms so lib.rs can always
 // call `app.manage(AfmState::default())` without cfg guards at the call site.
@@ -105,7 +130,7 @@ mod macos {
     use serde::{Deserialize, Serialize};
     use tauri::{AppHandle, Emitter, Manager};
 
-    use super::{AfmMsg, AfmState, DeltaPayload, DonePayload};
+    use super::{sidecar_init_failure, sidecar_lost, AfmMsg, AfmState, DeltaPayload, DonePayload};
 
     // -----------------------------------------------------------------------
     // JSON-Lines types exchanged with the Swift sidecar
@@ -237,17 +262,23 @@ mod macos {
                 )
             })?;
 
-        let stdin = child.stdin.take().ok_or("sidecar has no stdin")?;
-        let stdout_raw = child.stdout.take().ok_or("sidecar has no stdout")?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| sidecar_init_failure("started without a channel to write to"))?;
+        let stdout_raw = child
+            .stdout
+            .take()
+            .ok_or_else(|| sidecar_init_failure("started without a channel to read from"))?;
         let mut stdout = BufReader::new(stdout_raw);
 
         // Read the mandatory init line.
         let mut init_line = String::new();
-        stdout
-            .read_line(&mut init_line)
-            .map_err(|e| {
-                format!("mdopener-afm ended before it answered: {e}. Reinstall Ashlr MD, then try again.")
-            })?;
+        stdout.read_line(&mut init_line).map_err(|e| {
+            format!(
+                "mdopener-afm ended before it answered: {e}. Reinstall Ashlr MD, then try again."
+            )
+        })?;
 
         let init: SidecarInit = serde_json::from_str(init_line.trim()).map_err(|e| {
             format!(
@@ -284,6 +315,18 @@ mod macos {
     // Streaming generation
     // -----------------------------------------------------------------------
 
+    /// Drop a dead or desynced sidecar (killing the child process it leaves)
+    /// so the next request starts a fresh one, then return the retry-advised
+    /// error. A dead sidecar used to stay `Available` in the state, so every
+    /// later request failed the same way until the app was restarted.
+    fn lose_sidecar(guard: &mut Option<AfmStateInner>, what: String) -> String {
+        if let Some(AfmStateInner::Available(mut proc)) = guard.take() {
+            let _ = proc._child.kill();
+            let _ = proc._child.wait();
+        }
+        sidecar_lost(&what)
+    }
+
     pub(super) async fn do_generate(
         app: AppHandle,
         messages: Vec<AfmMsg>,
@@ -300,7 +343,7 @@ mod macos {
             Some(AfmStateInner::Unavailable(r)) => {
                 return Err(format!("Apple Foundation Models unavailable: {r}"))
             }
-            None => return Err("afm sidecar not initialised".to_string()),
+            None => return Err(sidecar_lost("was not running when the request reached it")),
         };
 
         // Serialise the request as a single JSON line.
@@ -312,24 +355,38 @@ mod macos {
         let mut req_line = serde_json::to_string(&req).map_err(|e| e.to_string())?;
         req_line.push('\n');
 
-        proc.stdin
-            .write_all(req_line.as_bytes())
-            .map_err(|e| format!("Failed to write to sidecar stdin: {e}"))?;
-        proc.stdin
-            .flush()
-            .map_err(|e| format!("Failed to flush sidecar stdin: {e}"))?;
+        if let Err(e) = proc.stdin.write_all(req_line.as_bytes()) {
+            return Err(lose_sidecar(
+                &mut guard,
+                format!("died while the request was sent to it ({e})"),
+            ));
+        }
+        if let Err(e) = proc.stdin.flush() {
+            return Err(lose_sidecar(
+                &mut guard,
+                format!("died while the request was sent to it ({e})"),
+            ));
+        }
 
         // Read response lines until we see done=true or error.
         loop {
             let mut line = String::new();
-            let n = proc
-                .stdout
-                .read_line(&mut line)
-                .map_err(|e| format!("Failed to read from sidecar stdout: {e}"))?;
+            let n = match proc.stdout.read_line(&mut line) {
+                Ok(n) => n,
+                Err(e) => {
+                    return Err(lose_sidecar(
+                        &mut guard,
+                        format!("died while it was answering ({e})"),
+                    ))
+                }
+            };
 
             if n == 0 {
                 // Sidecar closed stdout unexpectedly.
-                return Err("mdopener-afm sidecar closed stdout unexpectedly".to_string());
+                return Err(lose_sidecar(
+                    &mut guard,
+                    "closed its answer channel before it finished".to_string(),
+                ));
             }
 
             let trimmed = line.trim();
@@ -337,9 +394,15 @@ mod macos {
                 continue;
             }
 
-            let parsed: SidecarLine = serde_json::from_str(trimmed).map_err(|e| {
-                format!("Failed to parse sidecar response: {e} (line: {trimmed:?})")
-            })?;
+            let parsed: SidecarLine = match serde_json::from_str(trimmed) {
+                Ok(parsed) => parsed,
+                Err(e) => {
+                    return Err(lose_sidecar(
+                        &mut guard,
+                        format!("answered with a line that could not be understood ({e})"),
+                    ))
+                }
+            };
 
             // Only process lines belonging to this request.
             if parsed.id.as_deref() != Some(&request_id) {
@@ -457,5 +520,57 @@ pub async fn afm_generate(
              Use Ollama or a cloud AI provider instead."
                 .to_string(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{sidecar_init_failure, sidecar_lost};
+
+    /// A helper that cannot even start names the binary and the fix, as the
+    /// init errors beside it always did. It used to end on "sidecar has no
+    /// stdin" / "sidecar has no stdout", with no next step.
+    #[test]
+    fn a_sidecar_that_cannot_start_names_the_reinstall() {
+        let msg = sidecar_init_failure("started without a channel to write to");
+        assert!(msg.contains("mdopener-afm"), "{msg}");
+        assert!(
+            msg.contains("started without a channel to write to"),
+            "{msg}"
+        );
+        assert!(msg.contains("Reinstall Ashlr MD"), "{msg}");
+    }
+
+    /// A helper that dies or desyncs mid-request names what it was doing,
+    /// says to retry (the caller drops it, so the next request starts a
+    /// fresh one), and names the stronger fixes when a retry is not enough.
+    /// It used to end on the bare I/O or JSON reason.
+    #[test]
+    fn a_dead_sidecar_names_what_happened_and_the_retry() {
+        for what in [
+            "died while the request was sent to it (broken pipe)",
+            "died while it was answering (stream closed)",
+            "closed its answer channel before it finished",
+            "answered with a line that could not be understood (expected value)",
+        ] {
+            let msg = sidecar_lost(what);
+            assert!(msg.contains("on-device model helper"), "{msg}");
+            assert!(msg.contains(what), "{msg}");
+            assert!(msg.contains("Retry"), "{msg}");
+            assert!(msg.contains("restart Ashlr MD"), "{msg}");
+            assert!(msg.contains("reinstall"), "{msg}");
+        }
+    }
+
+    /// The mid-request error no longer dumps the helper's raw line: a
+    /// sidecar echoing prompt or document text back in its reply was written
+    /// into the message (and the detail line the UI shows) verbatim.
+    #[test]
+    fn a_dead_sidecar_error_carries_no_raw_reply_line() {
+        let what =
+            "answered with a line that could not be understood (expected value at line 1 column 2)";
+        let msg = sidecar_lost(what);
+        assert!(!msg.contains("line:"), "{msg}");
+        assert!(!msg.contains('\\'), "{msg}");
     }
 }
