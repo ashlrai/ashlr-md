@@ -20,14 +20,17 @@ import { THEMES, type ThemeId, useSettingsStore } from "../store/settingsStore";
 import { toast } from "../store/toastStore";
 import { useUiStore } from "../store/uiStore";
 import { unwatchDirectory } from "./activity";
-import { copyAsRichText, copyDocumentAsRichText } from "./copyRichText";
-import { exportDocx, exportEpub, exportHtml, exportPdf } from "./export";
 import { exportErrorText, ShownExportError } from "./exportErrors";
 import { exportTitle } from "./exportName";
 import { pickAndOpen } from "./openFile";
 import { getSourceView } from "./sourceSearchBridge";
 import { buildEmptyTable } from "./tableEditor";
 import { waitForElement } from "./waitForElement";
+
+// The export and rich-text-copy modules (and the KaTeX CSS they inline) are
+// loaded on first use, not at startup; most sessions never export or copy.
+const exportLib = () => import("./export");
+const richTextLib = () => import("./copyRichText");
 
 /**
  * Export needs the read view's `.markdown-body` in the DOM. Switch to read view
@@ -157,7 +160,7 @@ export function getCommands(): Command[] {
       group: "File",
       keywords: ["export", "html", "share"],
       when: hasDoc,
-      run: () => runExport(exportHtml),
+      run: () => runExport(async (name) => (await exportLib()).exportHtml(name)),
     },
     {
       id: "file.export.pdf",
@@ -165,7 +168,7 @@ export function getCommands(): Command[] {
       group: "File",
       keywords: ["export", "pdf", "print", "share"],
       when: hasDoc,
-      run: () => runExport(exportPdf),
+      run: () => runExport(async (name) => (await exportLib()).exportPdf(name)),
     },
     {
       id: "file.export.docx",
@@ -173,7 +176,7 @@ export function getCommands(): Command[] {
       group: "File",
       keywords: ["export", "docx", "word", "share"],
       when: hasDoc,
-      run: () => runExport(exportDocx),
+      run: () => runExport(async (name) => (await exportLib()).exportDocx(name)),
     },
     {
       id: "file.export.epub",
@@ -183,7 +186,7 @@ export function getCommands(): Command[] {
       // EPUB is gated behind a setting (default on) so users who never touch
       // e-readers can hide it from the palette entirely.
       when: () => hasDoc() && settings().epubEnabled,
-      run: () => runExport(exportEpub),
+      run: () => runExport(async (name) => (await exportLib()).exportEpub(name)),
     },
     {
       id: "file.export.dialog",
@@ -507,7 +510,7 @@ export function getCommands(): Command[] {
       when: hasDoc,
       // Switches to read view + waits internally (like runExport) so it works
       // from any view.
-      run: () => copyDocumentAsRichText(),
+      run: async () => (await richTextLib()).copyDocumentAsRichText(),
     },
     {
       id: "file.copyRichHtml",
@@ -532,7 +535,7 @@ export function getCommands(): Command[] {
       when: hasDoc,
       // copyAsRichText switches to read view + waits internally, so it works
       // from any view mode.
-      run: () => copyAsRichText("auto"),
+      run: async () => (await richTextLib()).copyAsRichText("auto"),
     },
 
     // ── Tabs ──────────────────────────────────────────────────────────────
