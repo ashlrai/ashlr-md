@@ -12,7 +12,7 @@
  */
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import type { OtLogEntry } from "../lib/ot";
 import { uniqueId } from "../lib/uniqueId";
 
@@ -33,6 +33,65 @@ interface MemoryState {
 
 function makeId(): string {
   return uniqueId("mem-", 6);
+}
+
+// ── Debounced localStorage for high-frequency persist stores ─────────────────
+
+/**
+ * `persist` writes `localStorage.setItem` synchronously on every `set()`, so
+ * an `append` per agent op did a full JSON.stringify + blocking write of the
+ * whole log each time — O(log size) per op, O(n²) over an edit stream.
+ * This adapter coalesces writes for 800 ms; reads see pending (unflushed)
+ * writes, and `pagehide` flushes whatever is left. Both stores using it are
+ * recovery aids whose contents may lag the latest ops by under a second.
+ */
+const pendingWrites = new Map<string, string>();
+let storageWriteTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function flushPersistedWrites(): void {
+  if (storageWriteTimer !== null) {
+    clearTimeout(storageWriteTimer);
+    storageWriteTimer = null;
+  }
+  for (const [k, v] of pendingWrites) {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      // Quota or privacy-mode failure: the in-memory stores keep working.
+    }
+  }
+  pendingWrites.clear();
+}
+
+function scheduleStorageWrite(): void {
+  if (storageWriteTimer !== null) clearTimeout(storageWriteTimer);
+  storageWriteTimer = setTimeout(flushPersistedWrites, 800);
+}
+
+const deferredStorage: Storage = {
+  get length() {
+    return localStorage.length;
+  },
+  key: (index: number) => localStorage.key(index),
+  getItem: (key: string) => pendingWrites.get(key) ?? localStorage.getItem(key),
+  setItem: (key: string, value: string) => {
+    pendingWrites.set(key, String(value));
+    scheduleStorageWrite();
+  },
+  removeItem: (key: string) => {
+    pendingWrites.delete(key);
+    localStorage.removeItem(key);
+  },
+  clear: () => {
+    pendingWrites.clear();
+    localStorage.clear();
+  },
+};
+
+const deferredJsonStorage = createJSONStorage(() => deferredStorage);
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushPersistedWrites);
 }
 
 /** Cap how much memory is injected into a prompt, so it can't grow unbounded. */
@@ -220,7 +279,7 @@ export const useConversationStore = create<ConversationSessionState>()(
 
       endSession: () => set({ currentSessionId: null }),
     }),
-    { name: "mdopener-conversation" },
+    { name: "mdopener-conversation", storage: deferredJsonStorage },
   ),
 );
 
@@ -291,6 +350,6 @@ export const useOtLogStore = create<OtLogState>()(
 
       clearAll: () => set({ entries: [] }),
     }),
-    { name: "mdopener-ot-log" },
+    { name: "mdopener-ot-log", storage: deferredJsonStorage },
   ),
 );

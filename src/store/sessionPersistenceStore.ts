@@ -229,6 +229,42 @@ export function debounce<Args extends unknown[]>(
 /** Debounced (300 ms) version of saveSnapshot. */
 export const saveSnapshotDebounced = debounce(saveSnapshot, 300);
 
+// ── IDB handle + size tracking ────────────────────────────────────────────────
+
+/**
+ * The database is opened once and the handle reused: the MCP bridge writes
+ * on every document change, and re-opening IndexedDB per write made every
+ * keystroke pay an open round-trip. A failed open is dropped so the next
+ * call retries.
+ */
+let cachedDb: Promise<IDBDatabase> | null = null;
+
+function cacheDb(): Promise<IDBDatabase> {
+  if (!cachedDb) {
+    cachedDb = openCacheDb().catch((e) => {
+      cachedDb = null;
+      throw e;
+    });
+  }
+  return cachedDb;
+}
+
+/**
+ * In-memory mirror of the cached entries' `sizeBytes`, seeded from IDB on the
+ * first write of the session. Ashlr MD is single-instance, so this process is
+ * the cache's only writer and the tracked total stays exact between eviction
+ * passes (which re-seed it from `getAll`).
+ */
+const knownSizes = new Map<string, number>();
+let knownBytes: number | null = null;
+
+/** Test hook: drop the cached handle and the tracked sizes. */
+export function resetCacheDbForTests(): void {
+  cachedDb = null;
+  knownSizes.clear();
+  knownBytes = null;
+}
+
 // ── IndexedDB helpers ─────────────────────────────────────────────────────────
 
 /**
@@ -265,7 +301,7 @@ export function openCacheDb(): Promise<IDBDatabase> {
  */
 export async function cacheDocument(path: string, content: string): Promise<void> {
   try {
-    const db = await openCacheDb();
+    const db = await cacheDb();
     const sizeBytes = content.length * 2; // UTF-16 approximation
     const entry: DocCacheEntry = {
       path,
@@ -274,9 +310,40 @@ export async function cacheDocument(path: string, content: string): Promise<void
       accessedAt: Date.now(),
     };
     await idbPut(db, entry);
-    await evictLru(db);
+    await recordWrite(db, path, sizeBytes);
   } catch (e) {
     console.warn("[sessionPersistenceStore] cacheDocument failed:", e);
+  }
+}
+
+/**
+ * Track the cache's size after a write and run eviction only once the cap
+ * could be crossed: the check used to `getAll` every cached entry on every
+ * write, so under per-keystroke sync the whole cache (up to the 50 MB cap)
+ * was read on each keypress.
+ */
+async function recordWrite(
+  db: IDBDatabase,
+  path: string,
+  sizeBytes: number,
+): Promise<void> {
+  if (knownBytes === null) {
+    // First write of the session: count what earlier sessions left (this
+    // getAll sees the entry just put).
+    const all = await idbGetAll(db);
+    knownSizes.clear();
+    let total = 0;
+    for (const e of all) {
+      knownSizes.set(e.path, e.sizeBytes);
+      total += e.sizeBytes;
+    }
+    knownBytes = total;
+  } else {
+    knownBytes += sizeBytes - (knownSizes.get(path) ?? 0);
+    knownSizes.set(path, sizeBytes);
+  }
+  if (knownBytes > MAX_CACHE_BYTES) {
+    await evictLru(db);
   }
 }
 
@@ -286,7 +353,7 @@ export async function cacheDocument(path: string, content: string): Promise<void
  */
 export async function loadCachedDocument(path: string): Promise<string | null> {
   try {
-    const db = await openCacheDb();
+    const db = await cacheDb();
     const entry = await idbGet(db, path);
     if (!entry) return null;
     // Touch LRU timestamp.
@@ -304,8 +371,12 @@ export async function loadCachedDocument(path: string): Promise<string | null> {
  */
 export async function removeCachedDocument(path: string): Promise<void> {
   try {
-    const db = await openCacheDb();
+    const db = await cacheDb();
     await idbDelete(db, path);
+    if (knownBytes !== null) {
+      knownBytes -= knownSizes.get(path) ?? 0;
+      knownSizes.delete(path);
+    }
   } catch (e) {
     console.warn("[sessionPersistenceStore] removeCachedDocument failed:", e);
   }
@@ -316,8 +387,10 @@ export async function removeCachedDocument(path: string): Promise<void> {
  */
 export async function clearDocumentCache(): Promise<void> {
   try {
-    const db = await openCacheDb();
+    const db = await cacheDb();
     await idbClear(db);
+    knownSizes.clear();
+    knownBytes = 0;
   } catch (e) {
     console.warn("[sessionPersistenceStore] clearDocumentCache failed:", e);
   }
@@ -325,21 +398,27 @@ export async function clearDocumentCache(): Promise<void> {
 
 /**
  * Evict least-recently-used entries until total cache size ≤ MAX_CACHE_BYTES.
+ * Re-seeds the tracked sizes from `getAll`, so the estimate is re-synced to
+ * the real contents each time eviction actually runs.
  */
 async function evictLru(db: IDBDatabase): Promise<void> {
   const all = await idbGetAll(db);
-  const totalBytes = all.reduce((sum, e) => sum + e.sizeBytes, 0);
-  if (totalBytes <= MAX_CACHE_BYTES) return;
+  knownSizes.clear();
+  for (const e of all) knownSizes.set(e.path, e.sizeBytes);
+  let remaining = all.reduce((sum, e) => sum + e.sizeBytes, 0);
+  knownBytes = remaining;
+  if (remaining <= MAX_CACHE_BYTES) return;
 
   // Sort ascending by accessedAt — oldest first.
   all.sort((a, b) => a.accessedAt - b.accessedAt);
 
-  let remaining = totalBytes;
   for (const entry of all) {
     if (remaining <= MAX_CACHE_BYTES) break;
     await idbDelete(db, entry.path);
+    knownSizes.delete(entry.path);
     remaining -= entry.sizeBytes;
   }
+  knownBytes = remaining;
 }
 
 // ── IDB primitive wrappers ────────────────────────────────────────────────────
@@ -397,7 +476,7 @@ function idbGetAll(db: IDBDatabase): Promise<DocCacheEntry[]> {
 /** Return total bytes currently in the cache (for tests / diagnostics). */
 export async function getCacheSizeBytes(): Promise<number> {
   try {
-    const db = await openCacheDb();
+    const db = await cacheDb();
     const all = await idbGetAll(db);
     return all.reduce((sum, e) => sum + e.sizeBytes, 0);
   } catch {
@@ -408,7 +487,7 @@ export async function getCacheSizeBytes(): Promise<number> {
 /** Return all cached paths (for tests / diagnostics). */
 export async function listCachedPaths(): Promise<string[]> {
   try {
-    const db = await openCacheDb();
+    const db = await cacheDb();
     const all = await idbGetAll(db);
     return all.map((e) => e.path);
   } catch {

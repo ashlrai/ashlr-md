@@ -98,10 +98,10 @@ impl IpcClient for RealIpcClient {
         body: Value,
         read_timeout: std::time::Duration,
     ) -> Result<Value, String> {
-        let port = read_ipc_port()?;
-        let token = read_ipc_token()?;
-        let url = format!("http://127.0.0.1:{port}{path}");
-        http_post_within(&url, &body, &token, read_timeout)
+        ipc_roundtrip(|port, token| {
+            let url = format!("http://127.0.0.1:{port}{path}");
+            http_post_within(&url, &body, token, read_timeout)
+        })
     }
 }
 
@@ -1527,6 +1527,31 @@ pub fn tool_list() -> Value {
             .collect::<Vec<Value>>())
     })
     .clone()
+}
+
+/// The serialized `result` of a `tools/list` reply, built once: the registry
+/// DOM it comes from is large, and cloning + re-serializing it per call was
+/// the call's whole cost.
+fn tools_list_result_json() -> &'static str {
+    static RESULT: OnceLock<String> = OnceLock::new();
+    RESULT
+        .get_or_init(|| serde_json::to_string(&json!({ "tools": tool_list() })).unwrap_or_default())
+}
+
+/// The serialized JSON-RPC reply to a `tools/list` request carrying `id`
+/// (used by `handle_message` in main.rs): byte-identical to serializing
+/// `Response::ok(id, json!({ "tools": tool_list() }))`, without rebuilding
+/// the tools DOM or re-serializing it per call.
+pub fn tools_list_reply(id: &Value) -> String {
+    let id_json = serde_json::to_string(id).unwrap_or_default();
+    let result = tools_list_result_json();
+    let mut line = String::with_capacity(result.len() + id_json.len() + 64);
+    line.push_str(r#"{"jsonrpc":"2.0","id":"#);
+    line.push_str(&id_json);
+    line.push_str(r#","result":"#);
+    line.push_str(result);
+    line.push('}');
+    line
 }
 
 /// Stable, offline contract for companion clients such as Phantom.
@@ -6046,20 +6071,85 @@ pub fn read_ipc_token() -> Result<String, String> {
         })
 }
 
+/// The `~/.mdopener/ipc-port` and `ipc-token` pair, cached between requests:
+/// reading both files on every call used to be most of a request's local
+/// overhead (and a `request_review` poll makes the call for minutes). They
+/// are re-read when a request fails the way an app restart makes them stale
+/// — nothing on the port, or the token refused — and the call is then tried
+/// once on the fresh endpoint.
+#[derive(Clone, PartialEq, Eq)]
+struct IpcEndpoint {
+    port: u16,
+    token: String,
+}
+
+static IPC_ENDPOINT: Mutex<Option<IpcEndpoint>> = Mutex::new(None);
+
+/// The cached endpoint, or the files read and cached.
+fn ipc_endpoint() -> Result<IpcEndpoint, String> {
+    let mut cached = IPC_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(ep) = cached.as_ref() {
+        return Ok(ep.clone());
+    }
+    let ep = read_ipc_endpoint()?;
+    *cached = Some(ep.clone());
+    Ok(ep)
+}
+
+/// The endpoint files, read now (never the cache).
+fn read_ipc_endpoint() -> Result<IpcEndpoint, String> {
+    Ok(IpcEndpoint {
+        port: read_ipc_port()?,
+        token: read_ipc_token()?,
+    })
+}
+
+/// Re-read the endpoint files after a request failed in a way an app restart
+/// explains, replacing the cache with what is on disk now.
+fn refresh_ipc_endpoint() -> Result<IpcEndpoint, String> {
+    let ep = read_ipc_endpoint()?;
+    *IPC_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) = Some(ep.clone());
+    Ok(ep)
+}
+
+/// Whether `err` is a failure a stale endpoint explains: nothing listened on
+/// the cached port (the request never left), or the app refused the cached
+/// token before dispatch (HTTP 401, so it never ran). Only those failures are
+/// retried on a fresh endpoint — a request that reached the app may already
+/// have run, and running it twice could open or edit the file twice.
+fn stale_endpoint(err: &str) -> bool {
+    err.starts_with("Could not connect to IPC server") || err.starts_with("IPC auth failed")
+}
+
+/// Run `request` against the cached endpoint; when it fails the way a restart
+/// explains ([`stale_endpoint`]), re-read the files and run it once more —
+/// only when the endpoint actually changed, so an app that is simply down or
+/// that refused this session's token is not asked twice.
+fn ipc_roundtrip<T>(request: impl Fn(u16, &str) -> Result<T, String>) -> Result<T, String> {
+    let first = ipc_endpoint()?;
+    match request(first.port, &first.token) {
+        Err(e) if stale_endpoint(&e) => {
+            let next = refresh_ipc_endpoint()?;
+            if next == first {
+                return Err(e);
+            }
+            request(next.port, &next.token)
+        }
+        r => r,
+    }
+}
+
 /// Make a GET request to the IPC server and return the parsed JSON body.
 pub fn ipc_get(path: &str) -> Result<Value, String> {
-    let port = read_ipc_port()?;
-    let token = read_ipc_token()?;
-    let url = format!("http://127.0.0.1:{port}{path}");
-    http_get(&url, &token)
+    ipc_roundtrip(|port, token| http_get(&format!("http://127.0.0.1:{port}{path}"), token))
 }
 
 /// Make a POST request with a JSON body and return the parsed JSON response.
 pub fn ipc_post(path: &str, body: Value) -> Result<Value, String> {
-    let port = read_ipc_port()?;
-    let token = read_ipc_token()?;
-    let url = format!("http://127.0.0.1:{port}{path}");
-    http_post(&url, &body, &token)
+    ipc_roundtrip(|port, token| {
+        let url = format!("http://127.0.0.1:{port}{path}");
+        http_post(&url, &body, token)
+    })
 }
 
 // Minimal HTTP client using only std (no reqwest/ureq to keep the binary tiny).

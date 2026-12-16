@@ -732,3 +732,215 @@ fn an_ipc_state_file_that_is_a_fifo_or_oversized_is_refused_not_read() {
         assert!(text.contains("ipc-port not found"), "fifo={fifo}: {text}");
     }
 }
+
+// ── Cached IPC endpoint: a session surviving an app restart ──────────────────
+
+/// A stand-in for the app's loopback IPC server: answers on one port with a
+/// fixed `{"path": …, "content": …}` body, HTTP 401 when the bearer token is
+/// not the expected one (which the test swaps the way a restarted app writes
+/// a new `ipc-token`).
+struct FakeApp {
+    port: u16,
+    token: std::sync::Arc<std::sync::Mutex<String>>,
+    run: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl FakeApp {
+    fn start(token: &str, path: &str) -> Self {
+        use std::io::Read as _;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let run = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let token_holder = std::sync::Arc::new(std::sync::Mutex::new(token.to_string()));
+        let body = serde_json::json!({"path": path, "content": "hi"}).to_string();
+        let thread = {
+            let run = run.clone();
+            let token_holder = token_holder.clone();
+            std::thread::spawn(move || {
+                while run.load(std::sync::atomic::Ordering::Relaxed) {
+                    let mut stream = match listener.accept() {
+                        Ok((s, _)) => s,
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            std::thread::sleep(Duration::from_millis(2));
+                            continue;
+                        }
+                        Err(_) => break,
+                    };
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let mut req = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while !req.ends_with(b"\r\n\r\n") {
+                        match stream.read(&mut byte) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => req.push(byte[0]),
+                        }
+                    }
+                    if req.is_empty() {
+                        continue;
+                    }
+                    let req = String::from_utf8_lossy(&req);
+                    let auth = format!("Bearer {}", token_holder.lock().unwrap());
+                    let (status, body) = if req.contains(&auth) {
+                        ("200 OK", body.as_str())
+                    } else {
+                        ("401 Unauthorized", "{}")
+                    };
+                    let resp = format!(
+                        "HTTP/1.0 {status}\r\nContent-Type: application/json\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                }
+            })
+        };
+        Self {
+            port,
+            token: token_holder,
+            run,
+            thread: Some(thread),
+        }
+    }
+
+    /// `~/.mdopener/ipc-{port,token}` as this app would have written them.
+    fn write_endpoint(&self, dir: &std::path::Path) {
+        std::fs::write(dir.join("ipc-port"), self.port.to_string()).unwrap();
+        std::fs::write(dir.join("ipc-token"), self.token.lock().unwrap().as_str()).unwrap();
+    }
+
+    fn set_token(&self, token: &str) {
+        *self.token.lock().unwrap() = token.to_string();
+    }
+
+    /// Drop the listener (join first, so the port is really closed before
+    /// the next request tries it).
+    fn stop(mut self) {
+        self.run.store(false, std::sync::atomic::Ordering::Relaxed);
+        self.thread.take().unwrap().join().unwrap();
+    }
+}
+
+/// A live stdio session: one `get_current_content` request at a time.
+struct Session {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    lines: std::io::Lines<BufReader<std::process::ChildStdout>>,
+    next_id: u32,
+}
+
+impl Session {
+    fn start(home: &std::path::Path) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_mdopener-mcp"))
+            .env("HOME", home)
+            .env("USERPROFILE", home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        Self {
+            stdin: child.stdin.take().unwrap(),
+            lines: BufReader::new(child.stdout.take().unwrap()).lines(),
+            child,
+            next_id: 1,
+        }
+    }
+
+    /// The `content[0].text` of the `get_current_content` reply.
+    fn get_content(&mut self) -> String {
+        let id = self.next_id;
+        self.next_id += 1;
+        writeln!(
+            self.stdin,
+            "{}",
+            json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
+                "name":"get_current_content","arguments":{}}})
+        )
+        .unwrap();
+        let line = self.lines.next().unwrap().unwrap();
+        let reply: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(reply["id"], id, "{reply}");
+        reply["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+}
+
+/// One session, an app that rotates its token and then restarts on a new
+/// port, and each call still lands: the cached (port, token) used to mean a
+/// restart broke the session until the MCP client restarted this server.
+/// That the files are re-read only when the cached endpoint fails is itself
+/// verified — delete them and the cached endpoint goes on serving.
+#[test]
+fn a_session_recovers_when_the_app_restarts_mid_session() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join(".mdopener");
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let app1 = FakeApp::start("tok-a", "/a.md");
+    app1.write_endpoint(&dir);
+    let mut mcp = Session::start(home.path());
+
+    // First call caches the endpoint.
+    assert!(mcp.get_content().contains("/a.md"));
+
+    // A restarted app rotates the token: a 401 on the same port is retried
+    // with the token on disk now.
+    app1.set_token("tok-a2");
+    app1.write_endpoint(&dir);
+    assert!(mcp.get_content().contains("/a.md"));
+
+    // The restart: new port, new token. The call dies on the dead port, the
+    // files are re-read once, and the retry lands on the new app.
+    app1.stop();
+    let app2 = FakeApp::start("tok-b", "/b.md");
+    app2.write_endpoint(&dir);
+    assert!(mcp.get_content().contains("/b.md"));
+
+    // With the files gone the warm cache still serves — the point of not
+    // reading them per request.
+    std::fs::remove_file(dir.join("ipc-port")).unwrap();
+    std::fs::remove_file(dir.join("ipc-token")).unwrap();
+    assert!(mcp.get_content().contains("/b.md"));
+
+    // Once the new app quits too, the call reports the app as not running.
+    app2.stop();
+    assert!(mcp.get_content().contains("does not appear to be running"));
+
+    drop(mcp.stdin);
+    wait_for_clean_exit(&mut mcp.child, "stdin closed after app restart");
+}
+
+/// The pre-serialized `tools/list` reply is the same bytes serde produced:
+/// the fast path skips rebuilding the reply, it does not change it.
+#[test]
+fn tools_list_reply_is_byte_identical_to_the_serialized_response() {
+    for id in [json!(1), json!("abc")] {
+        let expected = serde_json::to_string(&mdopener_mcp::Response::ok(
+            id.clone(),
+            json!({ "tools": mdopener_mcp::tool_list() }),
+        ))
+        .unwrap();
+        assert_eq!(mdopener_mcp::tools_list_reply(&id), expected);
+    }
+}
+
+/// A `tools/list` inside a batch is served by the pre-serialized path too,
+/// and a `tools/list` notification (no id) stays silent.
+#[test]
+fn tools_list_in_a_batch_is_served_and_a_notification_stays_silent() {
+    let out = raw_session(&[
+        r#"[{"jsonrpc":"2.0","id":"t","method":"tools/list"},{"jsonrpc":"2.0","id":2,"method":"ping"}]"#,
+        r#"{"jsonrpc":"2.0","method":"tools/list"}"#,
+    ]);
+    assert_eq!(out.len(), 1, "{out:?}");
+    let batch = out[0].as_array().expect("batch reply is an array");
+    assert_eq!(batch.len(), 2, "{batch:?}");
+    assert_eq!(batch[0]["id"], "t");
+    assert!(batch[0]["result"]["tools"].is_array(), "{:?}", batch[0]);
+    assert_eq!(batch[1], json!({"jsonrpc":"2.0","id":2,"result":{}}));
+}

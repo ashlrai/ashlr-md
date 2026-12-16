@@ -36,6 +36,7 @@ import {
   onCrossTabSnapshot,
   recoverSession,
   removeCachedDocument,
+  resetCacheDbForTests,
   type SessionSnapshot,
   saveSnapshot,
   saveSnapshotDebounced,
@@ -100,6 +101,11 @@ class MockIDBRequest<T = unknown> extends EventTarget {
   }
 }
 
+// Operation counters: how often the store actually opens the DB and scans
+// every entry (the two costs that used to run per document change).
+let idbOpenCalls = 0;
+let idbGetAllCalls = 0;
+
 class MockIDBObjectStore {
   private _data: Map<string, IdbRecord>;
   constructor(data: Map<string, IdbRecord>) {
@@ -136,6 +142,7 @@ class MockIDBObjectStore {
   }
 
   getAll(): MockIDBRequest<IdbRecord[]> {
+    idbGetAllCalls += 1;
     const req = new MockIDBRequest<IdbRecord[]>();
     const all = Array.from(this._data.values());
     setTimeout(() => req._resolve(all), 0);
@@ -213,6 +220,7 @@ function setupIdbMock(opts: { failOpen?: boolean } = {}): void {
 
   const mockIndexedDB = {
     open: (_name: string, _version: number): MockIDBOpenDBRequest => {
+      idbOpenCalls += 1;
       const req = new MockIDBOpenDBRequest();
       if (opts.failOpen) {
         setTimeout(
@@ -257,6 +265,9 @@ function makeSnapshot(
 beforeEach(() => {
   _ssStore.clear();
   setupIdbMock();
+  resetCacheDbForTests();
+  idbOpenCalls = 0;
+  idbGetAllCalls = 0;
 });
 
 afterEach(() => {
@@ -600,6 +611,59 @@ describe("LRU eviction", () => {
     expect(paths.length).toBeLessThan(51);
     // The overflow doc (most recently added) must survive.
     expect(paths).toContain("/overflow.md");
+  });
+
+  it("writes many documents with one DB open and one eviction scan", async () => {
+    // The per-keystroke sync used to open IndexedDB and getAll the whole
+    // cache on every write: 50 writes must not be 50 opens + 50 scans.
+    for (let i = 0; i < 50; i++) {
+      await cacheDocument("/doc.md", `v${i}`);
+    }
+    expect(idbOpenCalls).toBe(1);
+    // One getAll to seed the tracked sizes on the first write — none after.
+    expect(idbGetAllCalls).toBe(1);
+    expect(await loadCachedDocument("/doc.md")).toBe("v49");
+  });
+
+  it("reuses the DB handle across cache, load, remove and clear", async () => {
+    await cacheDocument("/a.md", "alpha");
+    await loadCachedDocument("/a.md");
+    await removeCachedDocument("/a.md");
+    await clearDocumentCache();
+    await getCacheSizeBytes();
+    await listCachedPaths();
+    expect(idbOpenCalls).toBe(1);
+  });
+
+  it("retries the open after a failure instead of caching it", async () => {
+    setupIdbMock({ failOpen: true });
+    await cacheDocument("/f.md", "x"); // fails, and must not stick
+    setupIdbMock();
+    await cacheDocument("/f.md", "x");
+    expect(await loadCachedDocument("/f.md")).toBe("x");
+    expect(idbOpenCalls).toBe(2);
+  });
+
+  it("still evicts past the cap without a getAll on every write", async () => {
+    const chunkSize = 512 * 1024; // ~1 MB each
+    for (let i = 0; i < 51; i++) {
+      await cacheDocument(`/e-${i}.md`, "m".repeat(chunkSize));
+    }
+    // Seed getAll + eviction getAlls — not one scan per write.
+    expect(idbGetAllCalls).toBeLessThan(5);
+    const size = await getCacheSizeBytes();
+    expect(size).toBeLessThanOrEqual(50 * 1024 * 1024);
+  });
+
+  it("tracks removals so the cap check stays honest", async () => {
+    await cacheDocument("/gone.md", "x".repeat(1024));
+    await removeCachedDocument("/gone.md");
+    // Tracked size dropped back — a later huge write alone can exceed the cap.
+    const chunkSize = 512 * 1024;
+    for (let i = 0; i < 49; i++) {
+      await cacheDocument(`/k-${i}.md`, "m".repeat(chunkSize));
+    }
+    expect(await getCacheSizeBytes()).toBeLessThanOrEqual(50 * 1024 * 1024);
   });
 
   it("getCacheSizeBytes stays at or below 50 MB after eviction", async () => {

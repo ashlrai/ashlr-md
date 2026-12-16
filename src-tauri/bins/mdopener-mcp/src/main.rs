@@ -430,24 +430,55 @@ fn handle_line(line: &str, ipc: &dyn IpcClient) -> Option<String> {
             "Invalid Request: empty batch",
         ))),
         Value::Array(items) => {
-            let replies: Vec<Response> = items
+            let replies: Vec<String> = items
                 .into_iter()
                 .filter_map(|m| handle_message(m, ipc))
+                .map(|r| r.serialize())
                 .collect();
-            (!replies.is_empty()).then(|| serde_json::to_string(&replies).unwrap_or_default())
+            (!replies.is_empty()).then(|| format!("[{}]", replies.join(",")))
         }
-        single => handle_message(single, ipc).map(|r| to_line(&r)),
+        single => handle_message(single, ipc).map(|r| r.serialize()),
+    }
+}
+
+/// A reply to write back: a normal [`Response`] serialized through serde, or
+/// a pre-serialized line for a reply whose body never changes (`tools/list`:
+/// its large result used to be deep-cloned and re-serialized on every call).
+enum Reply {
+    Rpc(Response),
+    Raw(String),
+}
+
+impl Reply {
+    /// The reply as one JSON-RPC line — the same text serde produced before.
+    fn serialize(&self) -> String {
+        match self {
+            Reply::Rpc(r) => to_line(r),
+            Reply::Raw(s) => s.clone(),
+        }
     }
 }
 
 /// Answer one JSON-RPC message. A well-formed message without an `id` is a
 /// notification and gets no reply; a malformed one gets `-32600` carrying its
 /// `id` when it has one, so the client waiting on that id is not left hanging.
-fn handle_message(message: Value, ipc: &dyn IpcClient) -> Option<Response> {
+fn handle_message(message: Value, ipc: &dyn IpcClient) -> Option<Reply> {
     if let Some(invalid) = invalid_envelope(&message) {
-        return Some(invalid);
+        return Some(Reply::Rpc(invalid));
     }
     let id = message.get("id").cloned();
+    // tools/list's answer never changes: a pre-serialized reply keeps the
+    // call from cloning and re-serializing the whole registry every time.
+    // (A `tools/list` notification has no id and falls through to the typed
+    // parse, which answers nothing; so does a message without `jsonrpc`,
+    // which the parse refuses.)
+    if let Some(id) = id.as_ref() {
+        if message.get("jsonrpc").is_some()
+            && message.get("method").and_then(Value::as_str) == Some("tools/list")
+        {
+            return Some(Reply::Raw(mdopener_mcp::tools_list_reply(id)));
+        }
+    }
     match serde_json::from_value::<Request>(message) {
         Ok(req) => {
             let is_notification = id.is_none();
@@ -455,14 +486,14 @@ fn handle_message(message: Value, ipc: &dyn IpcClient) -> Option<Response> {
             if is_notification {
                 None
             } else {
-                response
+                response.map(Reply::Rpc)
             }
         }
-        Err(e) => Some(Response::err(
+        Err(e) => Some(Reply::Rpc(Response::err(
             id.unwrap_or(Value::Null),
             -32600,
             format!("Invalid Request: {e}"),
-        )),
+        ))),
     }
 }
 
