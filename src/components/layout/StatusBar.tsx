@@ -6,6 +6,9 @@ import { computeDocStats } from "../../lib/wordcount";
 import { useDocumentStore } from "../../store/documentStore";
 import { THEMES, useSettingsStore } from "../../store/settingsStore";
 
+/** The plural ending for a count: "1 word", "2 words". */
+const plural = (n: number) => (n === 1 ? "" : "s");
+
 export function StatusBar() {
   const path = useDocumentStore((s) => s.path);
   const content = useDocumentStore((s) => s.content);
@@ -38,15 +41,19 @@ export function StatusBar() {
       {isCanvas ? (
         <span className="status-item">
           Canvas
-          {canvasInfo ? ` · ${canvasInfo.nodes} nodes · ${canvasInfo.edges} edges` : ""}
+          {canvasInfo
+            ? ` · ${canvasInfo.nodes} node${plural(canvasInfo.nodes)} · ${canvasInfo.edges} edge${plural(canvasInfo.edges)}`
+            : ""}
         </span>
       ) : (
         <>
-          <span className="status-item">{stats.words.toLocaleString()} words</span>
+          <span className="status-item">
+            {stats.words.toLocaleString()} word{plural(stats.words)}
+          </span>
           <span className="status-item">{stats.minutes} min read</span>
           {tasks.taskTotal > 0 && (
             <span className="status-item" title="Checklist progress in this document">
-              {tasks.taskDone} / {tasks.taskTotal} tasks
+              {tasks.taskDone} / {tasks.taskTotal} task{plural(tasks.taskTotal)}
             </span>
           )}
         </>
