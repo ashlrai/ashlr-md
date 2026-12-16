@@ -9136,6 +9136,7 @@ describe("rule:invalid-link-target", () => {
     "images/my-chart.png",
     "my-multi-part-chart-v2.png",
     "./assets/hero-image-2x.png?size=2#preview",
+    "./assets/quarterly-report%20%231.svg",
   ])("inserts the placeholder for an undescribed image and preserves the hyphenated filename %j", (src) => {
     const doc = `Intro.\n\nSee ![](${src}) here.\n`;
     const expected = `Intro.\n\nSee ![TODO: describe image](${src}) here.\n`;
