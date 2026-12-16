@@ -12,9 +12,9 @@ defines them.
   description, and a checkbox to turn it off. Every rule starts enabled; the
   setting stores only the IDs you turn off (`linterConfig.disabledRules`).
   The four rules marked **Default** are the ones the suggestions toast shows.
-- **The suggestions toast** (`src/components/LinterToast.tsx`) is the
-  component with **Fix** and **Fix all**. It is not mounted anywhere in the
-  app as of 0.7.5, so neither the toast nor the editor squiggles that the
+- **The suggestions toast** (`src/components/LinterToast.ts`) now holds
+  only the Fix all and history helpers. The toast component was never mounted
+  in the app and has been removed, so neither the toast nor the editor squiggles that the
   settings panel mentions appear yet. The rules, the fixes and the toast's
   Fix all path are covered by the Vitest suites under `src/lib/mdlint*.test.ts`.
 
