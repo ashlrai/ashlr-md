@@ -14,12 +14,6 @@ import {
   useState,
 } from "react";
 import type { Components } from "react-markdown";
-import {
-  useRemoteImagesAllowed,
-  useRemoteImagesStore,
-} from "../../store/remoteImagesStore";
-import { useUiStore } from "../../store/uiStore";
-import "katex/dist/katex.min.css";
 import { type DocKind, detectDocKind } from "../../lib/agent-detect";
 import {
   anchorElement,
@@ -30,6 +24,7 @@ import {
   resolveLinkTarget,
   scrollToFragment,
 } from "../../lib/docLinks";
+import { useMathReady } from "../../lib/math";
 import { smoothScrollBehavior } from "../../lib/motion";
 import type { OtOperation } from "../../lib/ot";
 import type { CalloutType } from "../../lib/remark-callouts";
@@ -41,7 +36,12 @@ import { PlanStatusRenderer } from "../../lib/renderers/plan-status-renderer";
 import { detectReviewDoc } from "../../lib/reviewDoc";
 import { IncrementalMarkdown } from "../../render/incremental";
 import { useDocumentStore } from "../../store/documentStore";
+import {
+  useRemoteImagesAllowed,
+  useRemoteImagesStore,
+} from "../../store/remoteImagesStore";
 import { toast } from "../../store/toastStore";
+import { useUiStore } from "../../store/uiStore";
 import "../../styles/callouts.css";
 import "../../styles/reading.css";
 import "../../styles/review-doc.css";
@@ -582,7 +582,13 @@ export const Renderer = memo(function Renderer({
   const editable = useDocumentStore((s) => s.content === content);
   const taskSource = useMemo(() => ({ source, editable }), [editable]);
   const [markdown] = useState(() => new IncrementalMarkdown(components));
-  const rendered = useMemo(() => markdown.render(content), [markdown, content]);
+  // KaTeX loads the first time a document holds math; render again when it has.
+  const mathReady = useMathReady();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: mathReady changes what render returns
+  const rendered = useMemo(
+    () => markdown.render(content),
+    [markdown, content, mathReady],
+  );
   const info = useMemo(() => {
     const detected = detectDocKind(content);
     if (!kindRegistry && builtInKindRegistry.render(content).renderer === "plain")

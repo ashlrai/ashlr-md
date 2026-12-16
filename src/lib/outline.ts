@@ -15,8 +15,8 @@
 
 import { decodeNamedCharacterReference } from "decode-named-character-reference";
 import GithubSlugger from "github-slugger";
-import katex from "katex";
 import { stripFrontmatter } from "./frontmatter";
+import { loadMath, mathRuntime } from "./math";
 
 export interface HeadingItem {
   /** ATX heading level, 1–6. */
@@ -57,9 +57,15 @@ export function filterHeadings(headings: HeadingItem[], query: string): HeadingI
  * MathML, its TeX source and its HTML), so `$E=mc^2$` reads `E=mc2`,
  * `E=mc^2` and `E=mc2`. A formula KaTeX refuses is rendered again as
  * rehype-katex does, without strict checks and as an error, and one that
- * fails that too reads as written.
+ * fails that too reads as written, as does every formula until KaTeX is
+ * loaded (the page shows the TeX source until then too).
  */
 function mathText(value: string): string {
+  const katex = mathRuntime()?.katex;
+  if (!katex) {
+    void loadMath();
+    return value;
+  }
   let html: string;
   try {
     html = katex.renderToString(value, { displayMode: false, throwOnError: true });

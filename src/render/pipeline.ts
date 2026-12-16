@@ -1,7 +1,6 @@
 import type { Root } from "hast";
 import { urlAttributes } from "html-url-attributes";
 import { defaultUrlTransform } from "react-markdown";
-import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import remarkFrontmatter from "remark-frontmatter";
@@ -11,6 +10,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
+import { loadMath, mathRuntime } from "../lib/math";
 import { rehypeSourceLines } from "../lib/rehype-source-lines";
 import { rehypeTaskLines } from "../lib/rehype-task-lines";
 import { remarkBlockIds } from "../lib/remark-block-ids";
@@ -20,7 +20,8 @@ import { remarkHighlights } from "../lib/remark-highlights";
 import { remarkWikilinks } from "../lib/remark-wikilinks";
 import { SANITIZE_SCHEMA } from "../lib/sanitizeSchema";
 
-// Same order as the read view: untrusted HTML must be sanitized BEFORE KaTeX.
+// Same order as the read view: untrusted HTML must be sanitized BEFORE KaTeX,
+// which is added last once it is loaded (see ../lib/math).
 // Slugs are assigned across all chunks later so duplicate headings stay unique.
 const processor = unified()
   .use(remarkParse)
@@ -36,13 +37,39 @@ const processor = unified()
   .use(rehypeRaw)
   .use(rehypeSanitize, SANITIZE_SCHEMA)
   .use(rehypeTaskLines)
-  .use(rehypeSourceLines)
-  .use(rehypeKatex);
+  .use(rehypeSourceLines);
+
+// The same pipeline with KaTeX last, built once KaTeX is loaded.
+let mathProcessor: typeof processor | undefined;
+
+// The classes rehype-katex renders.
+const MATH_CLASSES = ["language-math", "math-display", "math-inline"];
+
+const unrendered = new WeakSet<Root>();
+
+/**
+ * True when `tree` was parsed before KaTeX loaded and holds math, which it
+ * shows as TeX source. Parse the source again once KaTeX is loaded.
+ */
+export function mathUnrendered(tree: Root): boolean {
+  return unrendered.has(tree);
+}
 
 export function parseMarkdown(source: string): Root {
-  const tree = processor.runSync(processor.parse(source), { value: source });
+  const math = mathRuntime();
+  if (math) mathProcessor ??= processor().use(math.rehypeKatex);
+  const run = (math && mathProcessor) || processor;
+  const tree = run.runSync(run.parse(source), { value: source });
   // Preserve react-markdown's default URL policy in addition to the sanitizer.
   visit(tree, "element", (node) => {
+    const classes = node.properties.className;
+    if (
+      !math &&
+      Array.isArray(classes) &&
+      MATH_CLASSES.some((name) => classes.includes(name))
+    ) {
+      unrendered.add(tree);
+    }
     for (const [key, tags] of Object.entries(urlAttributes)) {
       if (
         Object.hasOwn(node.properties, key) &&
@@ -52,5 +79,6 @@ export function parseMarkdown(source: string): Root {
       }
     }
   });
+  if (unrendered.has(tree)) void loadMath();
   return tree;
 }

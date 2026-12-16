@@ -12,6 +12,7 @@ import "../styles/outline.css";
 import { anchorElement } from "../lib/docLinks";
 import { formatShortcut } from "../lib/keymap";
 import { listArrowFocus } from "../lib/listArrowFocus";
+import { useMathReady } from "../lib/math";
 import { smoothScrollBehavior } from "../lib/motion";
 import {
   filterHeadings,
@@ -66,8 +67,11 @@ export function Outline() {
   const path = useDocumentStore((s) => s.path);
   const viewMode = useDocumentStore((s) => s.viewMode);
 
-  // Rebuild only when the document content changes.
-  const headings = useMemo(() => parseHeadings(content), [content]);
+  // Rebuild only when the document content changes, or KaTeX loads: a math
+  // heading takes its slug from the text KaTeX renders.
+  const mathReady = useMathReady();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: mathReady changes what parseHeadings returns
+  const headings = useMemo(() => parseHeadings(content), [content, mathReady]);
   const labels = useMemo(() => {
     const names = headingLabels(headings);
     return new Map(headings.map((heading, index) => [heading, names[index]]));

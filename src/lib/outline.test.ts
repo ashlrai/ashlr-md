@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { loadMath } from "./math";
 import {
   atxHeading,
   atxHeadings,
@@ -588,6 +589,10 @@ describe("parseHeadings", () => {
 });
 
 describe("parseHeadings reads inline math as the page renders it", () => {
+  // KaTeX loads when a document first holds math (math.test.ts covers the
+  // time before it has).
+  beforeAll(loadMath);
+
   it("takes a math heading's slug from the KaTeX text, as rehype-slug does", () => {
     // Slugs from the read view (remark-math, rehype-katex, rehype-slug):
     // the formula's MathML, TeX source and HTML text. `$x*y*z$` used to

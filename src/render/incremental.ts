@@ -9,7 +9,8 @@ import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { Components } from "react-markdown";
 import { visit } from "unist-util-visit";
 import { diffLines, splitLines } from "../editor/lineDiff";
-import { parseMarkdown } from "./pipeline";
+import { mathRuntime } from "../lib/math";
+import { mathUnrendered, parseMarkdown } from "./pipeline";
 
 const blockParser = parser.configure(GFM);
 
@@ -20,6 +21,8 @@ interface Chunk {
 interface Entry {
   source: string;
   tree: Root;
+  /** Parsed before KaTeX loaded, so its math shows as TeX source. */
+  mathUnrendered: boolean;
   headings: { node: Element; text: string; fixed: boolean }[];
   line: number;
   ids: string;
@@ -114,7 +117,11 @@ export class IncrementalMarkdown {
   constructor(private readonly components: Components = {}) {}
 
   render(source: string): ReactNode[] {
-    if (source === this.source && this.entries.length) return this.output;
+    // Parse again what was parsed before KaTeX loaded.
+    const loaded = !!mathRuntime();
+    const stale = (entry: Entry) => loaded && entry.mathUnrendered;
+    if (source === this.source && this.entries.length && !this.entries.some(stale))
+      return this.output;
     this.stats.blockStructureUnchanged = false;
     this.stats.reviewSignalsUnchanged = false;
     const wholeDocument = needsWholeDocument(source);
@@ -124,6 +131,7 @@ export class IncrementalMarkdown {
     this.stats.wholeDocument = wholeDocument;
     const previous = new Map<string, Entry[]>();
     for (const entry of [...this.entries, ...this.revisions]) {
+      if (stale(entry)) continue;
       const matches = previous.get(entry.source) ?? [];
       matches.push(entry);
       previous.set(entry.source, matches);
@@ -146,6 +154,7 @@ export class IncrementalMarkdown {
         entry = {
           source: chunk.source,
           tree,
+          mathUnrendered: mathUnrendered(tree),
           headings,
           line: -1,
           ids: "",

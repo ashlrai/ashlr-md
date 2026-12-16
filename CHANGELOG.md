@@ -24,6 +24,7 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ### Changed
 
+- The app starts with less to load: KaTeX (about 267 KB of the 1.22 MB startup script, and 29 KB of the startup stylesheet) now loads the first time a document holds math instead of at every launch. A math document opened first shows its TeX source for a moment, then the rendered math; exports wait for it.
 - The Windows and macOS typecheck, lint, unit test and install smoke jobs run only on the daily schedule and manual dispatch, not on pull requests or in the merge queue, so they cannot hold a merge. `Check (Linux)` is unchanged. ([#2221](https://github.com/ashlrai/ashlr-md/pull/2221))
 - `scripts/install.sh` shares the Rust version check in `scripts/rustc-version.sh` with `scripts/setup.sh`, and both skip `rustup toolchain install` when the pinned toolchain already has Cargo, Clippy and rustfmt. ([#2230](https://github.com/ashlrai/ashlr-md/pull/2230))
 - The required check's fast job also runs the setup script tests (`scripts/setup.test.mjs`). ([#2230](https://github.com/ashlrai/ashlr-md/pull/2230))
