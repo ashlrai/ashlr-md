@@ -234,10 +234,13 @@ describe("invalid link in the middle of a document", () => {
   });
 });
 
-it("preserves a hard break in the label when fixing an invalid link in a CRLF document", () => {
-  const before = "See [the guide][guide].\r\n\r\nOpen ";
-  const label = "[draft  \r\nnotes]";
-  const after = " for details.\r\n\r\n[guide]: ./guide.md\r\n";
+it.each([
+  "\n",
+  "\r\n",
+])("fixes a link with a hard break in its label and leaves the second pass unchanged (%j)", (nl) => {
+  const before = `See [the guide][guide].${nl}${nl}Open `;
+  const label = `[draft  ${nl}notes]`;
+  const after = ` for details.${nl}${nl}[guide]: ./guide.md${nl}`;
   const doc = `${before}${label}(#)${after}`;
   const expected = `${before}${label}(TODO)${after}`;
   const rules = [ruleInvalidLinkTarget];
@@ -247,7 +250,9 @@ it("preserves a hard break in the label when fixing an invalid link in a CRLF do
   expect(applyFix(doc, violations[0])).toBe(expected);
   const fixed = applyAllFixes(doc, violations);
   expect(fixed).toBe(expected);
-  expect(lintDocument(fixed, { rules })).toEqual([]);
+  const remaining = lintDocument(fixed, { rules });
+  expect(remaining).toEqual([]);
+  expect(applyAllFixes(fixed, remaining)).toBe(fixed);
 });
 
 describe("invalid link at the end of a document without a final newline", () => {
