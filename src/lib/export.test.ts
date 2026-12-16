@@ -73,7 +73,7 @@ import {
   languageTag,
   loadKatexFonts,
   usedKatexFaces,
-  waitForRenderedImages,
+  waitForRenderedContent,
   withExtension,
 } from "./export";
 
@@ -133,6 +133,16 @@ function setupReadView(extraHtml = "") {
 /** Clear the DOM between tests. */
 function teardownDom() {
   document.body.innerHTML = "";
+}
+
+/** A newly opened formula while its lazy renderer is still loading. */
+async function pendingFormula() {
+  const body = document.querySelector(".markdown-body") as HTMLElement;
+  body.innerHTML = '<code class="language-math">x^2</code>';
+  vi.spyOn(await import("./math"), "mathSettled").mockImplementationOnce(async () => {
+    await new Promise((done) => setTimeout(done, 0));
+    body.innerHTML = '<span class="katex">x²</span>';
+  });
 }
 
 // ─── cloneWithoutInjectedChrome ───────────────────────────────────────────────
@@ -402,7 +412,7 @@ describe("exportHtml", () => {
         '<p><span class="wikiembed wikiembed--loading" data-name="slow.png">Loading slow.png…</span></p>',
       );
     const started = Date.now();
-    await waitForRenderedImages(30);
+    await waitForRenderedContent(30);
     expect(Date.now() - started).toBeGreaterThanOrEqual(25);
     const clone = cloneWithoutInjectedChrome(
       document.querySelector(".markdown-body") as Element,
@@ -432,7 +442,7 @@ describe("exportHtml", () => {
       "beforeend",
       '<div class="mermaid-block mermaid-block--loading" data-code="graph LR; X--&gt;Y"></div>',
     );
-    await waitForRenderedImages(30);
+    await waitForRenderedContent(30);
     const clone = cloneWithoutInjectedChrome(body as Element);
     expect(clone.querySelector(".mermaid-block--loading")).toBeNull();
     expect(clone.querySelector("pre code.language-mermaid")?.textContent).toBe(
@@ -678,12 +688,13 @@ describe("exportDocx", () => {
     const fakeBlob = new Blob(["DOCX bytes"], {
       type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });
-    vi.doMock("html-to-docx", () => ({
-      default: vi.fn().mockResolvedValue(fakeBlob),
-    }));
+    const convert = vi.fn().mockResolvedValue(fakeBlob);
+    vi.doMock("html-to-docx", () => ({ default: convert }));
 
+    await pendingFormula();
     const { exportDocx: exportDocxFresh } = await import("./export");
     await exportDocxFresh("My Doc");
+    expect(convert.mock.calls[0][0]).toContain('<span class="katex">x²</span>');
 
     // The bytes are the raw request body, the path a header: they used to
     // be a JSON array of numbers, 3.6 bytes of JSON per byte.
@@ -2103,12 +2114,15 @@ describe("exportEpub", () => {
 
   it("writes EPUB bytes via write_file_bytes and shows a success toast", async () => {
     const fakeBlob = new Blob(["EPUB content"], { type: "application/epub+zip" });
-    vi.doMock("epub-gen-memory", () => ({
-      default: vi.fn().mockResolvedValue(fakeBlob),
-    }));
+    const convert = vi.fn().mockResolvedValue(fakeBlob);
+    vi.doMock("epub-gen-memory", () => ({ default: convert }));
 
+    await pendingFormula();
     const { exportEpub: fresh } = await import("./export");
     await fresh("My Book");
+    expect(convert.mock.calls[0][1][0].content).toContain(
+      '<span class="katex">x²</span>',
+    );
 
     const call = invokeMock.mock.calls.find((c) => c[0] === "write_file_bytes");
     expect(call?.[1]).toBeInstanceOf(Uint8Array);

@@ -388,7 +388,7 @@ fn resolve_file_in(target: &str, home: Option<&Path>) -> Result<PathBuf, String>
     }
     if p.is_dir() {
         return Err(format!(
-            "{target:?} is a directory, not a file; pass a Markdown file in it (list them with `ls {target:?}`)"
+            "{target:?} is a directory. Open a Markdown file inside it, for example by running `mdopen notes.md` from that directory."
         ));
     }
     if !p.is_file() {
@@ -1202,12 +1202,13 @@ mod tests {
             resolve_file(f.to_str().unwrap()).unwrap(),
             std::fs::canonicalize(&f).unwrap()
         );
+        let folder = s.0.join("notes $HOME");
+        std::fs::create_dir(&folder).unwrap();
         assert_eq!(
-            resolve_file(s.0.to_str().unwrap()).unwrap_err(),
+            resolve_file(folder.to_str().unwrap()).unwrap_err(),
             format!(
-                "{:?} is a directory, not a file; pass a Markdown file in it (list them with `ls {:?}`)",
-                s.0.to_str().unwrap(),
-                s.0.to_str().unwrap()
+                "{:?} is a directory. Open a Markdown file inside it, for example by running `mdopen notes.md` from that directory.",
+                folder.to_str().unwrap()
             )
         );
         // A directory named like a document is still a directory.
@@ -1562,7 +1563,10 @@ mod tests {
 
         let s = Scratch::new("fix");
         let dir = resolve_file(s.0.to_str().unwrap()).unwrap_err();
-        assert!(dir.contains("list them with `ls "), "{dir}");
+        assert!(
+            dir.contains("`mdopen notes.md` from that directory"),
+            "{dir}"
+        );
 
         let err = read_capped(FailingReader, 10).unwrap_err();
         assert!(err.contains("cat notes.md | mdopen -"), "{err}");

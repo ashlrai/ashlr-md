@@ -9,8 +9,7 @@
  * so they can run synchronously on every editor keystroke.
  *
  * Integration points:
- *   - SourceEditor: shows inline squiggles via CodeMirror decorations
- *   - LintRulesPanel: settings UI to enable/disable rules per vault
+ *   - LinterRulesSection: settings UI to enable/disable rules
  *   - settingsStore: persists enabled/disabled rule IDs
  */
 
@@ -683,8 +682,7 @@ export const BUILTIN_RULES: LintRule[] = [
 ];
 
 /**
- * The subset of rules that are enabled by default in the Linter Toast UI.
- * These are the four rules highlighted in the Settings → Linter rules panel.
+ * The original four suggestion rules, retained for the autofix fixtures.
  */
 export const LINTER_DEFAULT_ENABLED_RULES: readonly string[] = [
   "no-trailing-spaces",

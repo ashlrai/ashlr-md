@@ -280,9 +280,8 @@ export function usedKatexFaces(root: ParentNode = document): Set<string> | null 
   return used.size > 0 ? used : null;
 }
 
-/** Wait for math still loading, then load KaTeX's fonts when the read view shows math. */
+/** Load KaTeX's fonts for export formats that embed them. */
 async function fontsForMath(): Promise<void> {
-  await mathSettled();
   if (document.querySelector(".markdown-body .katex")) await loadKatexFonts();
 }
 
@@ -315,7 +314,7 @@ export function cloneWithoutInjectedChrome(el: Element): Element {
     ".review-card, .remote-images-banner, .remote-image-load",
   ))
     node.remove();
-  // An image or embed still loading (see waitForRenderedImages) is its name,
+  // An image or embed still loading (see waitForRenderedContent) is its name,
   // not the app's "Loading x…" placeholder.
   for (const node of clone.querySelectorAll(".wikiembed--loading"))
     node.replaceWith(
@@ -341,38 +340,37 @@ export function cloneWithoutInjectedChrome(el: Element): Element {
 export const EXPORT_IMAGE_WAIT_MS = 5000;
 
 /**
- * Resolves once the read view shows no image, embed or diagram still
- * loading (a local image is read through Rust, so it shows "Loading x…"
- * first; a Mermaid diagram renders once mermaid has loaded), or after
- * `timeoutMs`, whichever comes first. An export taken while one was
- * loading used to contain the placeholder text instead of the image, and
- * an empty block instead of the diagram (an export from the palette in
- * Edit view switches to Read view just before, so every diagram was still
- * rendering).
+ * Wait up to `timeoutMs` for images, embeds and diagrams to replace their
+ * placeholders. Then let pending math render before copying the read view.
+ * An embed may introduce the first formula in the document.
  */
-export function waitForRenderedImages(timeoutMs = EXPORT_IMAGE_WAIT_MS): Promise<void> {
+export async function waitForRenderedContent(
+  timeoutMs = EXPORT_IMAGE_WAIT_MS,
+): Promise<void> {
   const loading = () =>
     document.querySelector(
       ".markdown-body .wikiembed--loading, .markdown-body .mermaid-block--loading",
     ) !== null;
-  if (!loading()) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => {
-      observer.disconnect();
-      clearTimeout(timer);
-      resolve();
-    };
-    const observer = new MutationObserver(() => {
-      if (!loading()) done();
+  if (loading()) {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        observer.disconnect();
+        clearTimeout(timer);
+        resolve();
+      };
+      const observer = new MutationObserver(() => {
+        if (!loading()) done();
+      });
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class"],
+      });
+      const timer = setTimeout(done, timeoutMs);
     });
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["class"],
-    });
-    const timer = setTimeout(done, timeoutMs);
-  });
+  }
+  await mathSettled();
 }
 
 /**
@@ -600,7 +598,7 @@ export async function exportHtml(
   outputPath?: string,
   opts: WriteOptions = {},
 ): Promise<boolean> {
-  await waitForRenderedImages();
+  await waitForRenderedContent();
   await fontsForMath();
   // throws if not in read view
   const html = buildStandaloneHtmlWithActiveTemplate(exportMetadata(title).title);
@@ -636,7 +634,7 @@ export async function exportDocx(
   outputPath?: string,
   opts: WriteOptions = {},
 ): Promise<boolean> {
-  await waitForRenderedImages();
+  await waitForRenderedContent();
   const bodyHtml = captureMarkdownBody(); // throws if not in read view
 
   // Dynamic import so the rest of the app loads even if html-to-docx is absent.
@@ -710,7 +708,7 @@ export async function exportDocx(
  * destination selection (including "Save as PDF").
  */
 export async function exportPdf(_title: string): Promise<void> {
-  await waitForRenderedImages();
+  await waitForRenderedContent();
   await fontsForMath();
   // throws if not in read view
   const html = buildStandaloneHtmlWithActiveTemplate(exportMetadata(_title).title);
@@ -1005,7 +1003,7 @@ export async function exportEpub(
   outputPath?: string,
   opts: WriteOptions = {},
 ): Promise<boolean> {
-  await waitForRenderedImages();
+  await waitForRenderedContent();
   // captureMarkdownBody() returns outerHTML of .markdown-body; for EPUB
   // chapter splitting we need only the inner content so headings are top-level
   // children of the parse container.
@@ -1333,7 +1331,7 @@ export async function exportWithProfile(
 ): Promise<boolean> {
   const profile = findProfile(profileId);
   if (!profile) throw `Unknown export profile: "${profileId}"`;
-  await waitForRenderedImages();
+  await waitForRenderedContent();
   await fontsForMath();
 
   // A text profile (Slack) is the text it promises, not a page: the Slack

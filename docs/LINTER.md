@@ -8,37 +8,30 @@ defines them.
 
 ## Where it shows up today
 
-- **Settings → Linter rules** lists every rule with its label, severity and
-  description, and a checkbox to turn it off. Every rule starts enabled; the
-  setting stores only the IDs you turn off (`linterConfig.disabledRules`).
-  The four rules marked **Default** are the ones the suggestions toast shows.
-- **The suggestions toast** (`src/components/LinterToast.ts`) now holds
-  only the Fix all and history helpers. The toast component was never mounted
-  in the app and has been removed, so neither the toast nor the editor squiggles that the
-  settings panel mentions appear yet. The rules, the fixes and the toast's
-  Fix all path are covered by the Vitest suites under `src/lib/mdlint*.test.ts`.
+**Settings → Linter rules** lists the label, severity and description for each
+rule. All eleven start enabled. Unchecking a rule saves its ID in
+`linterConfig.disabledRules`. This release provides rule configuration only.
 
-The [autofix guides](#autofix-guides) below describe the toast's behavior,
-which is what the tests pin.
+The [autofix guides](#autofix-guides) describe the fixes exercised by the
+linter tests, including how Fix all handles overlapping edits.
 
 ## Rules
 
-Severity is the value shown in the settings panel. **Fix** says what the
-rule's fix does; "none" means the rule only reports.
+Severity matches the settings panel. The Fix column describes the available correction.
 
-| Rule ID | Label | Severity | Default | Fix |
-|---|---|---|---|---|
-| `frontmatter-required` | Frontmatter required | Warning | | Prepends `---`, `title: `, `tags: []`, `---` and a blank line, in the file's line endings |
-| `max-heading-depth` | Max heading depth = 3 | Warning | | Turns an H4 or deeper heading into H3 |
-| `no-bare-urls` | No bare URLs | Warning | | Wraps the URL as `[url](url)` |
-| `wikilink-targets-exist` | Wikilink targets exist | Error | | None; it cannot create the missing file |
-| `no-empty-headings` | No empty headings | Error | | None |
-| `no-trailing-spaces` | No trailing spaces | Info | Yes | Removes trailing spaces, keeping an exact two-space hard break |
-| `single-h1` | Single H1 heading | Warning | | None |
-| `no-consecutive-blank-lines` | No consecutive blank lines | Info | | Keeps the first blank line of the run |
-| `orphaned-heading` | No orphaned headings | Warning | Yes | None |
-| `invalid-link-target` | No invalid link targets | Warning | Yes | Replaces the destination with `TODO` |
-| `missing-alt-text` | Images must have alt text | Warning | Yes | Inserts `TODO: describe image` as the alt text |
+| Rule ID | Label | Severity | Fix |
+|---|---|---|---|
+| `frontmatter-required` | Frontmatter required | Warning | Prepends `---`, `title: `, `tags: []`, `---` and a blank line, in the file's line endings |
+| `max-heading-depth` | Max heading depth = 3 | Warning | Turns an H4 or deeper heading into H3 |
+| `no-bare-urls` | No bare URLs | Warning | Wraps the URL as `[url](url)` |
+| `wikilink-targets-exist` | Wikilink targets exist | Error | None; it cannot create the missing file |
+| `no-empty-headings` | No empty headings | Error | None |
+| `no-trailing-spaces` | No trailing spaces | Info | Removes trailing spaces, keeping an exact two-space hard break |
+| `single-h1` | Single H1 heading | Warning | None |
+| `no-consecutive-blank-lines` | No consecutive blank lines | Info | Keeps the first blank line of the run |
+| `orphaned-heading` | No orphaned headings | Warning | None |
+| `invalid-link-target` | No invalid link targets | Warning | Replaces the destination with `TODO` |
+| `missing-alt-text` | Images must have alt text | Warning | Inserts `TODO: describe image` as the alt text |
 
 Notes from the source:
 

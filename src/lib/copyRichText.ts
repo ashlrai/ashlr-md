@@ -44,7 +44,7 @@ import {
   DEFAULT_EXPORT_LANG,
   exportLang,
   languageTag,
-  waitForRenderedImages,
+  waitForRenderedContent,
 } from "./export";
 import { waitForElement } from "./waitForElement";
 
@@ -141,9 +141,7 @@ export async function copyDocumentAsRichText(): Promise<void> {
     doc.setViewMode("read");
     await waitForElement(".markdown-body");
   }
-  // Images and embeds still loading are copied as their names otherwise:
-  // wait for them as the exports do (at most a few seconds).
-  await waitForRenderedImages();
+  await waitForRenderedContent();
 
   // The front matter's `lang` (validated, else "en"), as the exports name it.
   const html = buildRichTextHtml(captureRenderedBodyHtml(), exportLang(markdown));
@@ -366,8 +364,7 @@ export async function copyAsRichText(
     await waitForElement(".markdown-body");
   }
 
-  // Wait for images and embeds still loading, as the exports do.
-  await waitForRenderedImages();
+  await waitForRenderedContent();
 
   // Capture and sanitize the rendered body.
   const rawBodyHtml = captureRenderedBodyHtmlForRichCopy();
