@@ -561,7 +561,11 @@ fn parse_session_file(path: &std::path::Path) -> Result<Vec<SessionMessage>, Str
     use std::io::Read as _;
     let meta = std::fs::metadata(path).ok().filter(|m| m.is_file());
     let Some(meta) = meta else {
-        return Err(format!("{} is not a regular file", path.display()));
+        return Err(format!(
+            "{} is not a regular file, so it was not read as a session; check the session id, \
+             or move that path aside to start the session afresh.",
+            path.display()
+        ));
     };
     let too_large = |len: u64| {
         format!(
@@ -578,14 +582,24 @@ fn parse_session_file(path: &std::path::Path) -> Result<Vec<SessionMessage>, Str
     let mut text = String::new();
     std::fs::File::open(path)
         .and_then(|f| f.take(MAX_SESSION_FILE_BYTES + 1).read_to_string(&mut text))
-        .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+        .map_err(|e| {
+            format!(
+                "Cannot read {}: {e}. Check that the file is readable and valid UTF-8 \
+                 (`ls -l` shows its permissions), or move it aside to start the session afresh.",
+                path.display()
+            )
+        })?;
     // It grew while it was read.
     if text.len() as u64 > MAX_SESSION_FILE_BYTES {
         return Err(too_large(text.len() as u64));
     }
     match serde_json::from_str::<SessionFile>(&text) {
         Ok(SessionFile::Log { messages } | SessionFile::Bare(messages)) => Ok(messages),
-        Err(e) => Err(format!("{} is not a session file: {e}", path.display())),
+        Err(e) => Err(format!(
+            "{} is not a session file: {e}. Move it aside to start the session afresh, or \
+             restore it from a backup.",
+            path.display()
+        )),
     }
 }
 
@@ -712,7 +726,9 @@ fn cited_once(m: &SessionMessage) -> SessionMessage {
 fn fit_session_json(merged: &mut Vec<SessionMessage>) -> Result<String, String> {
     loop {
         let json = serde_json::to_string_pretty(&SessionFileOut { messages: merged })
-            .map_err(|e| format!("JSON serialisation failed: {e}"))?;
+            .map_err(|e| {
+                format!("Could not encode the conversation as JSON: {e}. It was not saved; send the message again.")
+            })?;
         let len = json.len() as u64;
         if len <= MAX_SESSION_FILE_BYTES {
             return Ok(json);
@@ -763,7 +779,9 @@ pub fn mcp_persist_session(
 /// 32 bytes of OS CSPRNG randomness as 64 lowercase hex chars.
 fn generate_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
-    getrandom::getrandom(&mut bytes).map_err(|e| format!("Token generation failed: {e}"))?;
+    getrandom::getrandom(&mut bytes).map_err(|e| {
+        format!("Could not generate the IPC token ({e}): the system random source failed")
+    })?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -805,14 +823,29 @@ pub fn remove_port_file() {
 /// Start the IPC HTTP server on a background thread.  Returns the bound port.
 /// Call this once from `.setup()`.
 pub fn start(app: AppHandle) -> Result<u16, String> {
+    start_server(app).map_err(|e| ipc_start_failed(&e))
+}
+
+/// What a failed [`start`] means for the user and what to do: the reason
+/// alone ("IPC server bind failed: ...") said neither that agents and
+/// `mdopen` lose the app nor how to get it back.
+fn ipc_start_failed(why: &str) -> String {
+    format!(
+        "{why}. Agents (MCP) and `mdopen` cannot reach Ashlr MD until it starts; quit and reopen \
+         Ashlr MD, and check that no firewall or security tool blocks loopback (127.0.0.1) connections."
+    )
+}
+
+fn start_server(app: AppHandle) -> Result<u16, String> {
     // Bind to any free loopback port.
-    let server = Server::http("127.0.0.1:0").map_err(|e| format!("IPC server bind failed: {e}"))?;
+    let server =
+        Server::http("127.0.0.1:0").map_err(|e| format!("Could not start the IPC server: {e}"))?;
 
     let port = server
         .server_addr()
         .to_ip()
         .map(|a| a.port())
-        .ok_or("could not get IPC server port")?;
+        .ok_or("Could not read the IPC server's port after it started")?;
 
     let token = generate_token()?;
     // Write the token first, then the port — the port file is the MCP binary's
@@ -824,7 +857,7 @@ pub fn start(app: AppHandle) -> Result<u16, String> {
     std::thread::Builder::new()
         .name("mdopener-ipc".into())
         .spawn(move || run_server(server, app, bearer))
-        .map_err(|e| format!("IPC thread spawn failed: {e}"))?;
+        .map_err(|e| format!("Could not start the IPC server thread: {e}"))?;
 
     Ok(port)
 }
@@ -2593,11 +2626,11 @@ fn read_json_from<T: serde::de::DeserializeOwned>(
     let mut buf = String::new();
     body.take(max + 1)
         .read_to_string(&mut buf)
-        .map_err(|e| (400, format!("Failed to read request body: {e}")))?;
+        .map_err(|e| (400, format!("Failed to read the request body: {e}. Send the whole body as UTF-8 JSON, then retry.")))?;
     if buf.len() as u64 > max {
-        return Err((413, format!("Request body is larger than {max} bytes.")));
+        return Err((413, format!("Request body is larger than {max} bytes. Send a smaller document or split the request.")));
     }
-    serde_json::from_str(&buf).map_err(|e| (400, format!("Invalid JSON body: {e}")))
+    serde_json::from_str(&buf).map_err(|e| (400, format!("Invalid JSON body: {e}. Send one JSON object with the fields the endpoint documents (docs/AGENTS.md) and `Content-Type: application/json`.")))
 }
 
 #[cfg(test)]
@@ -4095,6 +4128,50 @@ mod tests {
             .collect();
         listed.sort();
         assert_eq!(listed, found);
+    }
+
+    /// Bodies and session files the app refuses say what to send or do next,
+    /// not only what the parser saw.
+    #[test]
+    fn refusals_say_what_to_do_next() {
+        let (status, msg) = super::read_json_from::<serde_json::Value>("{ nope".as_bytes(), 64)
+            .err()
+            .unwrap();
+        assert_eq!(status, 400);
+        assert!(
+            msg.starts_with("Invalid JSON body: ")
+                && msg.contains("Content-Type: application/json"),
+            "{msg}"
+        );
+        let (status, msg) = super::read_json_from::<serde_json::Value>(&[b' '; 70][..], 64)
+            .err()
+            .unwrap();
+        assert_eq!(status, 413);
+        assert!(
+            msg.contains("larger than 64 bytes") && msg.contains("split"),
+            "{msg}"
+        );
+
+        let d = Scratch::new("refusals");
+        let bad = d.0.join("bad.json");
+        std::fs::write(&bad, "not json").unwrap();
+        let err = parse_session_file(&bad).err().unwrap();
+        assert!(
+            err.contains("is not a session file") && err.contains("Move it aside"),
+            "{err}"
+        );
+        let err = parse_session_file(&d.0).err().unwrap();
+        assert!(
+            err.contains("is not a regular file") && err.contains("check the session id"),
+            "{err}"
+        );
+
+        let down = super::ipc_start_failed("Could not start the IPC server: in use");
+        assert!(
+            down.contains("Agents (MCP) and `mdopen` cannot reach Ashlr MD")
+                && down.contains("quit and reopen"),
+            "{down}"
+        );
     }
 
     /// The app read a session file whole however large it was. Past 16 MiB
