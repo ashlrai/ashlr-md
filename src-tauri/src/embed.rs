@@ -18,6 +18,7 @@ use std::sync::Mutex;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
+use crate::document::is_markdown;
 use crate::local_inference;
 
 // ---------------------------------------------------------------------------
@@ -37,7 +38,6 @@ const EMBED_MODELS: &[&str] = &[
 const CHUNK_MAX_WORDS: usize = 350;
 const MIN_CHUNK_WORDS: usize = 12;
 const SNIPPET_CHARS: usize = 320;
-const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
 
 // ---------------------------------------------------------------------------
 // Persisted index
@@ -184,13 +184,6 @@ fn chunk_markdown(text: &str) -> Vec<String> {
     }
     flush(&mut current, &mut chunks);
     chunks
-}
-
-fn is_markdown(path: &std::path::Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .map(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-        .unwrap_or(false)
 }
 
 /// The text of a library file to index, or `None` to skip it: a regular

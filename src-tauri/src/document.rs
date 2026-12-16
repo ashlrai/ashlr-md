@@ -591,7 +591,8 @@ fn canonical_string(p: &Path) -> Option<String> {
         .map(|c| c.to_string_lossy().into_owned())
 }
 
-fn is_markdown(path: &Path) -> bool {
+/// Whether `path` has a Markdown extension ([`MD_EXTENSIONS`]), any case.
+pub(crate) fn is_markdown(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .map(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))

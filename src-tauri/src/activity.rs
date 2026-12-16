@@ -12,6 +12,7 @@
 //! Hidden files/dirs (dotfiles), `node_modules`, `.git`, and any file whose
 //! name ends with `.mdopener.tmp` are silently ignored.
 
+use crate::document::is_markdown;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -19,19 +20,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
-
-// ---------------------------------------------------------------------------
-// Markdown extension allow-list
-// ---------------------------------------------------------------------------
-
-const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
-
-fn is_markdown(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .map(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-        .unwrap_or(false)
-}
 
 // ---------------------------------------------------------------------------
 // Skip rules
