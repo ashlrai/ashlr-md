@@ -234,6 +234,22 @@ describe("invalid link in the middle of a document", () => {
   });
 });
 
+it("preserves a hard break in the label when fixing an invalid link in a CRLF document", () => {
+  const before = "See [the guide][guide].\r\n\r\nOpen ";
+  const label = "[draft  \r\nnotes]";
+  const after = " for details.\r\n\r\n[guide]: ./guide.md\r\n";
+  const doc = `${before}${label}(#)${after}`;
+  const expected = `${before}${label}(TODO)${after}`;
+  const rules = [ruleInvalidLinkTarget];
+  const violations = lintDocument(doc, { rules });
+
+  expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+  expect(applyFix(doc, violations[0])).toBe(expected);
+  const fixed = applyAllFixes(doc, violations);
+  expect(fixed).toBe(expected);
+  expect(lintDocument(fixed, { rules })).toEqual([]);
+});
+
 describe("invalid link at the end of a document without a final newline", () => {
   it.each(["\n", "\r\n"])("replaces the href without adding a newline (%j)", (newline) => {
     const doc = ["# Café 🚀", "", "Read [draft](#)"].join(newline);
