@@ -18121,6 +18121,11 @@ describe("autofix: invalid link in a document without a final newline", () => {
 describe("autofix: undescribed image in a document without a final newline", () => {
   it.each([
     [
+      "terminal empty-alt image in a CRLF document with a leading BOM",
+      "\uFEFFGallery.\r\n\r\n![](images/final.png)",
+      "\uFEFFGallery.\r\n\r\n![TODO: describe image](images/final.png)",
+    ],
+    [
       "whitespace-only alt mid-line",
       "Intro.\n\nSee ![ ](a.png) here.",
       "Intro.\n\nSee ![TODO: describe image](a.png) here.",
