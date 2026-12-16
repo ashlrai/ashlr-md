@@ -32654,6 +32654,7 @@ describe("autofix: Unicode image paths", () => {
   it.each(["\n", "\r\n"].flatMap((nl) => [
     [nl, "images/東京/cafe\u0301-🚀.png"],
     [nl, "<images/図 表.png?名前=値#詳細>"],
+    [nl, "images/東京/売上%28速報%29.png?size=2#図"],
   ]))("preserves the exact path and surrounding text (%j, %s)", (nl, path) => {
     const rules = [ruleMissingAltText];
     const image = `![](${path} "図")`;
