@@ -32995,6 +32995,22 @@ describe("autofix preserves populated link and image descriptions", () => {
 });
 
 describe("rule:missing-alt-text empty alt text inside a blockquote", () => {
+  it.each(["\n", "\r\n"])(
+    "describes a linked image and preserves the blockquote marker and link target (%j)",
+    (newline) => {
+      const doc = `> [![](chart.png)](./report.md)${newline}> See the full report.${newline}`;
+      const expected = `> [![TODO: describe image](chart.png)](./report.md)${newline}> See the full report.${newline}`;
+      const rules = [ruleMissingAltText];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
+
   it.each(["\n", "\r\n"])("preserves nested quote markers and the full image source (%j)", (nl) => {
     const source = 'assets/chart.png?size=2#detail "Chart"';
     const doc = `> Outer${nl}> > See ![](${source}) here.${nl}> End${nl}`;
