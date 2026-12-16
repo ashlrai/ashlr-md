@@ -6,7 +6,7 @@ Generated from [mdlint-autofix.test.ts](../src/lib/mdlint-autofix.test.ts).
 Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations;
 [table] declarations run once per row. Search the test file for a name.
 
-## Link fixtures (296)
+## Link fixtures (297)
 
 `describe("rule:invalid-link-target")`
 
@@ -266,6 +266,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - [table] "fixes a repeated invalid destination %j shared by links with distinct labels"
 - [table] "fixes a repeated label with different invalid hrefs %j and %j on one line inside emphasis"
 - "autofixes two invalid links on one line without changing surrounding text"
+- "repairs both links around identical link syntax in code and math"
 - "sets both invalid hrefs in a heading and a table row to TODO and keeps the surrounding text intact"
 - [table] "autofixes two invalid links across one paragraph with %j line endings"
 - "fixes different invalid destinations with the same label independently"
