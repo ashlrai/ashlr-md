@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { highlightCode } from "./shiki";
+
+vi.mock("shiki", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("shiki")>();
+  return { ...actual, createHighlighter: vi.fn(actual.createHighlighter) };
+});
 
 describe("highlightCode", () => {
   it("emits both light and dark token colours so theme switches need no re-highlight", async () => {
@@ -20,9 +25,28 @@ describe("highlightCode", () => {
     expect(js).toBe(javascript);
   });
 
-  it("loads a language outside the preloaded set on demand", async () => {
+  it("loads a language on demand", async () => {
     const html = await highlightCode("key: value", "yml");
     expect(html).toContain("--shiki-light");
+  });
+
+  it("highlights fenced code inside a Markdown block in its own language", async () => {
+    const html = await highlightCode(
+      "~~~go\nfunc main() {}\n~~~\n\n```nope\nx\n```",
+      "md",
+    );
+    // `func` is its own token only when the Go grammar is loaded.
+    expect(html).toMatch(/>func<\/span>/);
+  });
+
+  it("loads only the grammars the highlighted blocks name", async () => {
+    const { createHighlighter } = await import("shiki");
+    const spy = vi.mocked(createHighlighter);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][0].langs).toEqual([]);
+    const loaded = (await spy.mock.results[0].value).getLoadedLanguages();
+    for (const lang of ["python", "rust", "tsx", "css"])
+      expect(loaded).not.toContain(lang);
   });
 
   it("returns null for a language Shiki does not know", async () => {
