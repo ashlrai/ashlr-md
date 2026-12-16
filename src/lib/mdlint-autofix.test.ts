@@ -522,6 +522,26 @@ describe("empty or whitespace-only image description", () => {
     },
   );
 
+  it.each([
+    "\n",
+    "\r\n",
+  ])("preserves an image source split across the final two lines (%j)", (newline) => {
+    const prefix = ["# Café 🧭", "", "See [the report](./report.md).", "", ""].join(newline);
+    const source = `images/chart.png?year=2026#q4${newline}  "Revenue chart"`;
+    const doc = `${prefix}![](${source})`;
+    const expected = `${prefix}![TODO: describe image](${source})`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(violations[0].range?.from.offset).toBe(prefix.length);
+    expect(violations[0].range?.to.offset).toBe(doc.length);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"])(
     "fixes an image at the start of a document without changing the remainder (%j)",
     (newline) => {
