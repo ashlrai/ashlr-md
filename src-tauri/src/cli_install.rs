@@ -97,14 +97,10 @@ fn try_install(src: &Path, dir: &Path, file_name: &str) -> Result<PathBuf, std::
     Ok(dest)
 }
 
-/// Expand a leading `~` to the user's home directory.
+/// Expand a leading `~` to the user's home directory (the shared
+/// `crate::mdopener_dir::expand_home`, which mdopener-mcp uses the same way).
 fn expand_tilde(s: &str) -> PathBuf {
-    if let Some(rest) = s.strip_prefix("~/") {
-        if let Some(home) = dirs::home_dir() {
-            return home.join(rest);
-        }
-    }
-    PathBuf::from(s)
+    PathBuf::from(&*crate::mdopener_dir::expand_home(s))
 }
 
 #[cfg(test)]

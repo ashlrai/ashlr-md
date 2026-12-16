@@ -527,45 +527,12 @@ pub fn mcp_stream_edit_apply_result(
 
 // ── Session persistence commands ──────────────────────────────────────────────
 
-/// Return the directory where session JSON files live, creating it if needed.
-fn sessions_dir() -> Option<std::path::PathBuf> {
-    dirs::home_dir().map(|h| h.join(".mdopener").join("sessions"))
-}
-
-/// The file name mdopener-mcp gives `session_id` (`session_file_path` in
-/// bins/mdopener-mcp/src/lib.rs): ASCII letters, digits, `-` and `_` are kept
-/// and every other byte is written as `%XX`, so distinct ids never share a
-/// file (`a.b` is `a%2Eb.json`, `a_b` is `a_b.json`). Both processes read and
-/// write the same files, so the two mappings must stay identical.
-fn session_file_name(session_id: &str) -> String {
-    let mut safe = String::with_capacity(session_id.len() + 5);
-    for b in session_id.bytes() {
-        if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' {
-            safe.push(b as char);
-        } else {
-            safe.push_str(&format!("%{b:02X}"));
-        }
-    }
-    safe.push_str(".json");
-    safe
-}
-
-/// The name earlier builds of both the app and mdopener-mcp used: every
-/// character other than an alphanumeric, `-` or `_` became `_`, so `a.b` and
-/// `a_b` shared `a_b.json`. Only read, as a fallback for older history.
-fn legacy_session_file_name(session_id: &str) -> String {
-    let safe: String = session_id
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    format!("{safe}.json")
-}
+// Session files live in `~/.mdopener/sessions/<session_id>.json`, named by
+// `crate::mdopener_dir::session_file_name` — the same injective mapping
+// mdopener-mcp uses (both processes read and write the same files, so the
+// mapping is defined once there, in the file the server shares). Older
+// history under the legacy name (`crate::mdopener_dir::
+// legacy_session_file_name`) is still read.
 
 /// A session file: mdopener-mcp's `{"messages":[…]}`, or the bare array
 /// earlier app builds wrote.
@@ -581,15 +548,11 @@ struct SessionFileOut<'a> {
     messages: &'a [SessionMessage],
 }
 
-/// Messages per session kept on disk; matches mdopener-mcp's
-/// `MAX_MESSAGES_PER_SESSION`.
-const MAX_SESSION_MESSAGES: usize = 200;
-
-/// Largest session file the app reads: mdopener-mcp's `MAX_SESSION_FILE_BYTES`
-/// (16 MiB). A session file was read whole however large it was (another
-/// process, or a hand edit, can make it any size). Writes drop the oldest
-/// messages to stay under it, so a file the app writes stays readable.
-const MAX_SESSION_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// Messages per session kept on disk, and the largest session file the app
+/// reads or writes — the values are shared with mdopener-mcp
+/// (`crate::mdopener_dir`), which owns them.
+const MAX_SESSION_MESSAGES: usize = crate::mdopener_dir::MAX_MESSAGES_PER_SESSION;
+const MAX_SESSION_FILE_BYTES: u64 = crate::mdopener_dir::MAX_SESSION_FILE_BYTES;
 
 fn parse_session_file(path: &std::path::Path) -> Result<Vec<SessionMessage>, String> {
     use std::io::Read as _;
@@ -637,12 +600,12 @@ fn load_own_session(
         let foreign = messages.len() != before;
         (messages, foreign)
     };
-    let name = session_file_name(session_id);
+    let name = crate::mdopener_dir::session_file_name(session_id);
     let path = dir.join(&name);
     if path.exists() {
         return parse_session_file(&path).map(own);
     }
-    let legacy = legacy_session_file_name(session_id);
+    let legacy = crate::mdopener_dir::legacy_session_file_name(session_id);
     if legacy != name {
         if let Ok(messages) = parse_session_file(&dir.join(legacy)) {
             return Ok((own(messages).0, false));
@@ -655,22 +618,19 @@ fn load_own_session(
 /// session, so the app and mdopener-mcp (which takes the same lock) never
 /// write back a stale copy over each other's appends.
 fn lock_sessions_dir(dir: &std::path::Path) -> Result<std::fs::File, String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("Cannot create sessions dir: {e}"))?;
-    // Owner-only, as mdopener-mcp makes it (`create_private_dir`): session
-    // files hold the agent's actions and the human's verdicts. The window
-    // created the directory `0755` and its files `0644`, so persisting a
-    // session from the app undid the server's `0700`/`0600`.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| format!("Cannot make the sessions dir private: {e}"))?;
-    }
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(".lock"))
+    // Owner-only, as mdopener-mcp makes it (shared `create_private_dir`):
+    // session files hold the agent's actions and the human's verdicts. The
+    // window created the directory `0755` and its files `0644`, so persisting
+    // a session from the app undid the server's `0700`/`0600`.
+    crate::private_fs::create_private_dir(dir).map_err(|e| match e {
+        crate::private_fs::PrivateDirError::Create(e) => {
+            format!("Cannot create sessions dir: {e}")
+        }
+        crate::private_fs::PrivateDirError::Permissions(e) => {
+            format!("Cannot make the sessions dir private: {e}")
+        }
+    })?;
+    let lock = crate::private_fs::open_lock_file(dir)
         .map_err(|e| format!("Cannot open the sessions lock: {e}"))?;
     lock.lock()
         .map_err(|e| format!("Cannot lock the sessions dir: {e}"))?;
@@ -689,7 +649,7 @@ fn write_session_file(
 ) -> Result<Vec<SessionMessage>, String> {
     let _lock = lock_sessions_dir(dir)?;
     let (mut merged, foreign) = load_own_session(dir, session_id)?;
-    let name = session_file_name(session_id);
+    let name = crate::mdopener_dir::session_file_name(session_id);
     if foreign {
         return Err(format!(
             "Session file {} also holds another session's messages; not overwriting it.",
@@ -713,7 +673,8 @@ fn write_session_file(
     // a torn file.
     let target = dir.join(&name);
     let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
-    write_private_new(&tmp, json.as_bytes()).map_err(|e| format!("Write failed: {e}"))?;
+    crate::private_fs::write_private_file(&tmp, json.as_bytes())
+        .map_err(|e| format!("Write failed: {e}"))?;
     std::fs::rename(&tmp, &target).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("Rename failed: {e}")
@@ -764,42 +725,26 @@ fn fit_session_json(merged: &mut Vec<SessionMessage>) -> Result<String, String> 
     }
 }
 
-/// Write `bytes` to `path`, readable by this user only (`0600` on Unix) from
-/// the moment it is created, and report a failure (unlike [`write_private`]).
-fn write_private_new(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-    opts.open(path)?.write_all(bytes)
-}
-
 /// Called by the frontend to persist a session's message log to
 /// `~/.mdopener/sessions/`, in the file and format mdopener-mcp uses for the
-/// same session (see [`session_file_name`]). Messages the MCP server saved
-/// are kept (see [`write_session_file`]), and the write is atomic. Without a
-/// home directory there is nowhere to persist to, and the call does nothing.
+/// same session (see [`crate::mdopener_dir::session_file_name`]). Messages
+/// the MCP server saved are kept (see [`write_session_file`]), and the write
+/// is atomic. Without a home directory there is nowhere to persist to, and
+/// the call does nothing.
 #[tauri::command]
 pub fn mcp_persist_session(session_id: String, messages: Vec<SessionMessage>) -> Result<(), String> {
     if session_id.trim().is_empty() {
         return Err("`session_id` must not be empty".into());
     }
-    if let Some(dir) = sessions_dir() {
+    if let Some(dir) = crate::mdopener_dir::sessions_dir() {
         write_session_file(&dir, &session_id, &messages)?;
     }
     Ok(())
 }
 
 // ── IPC port file helpers ─────────────────────────────────────────────────────
-
-fn ipc_port_path() -> Option<std::path::PathBuf> {
-    dirs::home_dir().map(|h| h.join(".mdopener").join("ipc-port"))
-}
-
-fn ipc_token_path() -> Option<std::path::PathBuf> {
-    dirs::home_dir().map(|h| h.join(".mdopener").join("ipc-token"))
-}
+// The port and token paths are shared `crate::mdopener_dir` functions: the
+// MCP binary reads the same two files the app writes.
 
 /// 32 bytes of OS CSPRNG randomness as 64 lowercase hex chars.
 fn generate_token() -> Result<String, String> {
@@ -817,41 +762,26 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let _ = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)
-            .and_then(|mut f| f.write_all(bytes));
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = std::fs::write(path, bytes);
-    }
+    let _ = crate::private_fs::write_private_file(path, bytes);
 }
 
 fn write_port(port: u16) {
-    if let Some(path) = ipc_port_path() {
+    if let Some(path) = crate::mdopener_dir::ipc_port_path() {
         write_private(&path, port.to_string().as_bytes());
     }
 }
 
 fn write_token(token: &str) {
-    if let Some(path) = ipc_token_path() {
+    if let Some(path) = crate::mdopener_dir::ipc_token_path() {
         write_private(&path, token.as_bytes());
     }
 }
 
 pub fn remove_port_file() {
-    if let Some(path) = ipc_port_path() {
+    if let Some(path) = crate::mdopener_dir::ipc_port_path() {
         let _ = std::fs::remove_file(path);
     }
-    if let Some(path) = ipc_token_path() {
+    if let Some(path) = crate::mdopener_dir::ipc_token_path() {
         let _ = std::fs::remove_file(path);
     }
 }
@@ -3083,9 +3013,10 @@ mod tests {
     // ── Session files shared with mdopener-mcp ───────────────────────────────
 
     use super::{
-        fit_session_json, load_own_session, parse_session_file, session_file_name,
-        write_session_file, SessionMessage, MAX_SESSION_FILE_BYTES,
+        fit_session_json, load_own_session, parse_session_file, write_session_file, SessionMessage,
+        MAX_SESSION_FILE_BYTES,
     };
+    use crate::mdopener_dir::session_file_name;
 
     /// Read `session_id`'s messages from `dir` (empty when it has none), as
     /// mdopener-mcp does when it loads a session the window wrote.

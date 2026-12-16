@@ -78,7 +78,7 @@ impl SavedReview {
 
 /// `~/.mdopener/reviews`, or None without a home directory.
 pub fn reviews_dir() -> Option<PathBuf> {
-    dirs::home_dir().map(|h| h.join(".mdopener").join("reviews"))
+    crate::mdopener_dir::reviews_dir()
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -147,28 +147,17 @@ pub fn save(dir: &Path, review: &SavedReview) -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// `dir` (and parents) exists and is owner-only — shared with mdopener-mcp
+/// (`crate::private_fs`), which keeps the sessions directory the same way.
 fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-    }
-    #[cfg(not(unix))]
-    {
-        std::fs::create_dir_all(dir)
-    }
+    crate::private_fs::create_private_dir(dir).map_err(|e| e.into_io())
 }
 
+/// Write `bytes` to a fresh file at `path` that only its owner can read
+/// (`0600` on Unix — the mode is set by the create, so the file is never
+/// world-readable). `create_new` also refuses to clobber a racing write.
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-    opts.open(path)?.write_all(bytes)
+    crate::private_fs::create_private_file(path, bytes)
 }
 
 /// Whether `saved` describes the file as it is now: false (stale) when the
