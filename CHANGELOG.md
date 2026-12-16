@@ -16,6 +16,7 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ### Fixed
 
+- In Preferences, the "Default (no template)" choice sits inside the export-template listbox with the other templates; it was rendered outside it, so assistive tech announced a stray option that belonged to no list.
 - A finding in the review summary card scrolls to that finding. Each entry linked to an id no heading has (the title without its severity tag), so a click did nothing, or went to another heading with the same title; findings written as list items or bold leads had no target at all.
 - Run on a shell code block keeps keyboard focus: it moves to Cancel when the block asks "Run this command?" and back to Run once answered. Focus used to fall to the page, and a keyboard user had to tab back through the document to answer.
 - The status bar says "1 word", "1 task", "1 node" and "1 edge" where it said "1 words".
