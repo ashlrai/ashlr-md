@@ -45,6 +45,36 @@ fn resolve_mcp_binary_path(app: &tauri::AppHandle) -> Result<String, String> {
     resolve_sidecar_binary(app, "mdopener-mcp")
 }
 
+/// The error when the running app's own path cannot be found: the sidecar
+/// lookup has nowhere to start, and nothing the agent config holds can fix
+/// it. The bare "Cannot determine app executable path" named no next step.
+fn exe_path_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "Cannot determine app executable path: {cause}. Reinstall Ashlr MD, then try \
+         the setup button again."
+    )
+}
+
+/// The companion to [`exe_path_error`] when the executable has no parent
+/// directory (a bare `/name` launch): same meaning, same fix.
+fn exe_no_parent_error() -> String {
+    "App executable has no parent directory, so the bundled agent binary cannot be \
+     found. Reinstall Ashlr MD, then try the setup button again."
+        .to_string()
+}
+
+/// The error when the agent's config folder cannot be created: name the
+/// folder's parent so the user can check it is a place they may write.
+fn cannot_create_dir(dir: &std::path::Path, cause: impl std::fmt::Display) -> String {
+    format!(
+        "Cannot create {}: {cause}. Check that {} is writable (`ls -ld {}`), or free \
+         up disk space, then try again.",
+        dir.display(),
+        dir.parent().unwrap_or(dir).display(),
+        dir.parent().unwrap_or(dir).display()
+    )
+}
+
 /// Resolve the absolute path to a bundled sidecar binary by name (e.g.
 /// `mdopener-mcp`, `mdopen`), using the host's executable suffix so the
 /// lookup matches the platform resource map. Search order is documented on
@@ -55,11 +85,8 @@ fn resolve_mcp_binary_path(app: &tauri::AppHandle) -> Result<String, String> {
 /// local data dir, refreshed when the app changes (see [`appimage_sidecar`]).
 /// It used to be the in-mount path, which broke once the app quit.
 pub(crate) fn resolve_sidecar_binary(app: &tauri::AppHandle, bin: &str) -> Result<String, String> {
-    let exe = std::env::current_exe()
-        .map_err(|e| format!("Cannot determine app executable path: {e}"))?;
-    let exe_dir = exe
-        .parent()
-        .ok_or("App executable has no parent directory")?;
+    let exe = std::env::current_exe().map_err(exe_path_error)?;
+    let exe_dir = exe.parent().ok_or_else(exe_no_parent_error)?;
     let resource_dir = app.path().resource_dir().ok();
     let bundled = PathBuf::from(sidecar_path::resolve(
         bin,
@@ -506,8 +533,7 @@ pub fn connect_cursor(app: tauri::AppHandle) -> Result<String, String> {
 
     // Ensure ~/.cursor/ exists.
     if let Some(parent) = config_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Cannot create {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| cannot_create_dir(parent, e))?;
     }
 
     // Read the existing config (if any) and merge our entry into it.
@@ -613,8 +639,7 @@ pub fn install_claude_hook(app: tauri::AppHandle) -> Result<String, String> {
 
     let settings_path = home_file(dirs::home_dir(), ".claude", "settings.json")?;
     if let Some(parent) = settings_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Cannot create {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| cannot_create_dir(parent, e))?;
     }
 
     let mut root: Value = match read_config(&settings_path)? {
@@ -853,6 +878,42 @@ mod tests {
     use super::*;
 
     const MDOPEN: &str = "/Applications/Ashlr MD.app/Contents/Resources/mdopen";
+
+    /// The sidecar-resolution failures used to stop at "Cannot determine app
+    /// executable path" and "App executable has no parent directory" with no
+    /// next step; both now say to reinstall and retry the button.
+    #[test]
+    fn exe_path_errors_name_the_fix() {
+        let err = exe_path_error("permission denied");
+        assert!(
+            err.starts_with("Cannot determine app executable path: permission denied"),
+            "{err}"
+        );
+        assert!(err.contains("Reinstall Ashlr MD"), "{err}");
+        assert!(err.contains("setup button"), "{err}");
+        let parent = exe_no_parent_error();
+        assert!(
+            parent.starts_with("App executable has no parent directory"),
+            "{parent}"
+        );
+        assert!(parent.contains("Reinstall Ashlr MD"), "{parent}");
+    }
+
+    /// A folder the setup cannot create named only itself and the OS cause;
+    /// the message now names the parent to check and the next step.
+    #[test]
+    fn an_uncreatable_folder_names_its_parent_and_the_fix() {
+        let err = cannot_create_dir(
+            std::path::Path::new("/home/me/.cursor"),
+            "permission denied",
+        );
+        assert!(
+            err.starts_with("Cannot create /home/me/.cursor: permission denied"),
+            "{err}"
+        );
+        assert!(err.contains("`ls -ld /home/me`"), "{err}");
+        assert!(err.contains("try again"), "{err}");
+    }
 
     /// Without a home directory Connect to Cursor and Auto-open agent Markdown
     /// said "Cannot determine home directory" and nothing more.

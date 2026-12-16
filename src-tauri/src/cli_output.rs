@@ -6,6 +6,13 @@
 //! binary's own name (`CARGO_PKG_NAME`), so each still names itself as it
 //! did when these were two copies kept identical by comments.
 
+/// Whether the default panic hook runs: true under `RUST_BACKTRACE` set to
+/// anything but `0` — the Rust `--debug` switch for the full report with
+/// location and backtrace.
+fn wants_default_hook(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|v| v != "0")
+}
+
 /// A panic said in one plain line, instead of the default
 /// "thread 'main' panicked at …, src/…:LINE:COL" (and its backtrace under
 /// RUST_BACKTRACE): a crash message that names internals, not a next step.
@@ -14,7 +21,7 @@
 pub(crate) fn install_quiet_panic_hook() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if std::env::var_os("RUST_BACKTRACE").is_some_and(|v| v != "0") {
+        if wants_default_hook(std::env::var_os("RUST_BACKTRACE").as_deref()) {
             default(info);
         } else {
             eprintln!(
@@ -71,5 +78,15 @@ mod tests {
         assert_eq!(panic_text(&*payload), "42");
         let payload = std::panic::catch_unwind(|| std::panic::panic_any(7)).unwrap_err();
         assert_eq!(panic_text(&*payload), "panic");
+    }
+
+    /// No location and no backtrace by default; `RUST_BACKTRACE` other than
+    /// `0` keeps the full default report — the Rust `--debug` switch.
+    #[test]
+    fn the_backtrace_switch_is_the_debug_switch() {
+        assert!(!wants_default_hook(None));
+        assert!(!wants_default_hook(Some(std::ffi::OsStr::new("0"))));
+        assert!(wants_default_hook(Some(std::ffi::OsStr::new("1"))));
+        assert!(wants_default_hook(Some(std::ffi::OsStr::new("full"))));
     }
 }
