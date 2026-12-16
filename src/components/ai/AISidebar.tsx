@@ -9,6 +9,7 @@ import {
   type AIErrorInfo,
   ANTHROPIC_BILLING_URL,
   describeAIError,
+  isAbortError,
   isMacPlatform,
 } from "../../ai/errors";
 import {
@@ -472,11 +473,7 @@ export function AISidebar() {
         );
         return true;
       } catch (e) {
-        const errMsg = e instanceof Error ? e.message : String(e);
-        const isAbort =
-          errMsg === "Aborted" ||
-          (e instanceof DOMException && e.name === "AbortError");
-        if (isAbort) {
+        if (isAbortError(e)) {
           recordAbort(resolvedProvider.id, resolvedProvider.capabilities.tier);
           stopLast();
         } else {
