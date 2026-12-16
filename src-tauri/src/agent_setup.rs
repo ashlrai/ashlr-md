@@ -118,7 +118,12 @@ pub(crate) fn resolve_sidecar_binary(app: &tauri::AppHandle, bin: &str) -> Resul
     appimage_sidecar::apply(&bundled, plan)?
         .to_str()
         .map(str::to_owned)
-        .ok_or_else(|| format!("{bin} path contains non-UTF-8 characters"))
+        .ok_or_else(|| {
+            format!(
+                "{bin} path contains non-UTF-8 characters, so agents cannot be pointed at it. \
+                 Move Ashlr MD to a folder with a UTF-8 path (for example /Applications), then try again."
+            )
+        })
 }
 
 // ── Agent detection ───────────────────────────────────────────────────────────
