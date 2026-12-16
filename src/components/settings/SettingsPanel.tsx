@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { isDismissEscape } from "../../lib/keymap";
+import { useRef } from "react";
+import { useDismissOnEscape } from "../../lib/useDismissOnEscape";
 import { useFocusTrap } from "../../lib/useFocusTrap";
 import { useUiStore } from "../../store/uiStore";
 import {
@@ -58,16 +58,7 @@ export function SettingsPanel() {
 
   // Close on Escape (capture phase so it beats inner key handlers), but not
   // on one that ends an IME composition in a field (see isDismissEscape).
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (isDismissEscape(e)) {
-        e.stopPropagation();
-        close();
-      }
-    }
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [close]);
+  useDismissOnEscape(close);
 
   // Trap focus inside the panel (Tab cycling) and restore focus to the trigger
   // on close. Replaces the prior "focus first element on open" one-liner.

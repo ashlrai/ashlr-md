@@ -121,6 +121,87 @@ function captureRenderedBodyHtml(): string {
 }
 
 /**
+ * The open document's Markdown when a rich copy may proceed, or `null` after
+ * the "Open a document first" toast when there is none. Ensures the read view
+ * is mounted (so `.markdown-body` exists in the DOM) and its render finished.
+ */
+async function prepareRichCopy(): Promise<string | null> {
+  const doc = useDocumentStore.getState();
+  const markdown = doc.content;
+
+  if (!doc.path || !markdown.trim()) {
+    toast.info("Open a document first");
+    return null;
+  }
+
+  // The rendered body only exists in read view; switch + wait if needed.
+  if (doc.viewMode !== "read") {
+    doc.setViewMode("read");
+    await waitForElement(".markdown-body");
+  }
+  await waitForRenderedContent();
+  return markdown;
+}
+
+/** Whether `ClipboardItem` + `navigator.clipboard.write` are usable here. */
+function canWriteRichClipboard(): boolean {
+  return (
+    typeof ClipboardItem !== "undefined" &&
+    typeof navigator !== "undefined" &&
+    !!navigator.clipboard?.write
+  );
+}
+
+/**
+ * Degrade to a `writeText` copy: the fallback when rich writes are
+ * unsupported, and again when a `ClipboardItem` write is rejected. On a final
+ * failure the toast shows the reason and `warnLabel` + `warnArgs` + the error
+ * go to the console.
+ */
+async function writePlainClipboard(
+  plainText: string,
+  okMessage: string,
+  warnLabel: string,
+  ...warnArgs: unknown[]
+): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(plainText);
+    toast.success(okMessage);
+  } catch (e) {
+    toast.error(clipboardError(e));
+    console.warn(warnLabel, ...warnArgs, e);
+  }
+}
+
+/**
+ * Write the dual-MIME (`text/html` + `text/plain`) clipboard item, degrading
+ * to a plain-text copy when the write is refused (focus, permissions) rather
+ * than failing outright.
+ */
+async function writeRichClipboard(
+  html: string,
+  plainText: string,
+  okMessage: string,
+  warnTag: string,
+): Promise<void> {
+  try {
+    const item = new ClipboardItem({
+      "text/html": new Blob([html], { type: "text/html" }),
+      "text/plain": new Blob([plainText], { type: "text/plain" }),
+    });
+    await navigator.clipboard.write([item]);
+    toast.success(okMessage);
+  } catch (e) {
+    await writePlainClipboard(
+      plainText,
+      okMessage,
+      `[${warnTag}] clipboard write failed`,
+      e,
+    );
+  }
+}
+
+/**
  * Why a clipboard write failed and what to do instead. The common failure is
  * a NotAllowedError when the window is not focused; anything else is met
  * with "copy the text yourself" — the Markdown is always selectable.
@@ -145,59 +226,23 @@ export function clipboardError(e: unknown): string {
  *   is unavailable, or on any write error.
  */
 export async function copyDocumentAsRichText(): Promise<void> {
-  const doc = useDocumentStore.getState();
-  const markdown = doc.content;
-
-  if (!doc.path || !markdown.trim()) {
-    toast.info("Open a document first");
-    return;
-  }
-
-  // The rendered body only exists in read view; switch + wait if needed.
-  if (doc.viewMode !== "read") {
-    doc.setViewMode("read");
-    await waitForElement(".markdown-body");
-  }
-  await waitForRenderedContent();
+  const markdown = await prepareRichCopy();
+  if (markdown === null) return;
 
   // The front matter's `lang` (validated, else "en"), as the exports name it.
   const html = buildRichTextHtml(captureRenderedBodyHtml(), exportLang(markdown));
 
   // Fallback path: no rich-clipboard support (or no HTML to write).
-  const canWriteRich =
-    typeof ClipboardItem !== "undefined" &&
-    typeof navigator !== "undefined" &&
-    !!navigator.clipboard?.write;
-
-  if (!html || !canWriteRich) {
-    try {
-      await navigator.clipboard.writeText(markdown);
-      toast.success("Copied as rich text");
-    } catch (e) {
-      toast.error(clipboardError(e));
-      console.warn("[copyRichText] writeText fallback failed", e);
-    }
+  if (!html || !canWriteRichClipboard()) {
+    await writePlainClipboard(
+      markdown,
+      "Copied as rich text",
+      "[copyRichText] writeText fallback failed",
+    );
     return;
   }
 
-  try {
-    const item = new ClipboardItem({
-      "text/html": new Blob([html], { type: "text/html" }),
-      "text/plain": new Blob([markdown], { type: "text/plain" }),
-    });
-    await navigator.clipboard.write([item]);
-    toast.success("Copied as rich text");
-  } catch (e) {
-    // Some environments reject ClipboardItem writes (focus, permissions);
-    // degrade to a plain-text copy rather than failing outright.
-    try {
-      await navigator.clipboard.writeText(markdown);
-      toast.success("Copied as rich text");
-    } catch (inner) {
-      toast.error(clipboardError(inner));
-      console.warn("[copyRichText] clipboard write failed", e, inner);
-    }
-  }
+  await writeRichClipboard(html, markdown, "Copied as rich text", "copyRichText");
 }
 
 // ─── Theme-aware rich HTML clipboard export ────────────────────────────────
@@ -360,24 +405,11 @@ ${trimmed}
 export async function copyAsRichText(
   format: "html" | "markdown" | "auto" = "auto",
 ): Promise<void> {
-  const doc = useDocumentStore.getState();
-  const markdown = doc.content;
-
-  if (!doc.path || !markdown.trim()) {
-    toast.info("Open a document first");
-    return;
-  }
-
-  // Ensure the read view is mounted so `.markdown-body` is in the DOM.
-  if (doc.viewMode !== "read") {
-    doc.setViewMode("read");
-    await waitForElement(".markdown-body");
-  }
-
-  await waitForRenderedContent();
+  const markdown = await prepareRichCopy();
+  if (markdown === null) return;
 
   // Capture and sanitize the rendered body.
-  const rawBodyHtml = captureRenderedBodyHtmlForRichCopy();
+  const rawBodyHtml = captureRenderedBodyHtml();
   if (!rawBodyHtml) {
     toast.info("Nothing to copy. Switch to Read view first.");
     return;
@@ -407,59 +439,19 @@ export async function copyAsRichText(
   // Determine the plain-text payload.
   const plainText = format === "html" ? standaloneHtml : markdown;
 
-  const canWriteRich =
-    typeof ClipboardItem !== "undefined" &&
-    typeof navigator !== "undefined" &&
-    !!navigator.clipboard?.write;
-
-  if (!canWriteRich) {
-    try {
-      await navigator.clipboard.writeText(plainText);
-      toast.success("Copied as rich HTML");
-    } catch (e) {
-      toast.error(clipboardError(e));
-      console.warn("[copyAsRichText] writeText fallback failed", e);
-    }
+  if (!canWriteRichClipboard()) {
+    await writePlainClipboard(
+      plainText,
+      "Copied as rich HTML",
+      "[copyAsRichText] writeText fallback failed",
+    );
     return;
   }
 
-  try {
-    const item = new ClipboardItem({
-      "text/html": new Blob([standaloneHtml], { type: "text/html" }),
-      "text/plain": new Blob([plainText], { type: "text/plain" }),
-    });
-    await navigator.clipboard.write([item]);
-    toast.success("Copied as rich HTML");
-  } catch (e) {
-    // Degrade to plain-text copy rather than failing outright.
-    try {
-      await navigator.clipboard.writeText(plainText);
-      toast.success("Copied as rich HTML");
-    } catch (inner) {
-      toast.error(clipboardError(inner));
-      console.warn("[copyAsRichText] clipboard write failed", e, inner);
-    }
-  }
-}
-
-/**
- * Capture the rendered `.markdown-body` inner HTML for the rich-copy path.
- * Strips injected UI chrome (review card) before returning.
- * Returns an empty string when the element is not in the DOM.
- */
-function captureRenderedBodyHtmlForRichCopy(): string {
-  const el = document.querySelector(".markdown-body");
-  if (el) return cloneWithoutInjectedChrome(el).innerHTML;
-
-  // Fallback: reuse the export pipeline (same strategy as captureRenderedBodyHtml).
-  try {
-    const standalone = buildStandaloneHtml("document");
-    const parsed = new DOMParser().parseFromString(standalone, "text/html");
-    const body =
-      parsed.querySelector(".markdown-body") ??
-      parsed.querySelector(".reading-surface");
-    return body?.innerHTML ?? "";
-  } catch {
-    return "";
-  }
+  await writeRichClipboard(
+    standaloneHtml,
+    plainText,
+    "Copied as rich HTML",
+    "copyAsRichText",
+  );
 }

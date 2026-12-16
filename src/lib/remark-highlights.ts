@@ -14,8 +14,8 @@
  * nodes into the parent's children array, and skips code contexts.
  */
 
-import type { Data, Parent, PhrasingContent, Root, Text } from "mdast";
-import { visit } from "unist-util-visit";
+import type { Data, Parent, PhrasingContent } from "mdast";
+import { splitTextOnMatches } from "./remark-split-text";
 
 export type HighlightProperties = {
   className: string[];
@@ -46,54 +46,28 @@ export function remarkHighlights() {
   // the stateful `g` regex is never shared across concurrent renders.
   const HIGHLIGHT_RE = /==(?:(?!==)[\s\S])+?==/g;
 
-  return (tree: Root) => {
-    visit(tree, "text", (node: Text, index, parent) => {
-      if (index == null || !parent || !node.value.includes("==")) return;
-
-      // Skip text inside code contexts where the markers are literal.
-      if (["code", "inlineCode"].includes(parent.type)) {
-        return;
+  // Markers inside code contexts stay literal (the shared skip list).
+  return splitTextOnMatches<HighlightNode>(
+    "==",
+    ["code", "inlineCode"],
+    HIGHLIGHT_RE,
+    (m) => {
+      const full = m[0];
+      const inner = full.slice(2, -2);
+      if (inner.trim() === "") {
+        // Whitespace-only (e.g. `==   ==`) is not a highlight — keep it literal.
+        return [{ type: "text", value: full }];
       }
-
-      const replacement: (Text | HighlightNode)[] = [];
-      let last = 0;
-      HIGHLIGHT_RE.lastIndex = 0;
-      let m: RegExpExecArray | null = HIGHLIGHT_RE.exec(node.value);
-      while (m !== null) {
-        const full = m[0];
-        const inner = full.slice(2, -2);
-        const start = m.index;
-
-        if (start > last) {
-          replacement.push({ type: "text", value: node.value.slice(last, start) });
-        }
-
-        if (inner.trim() === "") {
-          // Whitespace-only (e.g. `==   ==`) is not a highlight — keep it literal.
-          replacement.push({ type: "text", value: full });
-        } else {
-          replacement.push({
-            type: "highlight",
-            data: {
-              hName: "mark",
-              hProperties: { className: ["highlight"] },
-            },
-            children: [{ type: "text", value: inner }],
-          });
-        }
-
-        last = start + full.length;
-        m = HIGHLIGHT_RE.exec(node.value);
-      }
-
-      if (replacement.length === 0) return;
-      if (last < node.value.length) {
-        replacement.push({ type: "text", value: node.value.slice(last) });
-      }
-
-      parent.children.splice(index, 1, ...replacement);
-      // Skip past the inserted nodes — none of the text slices contain "==".
-      return index + replacement.length;
-    });
-  };
+      return [
+        {
+          type: "highlight",
+          data: {
+            hName: "mark",
+            hProperties: { className: ["highlight"] },
+          },
+          children: [{ type: "text", value: inner }],
+        },
+      ];
+    },
+  );
 }
