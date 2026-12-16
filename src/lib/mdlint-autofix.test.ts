@@ -11802,6 +11802,19 @@ describe("rule:missing-alt-text", () => {
     expect(applyAllFixes(fixed, remaining)).toBe(expected);
   });
 
+  it("keeps a zero-padded ordered marker and a parenthesized image destination", () => {
+    const doc = "007)\t![](images/chart_(draft).png)\n008)\tNext figure\n";
+    const expected =
+      "007)\t![TODO: describe image](images/chart_(draft).png)\n008)\tNext figure\n";
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each([
     ["-", "  ", "\n"],
     ["3)", "   ", "\r\n"],
