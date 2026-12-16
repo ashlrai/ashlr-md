@@ -235,11 +235,11 @@ pub fn parse_local_inference(
     let allow_remote = allow_remote && !offline;
     let raw_url = match obj.get("baseUrl") {
         Some(Value::String(s)) => s.clone(),
-        Some(_) => return Err("localInference.baseUrl: base-url-invalid".into()),
+        Some(_) => return Err("localInference.baseUrl: base-url-invalid; set it to a URL string such as \"http://127.0.0.1:11434/v1\" in ~/.ashlr/config.json".into()),
         None => match provider_default_base_url(provider) {
             Some(d) => d.to_string(),
             None => {
-                return Err("localInference.baseUrl: required for provider openai-compat".into())
+                return Err("localInference.baseUrl: required for provider openai-compat; add e.g. \"baseUrl\": \"http://127.0.0.1:1234/v1\" to localInference in ~/.ashlr/config.json".into())
             }
         },
     };

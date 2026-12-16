@@ -330,7 +330,9 @@ pub fn watch_directory(
 ) -> Result<(), String> {
     let watch_root = PathBuf::from(&path);
     if !watch_root.is_dir() {
-        return Err(format!("Not a directory: {path}"));
+        return Err(format!(
+            "Not a directory: {path}. Pick a folder that exists, or recreate it."
+        ));
     }
 
     // We borrow last_seen via the state in the closure by passing in an Arc.
@@ -424,7 +426,9 @@ pub fn list_markdown_files(path: String, limit: Option<usize>) -> Result<Vec<MdF
 pub fn scan_markdown_files(path: String, limit: Option<usize>) -> Result<MdFileScan, String> {
     let root = PathBuf::from(&path);
     if !root.is_dir() {
-        return Err(format!("Not a directory: {path}"));
+        return Err(format!(
+            "Not a directory: {path}. Pick a folder that exists, or recreate it."
+        ));
     }
     Ok(scan_newest(&root, limit.unwrap_or(100), MAX_SCAN_ENTRIES))
 }
@@ -584,6 +588,18 @@ impl Walk {
 #[cfg(test)]
 mod tests {
     use super::{list_markdown_files, scan_newest, ActivityFilePayload, EventRouter};
+
+    #[test]
+    fn scanning_a_missing_folder_says_what_to_do() {
+        let Err(e) = super::scan_markdown_files("/no/such/folder-xyz".into(), None) else {
+            panic!("expected an error")
+        };
+        assert!(
+            e.starts_with("Not a directory: /no/such/folder-xyz")
+                && e.contains("Pick a folder that exists"),
+            "{e}"
+        );
+    }
     use std::path::{Path, PathBuf};
     use std::time::{Duration, UNIX_EPOCH};
 

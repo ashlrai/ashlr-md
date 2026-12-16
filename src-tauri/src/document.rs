@@ -705,7 +705,7 @@ pub fn read_image_data_url(path: String) -> Result<String, String> {
         Some("webp") => "image/webp",
         Some("bmp") => "image/bmp",
         Some("avif") => "image/avif",
-        _ => return Err("Unsupported image type for embed".into()),
+        _ => return Err("Unsupported image type for embed. Use .png, .jpg, .jpeg, .gif, .svg, .webp, .bmp or .avif, or convert the file (for example `sips -s format png in.heic --out in.png` on a Mac).".into()),
     };
     // Cap so a hostile/huge file can't balloon webview memory.
     const MAX_IMAGE_BYTES: u64 = 25 * 1024 * 1024;
@@ -825,7 +825,7 @@ pub fn apply_file_patch(
         crate::doc_read::read_document_following(&resolved, crate::doc_read::MAX_DOCUMENT_BYTES)
             .map_err(|e| format!("Could not read {resolved_str}: {e}"))?;
     let new_content = match content.matches(find.as_str()).count() {
-        0 => return Err("Patch context not found in the target file.".into()),
+        0 => return Err("Patch context not found in the target file. The file changed since the diff was made, or `find` does not match it character for character (whitespace included). Re-read the file and send a `find` copied from its current text.".into()),
         1 => content.replacen(find.as_str(), replace.as_str(), 1),
         n => return Err(format!(
             "Patch context is not unique ({n} matches). Include more surrounding context to disambiguate."
@@ -905,10 +905,10 @@ fn write_pasted_image_under(
     ext: &str,
 ) -> Result<(std::path::PathBuf, String), String> {
     if bytes.is_empty() {
-        return Err("Pasted image is empty.".into());
+        return Err("Pasted image is empty (no image data arrived). Copy the image again, or save it as a file and drop it into the document.".into());
     }
     if bytes.len() > MAX_PASTE_IMAGE_BYTES {
-        return Err("Pasted image is too large (>25 MiB).".into());
+        return Err("Pasted image is too large (>25 MiB). Shrink or export it at a lower resolution, then paste it again.".into());
     }
 
     // Validate the extension against the allowlist (case-insensitive).
@@ -1411,6 +1411,37 @@ mod tests {
         let err = write_markdown_file(s(&target), "{}".into(), None, None).unwrap_err();
         assert!(err.contains(".obsidian"), "got: {err}");
         assert!(!target.exists(), "must not have written the file");
+    }
+
+    #[test]
+    fn document_errors_say_why_and_what_to_do() {
+        let root = make_tree();
+        let notes = root.join("notes");
+        std::fs::write(notes.join("doc.md"), "hello").unwrap();
+        let miss =
+            apply_file_patch(s(&notes), "doc.md".into(), "absent".into(), "x".into()).unwrap_err();
+        assert!(
+            miss.contains("Patch context not found") && miss.contains("Re-read the file"),
+            "{miss}"
+        );
+
+        let img = notes.join("pic.heic");
+        std::fs::write(&img, "x").unwrap();
+        let bad = read_image_data_url(s(&img)).unwrap_err();
+        assert!(bad.contains(".png") && bad.contains("sips"), "{bad}");
+
+        let doc = notes.join("doc.md");
+        let empty = save_pasted_image(s(&doc), Vec::new(), "png".into()).unwrap_err();
+        assert!(
+            empty.contains("empty") && empty.contains("Copy the image again"),
+            "{empty}"
+        );
+        let huge = save_pasted_image(s(&doc), vec![0u8; MAX_PASTE_IMAGE_BYTES + 1], "png".into())
+            .unwrap_err();
+        assert!(
+            huge.contains("too large") && huge.contains("Shrink"),
+            "{huge}"
+        );
     }
 
     #[test]

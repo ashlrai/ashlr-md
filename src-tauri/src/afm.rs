@@ -243,11 +243,11 @@ mod macos {
 
         // Read the mandatory init line.
         let mut init_line = String::new();
-        stdout
-            .read_line(&mut init_line)
-            .map_err(|e| {
-                format!("mdopener-afm ended before it answered: {e}. Reinstall Ashlr MD, then try again.")
-            })?;
+        stdout.read_line(&mut init_line).map_err(|e| {
+            format!(
+                "mdopener-afm ended before it answered: {e}. Reinstall Ashlr MD, then try again."
+            )
+        })?;
 
         let init: SidecarInit = serde_json::from_str(init_line.trim()).map_err(|e| {
             format!(
@@ -300,7 +300,7 @@ mod macos {
             Some(AfmStateInner::Unavailable(r)) => {
                 return Err(format!("Apple Foundation Models unavailable: {r}"))
             }
-            None => return Err("afm sidecar not initialised".to_string()),
+            None => return Err("The on-device model (Apple Foundation Models) has not started yet. Restart Ashlr MD, or pick another AI provider in the AI sidebar.".to_string()),
         };
 
         // Serialise the request as a single JSON line.
@@ -329,7 +329,7 @@ mod macos {
 
             if n == 0 {
                 // Sidecar closed stdout unexpectedly.
-                return Err("mdopener-afm sidecar closed stdout unexpectedly".to_string());
+                return Err("mdopener-afm sidecar closed stdout unexpectedly: the on-device model process exited. Send the request again; if it keeps failing, restart Ashlr MD or pick another AI provider.".to_string());
             }
 
             let trimmed = line.trim();
