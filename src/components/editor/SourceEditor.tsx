@@ -69,8 +69,9 @@ type InlinePhase =
       /** No provider: offer to open the AI sidebar's setup panel. */
       setup?: boolean;
       /**
-       * A refused key or an empty account, which a retry cannot fix: offer
-       * Preferences or the Add credit link instead of Retry.
+       * A refused key, an empty account or a refusing setting, which a
+       * retry cannot fix: offer Preferences or the Add credit link (for a
+       * setting, the message names the fix) instead of Retry.
        */
       fix?: AIErrorInfo["setup"];
     };

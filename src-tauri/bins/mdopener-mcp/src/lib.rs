@@ -1555,8 +1555,13 @@ fn unavailable_resource_msg(uri: &str) -> String {
 /// Build the `tools/list` response payload from the data-driven registry.
 pub fn tool_list() -> Value {
     static LIST: OnceLock<Value> = OnceLock::new();
-    LIST.get_or_init(|| json!(tool_registry().iter().map(|t| t.to_json()).collect::<Vec<Value>>()))
-        .clone()
+    LIST.get_or_init(|| {
+        json!(tool_registry()
+            .iter()
+            .map(|t| t.to_json())
+            .collect::<Vec<Value>>())
+    })
+    .clone()
 }
 
 /// Stable, offline contract for companion clients such as Phantom.
@@ -6053,10 +6058,19 @@ pub fn read_ipc_port() -> Result<u16, String> {
     let content = read_regular_file(&path, MAX_IPC_FILE_BYTES)
         .map_err(|_| "~/.mdopener/ipc-port not found".to_string())?;
 
-    content
-        .trim()
-        .parse::<u16>()
-        .map_err(|e| format!("Invalid port in ipc-port file: {e}"))
+    parse_ipc_port(&content)
+}
+
+/// The port in the text of `~/.mdopener/ipc-port`. A damaged or hand-edited
+/// file used to fail with `Invalid port in ipc-port file: invalid digit
+/// found in string`, with no next step; the error now names it.
+pub fn parse_ipc_port(content: &str) -> Result<u16, String> {
+    content.trim().parse::<u16>().map_err(|e| {
+        format!(
+            "~/.mdopener/ipc-port holds no valid port ({e}); Ashlr MD rewrites it when it \
+             starts, so quit and reopen Ashlr MD if it is running"
+        )
+    })
 }
 
 /// The error when `~/.mdopener/ipc-token` exists but holds no token: the

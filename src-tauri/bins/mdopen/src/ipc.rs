@@ -83,7 +83,12 @@ fn send_open(
         .map_err(|_| "Ashlr MD is not running (no ~/.mdopener/ipc-port)".to_string())?
         .trim()
         .parse()
-        .map_err(|e| format!("invalid ~/.mdopener/ipc-port: {e}"))?;
+        .map_err(|e| {
+            format!(
+                "~/.mdopener/ipc-port holds no valid port ({e}); Ashlr MD rewrites it when it \
+                 starts, so quit and reopen Ashlr MD if it is running"
+            )
+        })?;
     let token = std::fs::read_to_string(dir.join("ipc-token"))
         .map_err(|_| "no ~/.mdopener/ipc-token".to_string())?
         .trim()
@@ -319,6 +324,23 @@ mod tests {
             matches!(&err, Failure::Unreachable(m) if m.contains("empty")),
             "{err:?}"
         );
+    }
+
+    /// A damaged port file used to read `invalid ~/.mdopener/ipc-port:
+    /// invalid digit found in string`; it now says the app rewrites it.
+    #[test]
+    fn a_damaged_port_file_names_the_next_step() {
+        let s = Scratch::new("bad-port");
+        s.write("ipc-port", "not-a-port\n");
+        s.write("ipc-token", "t\n");
+        let Err(Failure::Unreachable(msg)) = open(&s.0, "/a.md", None) else {
+            panic!("expected an unreachable app");
+        };
+        assert!(
+            msg.starts_with("~/.mdopener/ipc-port holds no valid port ("),
+            "{msg}"
+        );
+        assert!(msg.contains("quit and reopen Ashlr MD"), "{msg}");
     }
 
     /// An empty token used to stop at "~/.mdopener/ipc-token is empty", with

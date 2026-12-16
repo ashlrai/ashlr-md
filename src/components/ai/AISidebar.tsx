@@ -800,8 +800,9 @@ export function AISidebar() {
           </div>
 
           {/* Retry toast — shown after a failed generation (non-abort). A
-              refused key or an empty account fails every retry the same way,
-              so those offer the step that fixes them instead of Retry. */}
+              refused key, an empty account or a refusing setting fails every
+              retry the same way, so those offer the step that fixes them
+              instead of Retry. */}
           {retryState && (
             <div className="ai-retry-toast" role="alert" aria-live="assertive">
               <span className="ai-retry-toast__msg">
@@ -810,9 +811,11 @@ export function AISidebar() {
                   ? "Replace the key or token in Preferences, then send again."
                   : retryState.setup === "credit"
                     ? "Add credit, then send again."
-                    : retryState.retryCount <= MAX_RETRIES
-                      ? `Retry ${retryState.retryCount} of ${MAX_RETRIES}?`
-                      : "No more retries."}
+                    : retryState.setup === "config"
+                      ? "Change the setting the message names, then send again."
+                      : retryState.retryCount <= MAX_RETRIES
+                        ? `Retry ${retryState.retryCount} of ${MAX_RETRIES}?`
+                        : "No more retries."}
               </span>
               {retryState.setup === "key" ? (
                 <button
@@ -835,6 +838,8 @@ export function AISidebar() {
                   Add credit
                 </a>
               ) : (
+                // A setting refused it: a retry would fail the same way.
+                retryState.setup !== "config" &&
                 retryState.retryCount <= MAX_RETRIES && (
                   <button
                     type="button"

@@ -17,9 +17,11 @@ export interface AIErrorInfo {
   /**
    * A failure a retry cannot fix: `key` when the key or token is missing or
    * refused (replace it in Preferences), `credit` when the account is out of
-   * credit (add credit in the Anthropic Console).
+   * credit (add credit in the Anthropic Console), `config` when a setting
+   * (an environment variable, ~/.ashlr/config.json, the chosen model) has to
+   * change first, as the message says.
    */
-  setup?: "key" | "credit";
+  setup?: "key" | "credit" | "config";
 }
 
 /** Where an Anthropic account adds credit, for an out-of-credit failure. */
@@ -87,10 +89,22 @@ function rawText(err: unknown): string {
 
 function statusOf(raw: string): number | null {
   const m =
-    /^(?:Anthropic|Ollama) error (\d{3})\b/.exec(raw) ??
+    /^(?:Anthropic|Ollama|Local model) error (\d{3})\b/.exec(raw) ??
     /request failed with status (\d{3})\b/.exec(raw) ??
     /\((\d{3})\)\s*$/.exec(raw);
   return m ? Number(m[1]) : null;
+}
+
+/** The `error.message` of an Anthropic JSON error body in `raw`, if any. */
+function anthropicReason(raw: string): string | null {
+  const json = raw.slice(raw.indexOf("{"));
+  if (!json.startsWith("{")) return null;
+  try {
+    const msg = (JSON.parse(json) as { error?: { message?: unknown } }).error?.message;
+    return typeof msg === "string" && msg.trim() ? msg.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -102,9 +116,66 @@ export function describeAIError(err: unknown): AIErrorInfo {
   const raw = detail;
   const status = statusOf(raw);
 
+  // ---- Refused before sending -------------------------------------------
+  // The backend refuses a request a setting forbids before anything is sent
+  // (offline mode, OLLAMA_HOST or ANTHROPIC_BASE_URL refused, an unusable
+  // ANTHROPIC_API_KEY). Those messages already name the setting and the fix;
+  // they used to be replaced by "The AI request failed. Wait a moment, then
+  // retry", and "OLLAMA_HOST refused" read as Ollama not running. A retry
+  // fails the same way, so none is offered.
+  if (/^Offline mode\b.*cloud AI is disabled/.test(raw)) {
+    return {
+      message:
+        "Offline mode is on (localInference.offline in ~/.ashlr/config.json), so cloud AI is off and nothing was sent. Use Ollama or a local model, or set offline to false, then send again.",
+      detail,
+      setup: "config",
+    };
+  }
+  if (/No request was sent\./.test(raw)) {
+    return { message: raw, detail, setup: "config" };
+  }
+
+  // ---- localInference (~/.ashlr/config.json) -----------------------------
+  if (/^localInference is not configured/i.test(raw)) {
+    return {
+      message:
+        "No local model server is set up in ~/.ashlr/config.json. The command below finds Ollama or oMLX and prints the localInference block to add.",
+      command: "mdopener-mcp setup --local",
+      detail,
+      setup: "config",
+    };
+  }
+  if (/^localInference[.:]/.test(raw)) {
+    return {
+      message: `The localInference block in ~/.ashlr/config.json is invalid (${raw}), so it is not used. Fix it; the command below checks it.`,
+      command: "mdopener-mcp doctor",
+      detail,
+      setup: "config",
+    };
+  }
+  if (/^Local model/i.test(raw)) {
+    if (status === 404 || /model .*not (found|loaded)/i.test(raw)) {
+      return {
+        message:
+          "The local model server does not have the model in localInference.models.coder. Load or pull it; the command below prints the exact step.",
+        command: "mdopener-mcp setup --local",
+        detail,
+        setup: "config",
+      };
+    }
+    return {
+      message:
+        status === null
+          ? "The local model server in ~/.ashlr/config.json is not answering. Start it, then retry; the command below checks it."
+          : `The local model server failed to answer (HTTP ${status}). Check it with the command below, then retry.`,
+      command: "mdopener-mcp doctor",
+      detail,
+    };
+  }
+
   // ---- Ollama (local) ----------------------------------------------------
   if (/^Ollama/i.test(raw)) {
-    if (/^Ollama request failed/i.test(raw) || NETWORK.test(raw)) {
+    if (/^Ollama (request failed|not reachable)/i.test(raw) || NETWORK.test(raw)) {
       return {
         message:
           "Ollama is not running. Start it (open the Ollama app, or run the command below), then retry.",
@@ -113,9 +184,14 @@ export function describeAIError(err: unknown): AIErrorInfo {
       };
     }
     if (status === 404 || /model .*not found|no model detected/i.test(raw)) {
+      // Name the model Ollama asked for (`model "qwen2.5" not found`), so
+      // the command pulls the one that is missing.
+      const model = /model \\?"([^"\\]+)\\?" not found/i.exec(raw)?.[1];
       return {
-        message: "Ollama has no model to answer with. Pull one, then retry.",
-        command: "ollama pull llama3.2",
+        message: model
+          ? `Ollama does not have the model ${model}. Pull it, then retry.`
+          : "Ollama has no model to answer with. Pull one, then retry.",
+        command: `ollama pull ${model ?? "llama3.2"}`,
         detail,
       };
     }
@@ -172,6 +248,33 @@ export function describeAIError(err: unknown): AIErrorInfo {
       return {
         message: "Anthropic had a server error. Wait a moment, then retry.",
         detail,
+      };
+    }
+    // A 4xx a retry cannot fix used to fall through to "Wait a moment, then
+    // retry": an unknown model name, a prompt over the model's limit, or any
+    // other request Anthropic refuses, which says why in its JSON body.
+    if (status === 404 || /not_found_error/i.test(raw)) {
+      return {
+        message:
+          "Anthropic does not offer the chosen model. Pick another model in Preferences, then send again.",
+        detail,
+        setup: "config",
+      };
+    }
+    if (/prompt is too long|too many tokens|context (length|window)/i.test(raw)) {
+      return {
+        message:
+          "The request is too long for this model. Select less text, or turn off library scope, then send again.",
+        detail,
+        setup: "config",
+      };
+    }
+    if (status !== null && status >= 400) {
+      const why = anthropicReason(raw);
+      return {
+        message: `Anthropic refused the request${why ? `: ${why}` : ` (HTTP ${status})`}. Change what it names, then send again.`,
+        detail,
+        setup: "config",
       };
     }
     if (/^Anthropic request failed/i.test(raw) || NETWORK.test(raw)) {

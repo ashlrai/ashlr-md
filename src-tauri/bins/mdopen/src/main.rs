@@ -392,7 +392,7 @@ fn resolve_file_in(target: &str, home: Option<&Path>) -> Result<PathBuf, String>
         ));
     }
     if !p.is_file() {
-        return Err(format!("{target:?} is not a file"));
+        return Err(not_regular_file_message(target));
     }
     if !is_markdown_document_name(&p) {
         // `notes.md` linking to `.env` used to be called "not a Markdown
@@ -418,11 +418,35 @@ fn resolve_file_in(target: &str, home: Option<&Path>) -> Result<PathBuf, String>
     Ok(p)
 }
 
+/// The error for a `target` that exists but is not a regular file: a named
+/// pipe, socket or device. It used to read only "is not a file", with no
+/// way forward; the contents can still be piped in.
+fn not_regular_file_message(target: &str) -> String {
+    let cat = if cfg!(windows) { "type" } else { "cat" };
+    format!(
+        "{target:?} is not a regular file (it is a pipe, socket or device), so it cannot be \
+         opened. To open what it holds, pipe it in: `{cat} \"{target}\" | mdopen -`."
+    )
+}
+
 /// The error for a `target` that does not resolve. A missing file used to read
 /// `cannot resolve path "nope.md": No such file or directory (os error 2)`,
 /// which did not say where mdopen looked; it now says the file does not exist
 /// and names the absolute path. Other failures keep the OS reason.
 fn missing_or_unresolved(target: &str, looked_up: &Path, e: &std::io::Error) -> String {
+    // Permission denied used to read `cannot resolve path "x.md": Permission
+    // denied (os error 13)`, which named neither the cause nor a check.
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        let check = if cfg!(windows) {
+            format!("icacls \"{target}\"")
+        } else {
+            format!("ls -ld \"{target}\"")
+        };
+        return format!(
+            "{target:?} cannot be reached: permission denied on it or a folder above it. \
+             Check who may read it with `{check}`, fix the permissions, then run mdopen again."
+        );
+    }
     if e.kind() != std::io::ErrorKind::NotFound {
         return format!("cannot resolve path {target:?}: {e}");
     }
@@ -489,10 +513,24 @@ fn read_stdin_to_temp() -> PathBuf {
         process::exit(1);
     }
 
-    write_new_temp(&std::env::temp_dir(), &content).unwrap_or_else(|e| {
-        eprintln!("mdopen: failed to write temp file: {e}");
+    let dir = std::env::temp_dir();
+    write_new_temp(&dir, &content).unwrap_or_else(|e| {
+        eprintln!("mdopen: {}", temp_write_message(&dir, &e));
         process::exit(1);
     })
+}
+
+/// The error for piped content that could not be saved to the temp folder
+/// `dir`. It used to be `failed to write temp file: <os error>`, which named
+/// neither the folder nor a way around it.
+fn temp_write_message(dir: &Path, e: &std::io::Error) -> String {
+    let var = if cfg!(windows) { "TEMP" } else { "TMPDIR" };
+    format!(
+        "could not save stdin to a temp file in {} ({e}), so nothing was opened. \
+         Point {var} at a writable folder, or save the Markdown to a file and run \
+         `mdopen <file.md>`.",
+        dir.display()
+    )
 }
 
 /// Most bytes `mdopen -` reads from stdin: the 16 MiB document limit the app
@@ -1211,6 +1249,55 @@ mod tests {
         let err = resolve_file(missing.to_str().unwrap()).unwrap_err();
         assert!(err.ends_with("does not exist"), "{err}");
         assert!(!err.contains("os error"), "{err}");
+    }
+
+    /// A pipe, socket or device used to be "is not a file", with no way
+    /// forward; it now says what it is and how to pipe its contents in.
+    #[cfg(unix)]
+    #[test]
+    fn a_non_regular_file_says_to_pipe_it_in() {
+        let err = resolve_file("/dev/null").unwrap_err();
+        assert_eq!(err, not_regular_file_message("/dev/null"));
+        assert!(err.contains("is not a regular file"), "{err}");
+        assert!(err.contains("`cat \"/dev/null\" | mdopen -`"), "{err}");
+    }
+
+    /// Permission denied used to be the bare OS text after "cannot resolve
+    /// path"; it now names the cause and the command that shows it.
+    #[test]
+    fn permission_denied_names_the_check() {
+        let e = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let err = missing_or_unresolved("secret/notes.md", Path::new("secret/notes.md"), &e);
+        assert!(err.starts_with("\"secret/notes.md\" cannot be reached: permission denied"));
+        let check = if cfg!(windows) { "icacls" } else { "ls -ld" };
+        assert!(
+            err.contains(&format!("`{check} \"secret/notes.md\"`")),
+            "{err}"
+        );
+        assert!(!err.contains("os error"), "{err}");
+        // Any other failure keeps the OS reason.
+        let other = std::io::Error::other("boom");
+        assert_eq!(
+            missing_or_unresolved("x.md", Path::new("x.md"), &other),
+            "cannot resolve path \"x.md\": boom"
+        );
+    }
+
+    /// A temp folder that cannot be written used to read only `failed to
+    /// write temp file: <os error>`; it now names the folder and two ways on.
+    #[test]
+    fn a_failed_temp_write_names_the_folder_and_the_fix() {
+        let s = Scratch::new("temp-missing");
+        let gone = s.0.join("no-such-dir");
+        let e = write_new_temp(&gone, b"# hi").unwrap_err();
+        let msg = temp_write_message(&gone, &e);
+        assert!(msg.contains(&gone.display().to_string()), "{msg}");
+        let var = if cfg!(windows) { "TEMP" } else { "TMPDIR" };
+        assert!(
+            msg.contains(&format!("Point {var} at a writable folder")),
+            "{msg}"
+        );
+        assert!(msg.contains("`mdopen <file.md>`"), "{msg}");
     }
 
     #[test]

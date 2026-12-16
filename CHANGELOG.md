@@ -16,6 +16,8 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ### Fixed
 
+- AI errors that a retry cannot fix now say what to change, and the AI sidebar and editors offer no Retry for them: offline mode, a refused `OLLAMA_HOST`, `ANTHROPIC_BASE_URL` or environment key, a missing or invalid `localInference` block (with `mdopener-mcp setup --local` or `mdopener-mcp doctor`), a local model server that is down or lacks the model, an unknown Anthropic model, a prompt over the model's limit, and any other Anthropic 4xx (with Anthropic's reason). A missing Ollama model names the exact `ollama pull` command.
+- `mdopen` says what to run for a path it may not read (`ls -ld`), a pipe, socket or device (pipe it in with `mdopen -`), a temp folder it cannot write (`TMPDIR`), and a damaged `~/.mdopener/ipc-port`, which `mdopener-mcp` now explains the same way.
 - The verified release publisher confirms the new release from the `releases/latest` pointer alone and no longer requires a `make_latest` field on the re-read release, which the API does not return. ([#2219](https://github.com/ashlrai/ashlr-md/pull/2219))
 - The secret-shape scan reads diffs for paths git treats as binary (`git diff --text --no-textconv`), so a NUL byte or a `-diff` attribute can no longer hide added lines from the scanner. ([#2222](https://github.com/ashlrai/ashlr-md/pull/2222))
 - Release provenance accepts the pre-rename CI typecheck job name only for historical QA of an earlier release (the v0.5.0 native probes). Qualifying a new release still requires the current job name. ([#2223](https://github.com/ashlrai/ashlr-md/pull/2223), [#2226](https://github.com/ashlrai/ashlr-md/pull/2226))

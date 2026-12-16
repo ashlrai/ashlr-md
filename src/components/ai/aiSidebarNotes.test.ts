@@ -143,6 +143,18 @@ describe("AI sidebar notes", () => {
     expect(link?.href).toContain("console.anthropic.com");
   });
 
+  it("a setting that refused the request names the fix, not Retry", async () => {
+    const toast = await failQuickAction(
+      new Error(
+        "Offline mode (localInference.offline in ~/.ashlr/config.json): cloud AI is disabled. No request was sent.",
+      ),
+    );
+    expect(
+      toast?.querySelector("[aria-label='Retry failed AI generation']"),
+    ).toBeNull();
+    expect(toast?.textContent).toContain("Change the setting the message names");
+  });
+
   it("any other failure still offers Retry", async () => {
     const toast = await failQuickAction(
       new Error("Anthropic error 529: overloaded_error"),
