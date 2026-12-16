@@ -3625,11 +3625,7 @@ pub fn disk_vault_scan(dir: &std::path::Path) -> DiskVaultScan {
                 .file_name()
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default();
-            !name.starts_with('.')
-                && std::path::Path::new(&*name)
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+            !name.starts_with('.') && has_markdown_extension(p)
         };
         let real = std::fs::canonicalize(path).ok();
         match &real {
@@ -5390,6 +5386,13 @@ fn read_regular_file(path: impl AsRef<std::path::Path>, limit: u64) -> std::io::
 /// `MD_EXTENSIONS` (src-tauri/src/document.rs).
 pub const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
 
+/// Whether `p`'s extension is one of [`MD_EXTENSIONS`], in any case.
+fn has_markdown_extension(p: &std::path::Path) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
 /// Resolve a caller-supplied path for a tool that reads a document straight
 /// from disk (no app involved), refusing anything that is not a Markdown
 /// document. The check runs on the canonical path, so a `notes.md` symlink to
@@ -5444,11 +5447,7 @@ fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocumen
         .and_then(|n| n.to_str())
         .map(|n| n.starts_with('.'))
         .unwrap_or(true);
-    let markdown = p
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-        .unwrap_or(false);
+    let markdown = has_markdown_extension(p);
     // A directory used to be refused as "only Markdown documents ... can be
     // opened", which did not say what was wrong with it or what to pass.
     if p.is_dir() {
