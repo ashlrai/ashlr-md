@@ -61,4 +61,25 @@ describe("Preferences: Hosted AI token", () => {
       host.querySelector('button[aria-label="Add hosted AI token"]'),
     ).not.toBeNull();
   });
+
+  it("shows an actionable alert when submitting an empty token via Enter", async () => {
+    useAIStore.setState({ hostedToken: null });
+    await act(async () => root.render(createElement(AiProviderSection)));
+    const addBtn = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Add hosted AI token"]',
+    );
+    await act(async () => addBtn?.click());
+    const input = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Hosted AI bearer token"]',
+    );
+    expect(input).not.toBeNull();
+    await act(async () => {
+      input?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("Could not save token");
+    expect(alert?.textContent).toContain("click Save again");
+  });
 });

@@ -297,7 +297,8 @@ mdopener-mcp setup --local [--json]
 ```
 
 Square brackets indicate optional arguments; omit the brackets when running a
-command. `--export-tool-schema` prints the tool names and input schemas as
+command. Pass `--debug` with any command to include full stack traces on
+internal errors (hidden by default). `--export-tool-schema` prints the tool names and input schemas as
 JSON, then exits. `--ashlr-handshake` prints one `ashlr.handshake` object
 (name, version, capabilities, local health, and the paths it may edit) before
 reading stdin, with no network access and no document reads; the contract is
@@ -916,6 +917,7 @@ mdopen --read samples/showcase.md      # force read mode (-r also works)
 cat samples/agent-plan.md | mdopen -   # open Markdown from stdin
 mdopen -- -draft.md                    # opens an existing Markdown file named -draft.md
 mdopen --hook                          # Claude Code PostToolUse hook (reads JSON on stdin)
+mdopen --debug README.md               # include full stack traces on internal errors
 mdopen --help                          # print usage (-h also works)
 mdopen --version                       # print the version (-V also works)
 ```

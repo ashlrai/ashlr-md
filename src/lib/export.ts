@@ -29,7 +29,7 @@ import { errorText } from "./errorText";
 import { escapeHtml } from "./escapeHtml";
 import { READ_VIEW_REQUIRED, ShownExportError } from "./exportErrors";
 import type { ExportProfileId, ExportTemplate } from "./exportTemplates";
-import { findProfile, findTemplate } from "./exportTemplates";
+import { EXPORT_PROFILES, findProfile, findTemplate } from "./exportTemplates";
 import { frontmatterText } from "./frontmatter";
 import { mathSettled } from "./math";
 import { baseName } from "./path";
@@ -633,7 +633,9 @@ async function toUint8Array(result: unknown): Promise<Uint8Array> {
   if (result instanceof ArrayBuffer) {
     return new Uint8Array(result);
   }
-  throw new TypeError("Export library returned an unsupported binary payload.");
+  throw new TypeError(
+    "Could not finish the export: the export library returned an unsupported binary payload. Retry the export, or export as HTML instead.",
+  );
 }
 
 /**
@@ -665,7 +667,7 @@ export async function exportDocx(
     if (!fn) throw new Error("missing default export");
     HTMLtoDOCX = fn;
   } catch {
-    throw "html-to-docx is not installed. Run: bun add html-to-docx";
+    throw "Could not export to Word (.docx): html-to-docx is not installed in this build. From a source checkout run `bun install --frozen-lockfile --ignore-scripts` (or `bun add html-to-docx`), or reinstall Ashlr MD.";
   }
 
   const dest = await exportDestination(
@@ -767,7 +769,9 @@ export async function exportPdf(_title: string): Promise<void> {
 
     iframe.onerror = () => {
       iframe.remove();
-      reject("Failed to create print frame.");
+      reject(
+        "Could not open the PDF print dialog: failed to create print frame. Retry from Read view, or export as HTML and print from your browser.",
+      );
     };
 
     document.body.appendChild(iframe);
@@ -777,7 +781,9 @@ export async function exportPdf(_title: string): Promise<void> {
     if (!doc) {
       iframe.onload = null;
       iframe.remove();
-      reject("Could not access print frame document.");
+      reject(
+        "Could not prepare the PDF print dialog: could not access print frame document. Retry from Read view, or export as HTML and print from your browser.",
+      );
       return;
     }
     doc.open();
@@ -1053,7 +1059,7 @@ export async function exportEpub(
     if (!fn) throw new Error("missing default export");
     epubGen = fn;
   } catch {
-    throw "epub-gen-memory is not installed. Run: bun add epub-gen-memory";
+    throw "Could not export to EPUB: epub-gen-memory is not installed in this build. From a source checkout run `bun install --frozen-lockfile --ignore-scripts` (or `bun add epub-gen-memory`), or reinstall Ashlr MD.";
   }
 
   const dest = await exportDestination(outputPath, opts, title, "epub", "EPUB eBook");
@@ -1114,6 +1120,11 @@ export async function exportEpub(
  * @param title      The document's `<title>`, when given.
  * @returns          A complete, standalone HTML document string.
  */
+function unknownProfileError(profileId: string): string {
+  const valid = EXPORT_PROFILES.map((p) => p.id).join(", ");
+  return `Unknown export profile: "${profileId}". Choose one of: ${valid}.`;
+}
+
 export function buildExportHtml(
   profileId: ExportProfileId,
   content?: string,
@@ -1121,7 +1132,7 @@ export function buildExportHtml(
 ): string {
   const profile = findProfile(profileId);
   if (!profile) {
-    throw `Unknown export profile: "${profileId}"`;
+    throw unknownProfileError(profileId);
   }
 
   // Capture body HTML — either from caller or from the live DOM.
@@ -1351,7 +1362,7 @@ export async function exportWithProfile(
   title: string,
 ): Promise<boolean> {
   const profile = findProfile(profileId);
-  if (!profile) throw `Unknown export profile: "${profileId}"`;
+  if (!profile) throw unknownProfileError(profileId);
   await waitForRenderedContent();
   await fontsForMath();
 

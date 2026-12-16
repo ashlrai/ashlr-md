@@ -529,11 +529,22 @@ pub fn setup(args: &[String]) -> (String, String, i32) {
             "--json" => json = true,
             "--help" | "-h" => return (SETUP_HELP.to_string(), String::new(), 0),
             other => {
+                let norm = format!("--{}", other.trim_start_matches('-').to_ascii_lowercase());
+                let hint = match crate::closest::closest(
+                    &norm,
+                    &["--local", "--json", "--help", "--debug"],
+                    str::to_string,
+                ) {
+                    Some(near) => format!(
+                        "Did you mean `{near}`? Run `mdopener-mcp setup --local` (or `mdopener-mcp setup --help`)."
+                    ),
+                    None => "Run `mdopener-mcp setup --local` to inspect local model servers, or `mdopener-mcp setup --help` for options.".to_string(),
+                };
                 return (
                     String::new(),
-                    format!("mdopener-mcp setup: unknown argument `{other}`\n{SETUP_HELP}"),
+                    format!("mdopener-mcp setup: unknown argument `{other}`\n{hint}\n{SETUP_HELP}"),
                     2,
-                )
+                );
             }
         }
     }
@@ -966,5 +977,10 @@ mod tests {
             err.contains("downloads nothing and writes nothing"),
             "{err}"
         );
+        assert!(err.contains("`mdopener-mcp setup --local`"), "{err}");
+
+        let (_, typo_err, code) = setup(&["--loacl".into()]);
+        assert_eq!(code, 2);
+        assert!(typo_err.contains("Did you mean `--local`?"), "{typo_err}");
     }
 }

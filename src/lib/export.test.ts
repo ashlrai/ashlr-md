@@ -968,7 +968,9 @@ describe("exportPdf", () => {
       return iframe;
     });
 
-    await expect(exportPdf("No doc")).rejects.toMatch("print frame");
+    await expect(exportPdf("No doc")).rejects.toMatch(
+      /print frame.*export as HTML and print from your browser/,
+    );
     vi.restoreAllMocks();
   });
 });
@@ -1362,9 +1364,9 @@ describe("buildExportHtml — notion-html profile", () => {
     expect(html).not.toContain("Document Title");
   });
 
-  it("throws for an unknown profile id", () => {
+  it("throws for an unknown profile id and lists valid choices", () => {
     expect(() => buildExportHtml("bad-profile" as ExportProfileId)).toThrow(
-      /Unknown export profile/,
+      /Unknown export profile: "bad-profile"\. Choose one of: .*notion-html.*slack-html.*email-html/,
     );
   });
 });
@@ -2168,7 +2170,9 @@ describe("exportEpub", () => {
       throw new Error("module not found");
     });
     const { exportEpub: fresh } = await import("./export");
-    await expect(fresh("Missing")).rejects.toMatch("epub-gen-memory is not installed");
+    await expect(fresh("Missing")).rejects.toMatch(
+      /Could not export to EPUB: epub-gen-memory is not installed.*bun install --frozen-lockfile --ignore-scripts/,
+    );
     vi.resetModules();
   });
 
@@ -2247,7 +2251,7 @@ describe("exportEpub", () => {
     }));
     const { exportEpub: badPayload } = await import("./export");
     await expect(badPayload("BadPayload")).rejects.toThrow(
-      /unsupported binary payload/i,
+      /unsupported binary payload.*export as HTML instead/i,
     );
   });
 
