@@ -14,7 +14,9 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::agent_setup::{resolve_sidecar_binary, sidecar_file_name};
+use crate::agent_setup::{
+    posix_single_quote, resolve_sidecar_binary, sidecar_file_name,
+};
 
 /// Attempt to install the `mdopen` sidecar as a CLI tool on `$PATH`.
 ///
@@ -25,21 +27,37 @@ pub fn install_cli(app: tauri::AppHandle) -> Result<String, String> {
     let sidecar_path = PathBuf::from(resolve_sidecar_binary(&app, "mdopen")?);
     let file_name = sidecar_file_name("mdopen");
 
+    let mut refused = Vec::new();
     for &dir_str in install_dirs(cfg!(windows)) {
         let dir = expand_tilde(dir_str);
         match try_install(&sidecar_path, &dir, &file_name) {
             Ok(dest) => return Ok(dest.to_string_lossy().into_owned()),
-            Err(_) => continue,
+            Err(e) => refused.push(format!("{}: {e}", dir.display())),
         }
     }
 
-    Err(if cfg!(windows) {
-        "Could not install mdopen: ~/.local/bin is not writable.".to_string()
+    Err(install_failed(&sidecar_path, &file_name, &refused))
+}
+
+/// The error when no candidate directory took the install: each one with why
+/// it refused, and the exact command that finishes it by hand. It used to
+/// hold a literal `$(path to sidecar)` placeholder, which named nothing.
+fn install_failed(sidecar: &Path, file_name: &str, refused: &[String]) -> String {
+    let dirs = refused.join("; ");
+    if cfg!(windows) {
+        format!(
+            "Could not install mdopen ({dirs}). Copy {} into a folder on your PATH, \
+             then run `mdopen --help` to check it.",
+            sidecar.display()
+        )
     } else {
-        "Could not install mdopen: neither /usr/local/bin nor ~/.local/bin is writable. \
-         Try: sudo cp \"$(path to sidecar)\" /usr/local/bin/mdopen"
-            .to_string()
-    })
+        format!(
+            "Could not install mdopen ({dirs}). To install it anyway, run \
+             `sudo install -m 755 {} /usr/local/bin/{file_name}`, then check \
+             `mdopen --help`.",
+            posix_single_quote(&sidecar.to_string_lossy())
+        )
+    }
 }
 
 /// Candidate install directories, in preference order. `/usr/local/bin` is a
@@ -98,6 +116,32 @@ mod tests {
     fn windows_skips_the_unix_system_dir() {
         assert_eq!(install_dirs(true), ["~/.local/bin"]);
         assert_eq!(install_dirs(false), ["/usr/local/bin", "~/.local/bin"]);
+    }
+
+    /// A refused install names each directory and why it refused, then gives
+    /// the real command with the actual sidecar path — the old message held a
+    /// literal `$(path to sidecar)` placeholder, which named nothing.
+    #[test]
+    fn a_refused_install_names_each_dir_and_the_manual_command() {
+        let src = Path::new("/opt/Ashlr MD/bin/mdopen");
+        let refused = vec![
+            "/usr/local/bin: Permission denied (os error 13)".to_string(),
+            "/home/u/.local/bin: Read-only file system (os error 30)".to_string(),
+        ];
+        let msg = install_failed(src, "mdopen", &refused);
+        assert!(msg.starts_with("Could not install mdopen ("), "{msg}");
+        assert!(msg.contains("/usr/local/bin: Permission denied"), "{msg}");
+        assert!(msg.contains("/home/u/.local/bin: Read-only"), "{msg}");
+        if cfg!(windows) {
+            assert!(msg.contains("Copy /opt/Ashlr MD/bin/mdopen"), "{msg}");
+            assert!(msg.contains("folder on your PATH"), "{msg}");
+        } else {
+            assert!(
+                msg.contains("sudo install -m 755 '/opt/Ashlr MD/bin/mdopen' /usr/local/bin/mdopen"),
+                "{msg}"
+            );
+            assert!(msg.ends_with("`mdopen --help`."), "{msg}");
+        }
     }
 
     #[test]

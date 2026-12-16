@@ -3905,7 +3905,8 @@ mod tests {
         assert_eq!(listed[1]["path"], canon(&big));
         assert_eq!(
             listed[1]["reason"],
-            "it is 16.0 MiB, more than the 16 MiB a document may be"
+            "it is 16.0 MiB, more than the 16 MiB a document may be. \
+             Split it into smaller files, then try again."
         );
         let utf16 = listed[2]["reason"].as_str().unwrap();
         assert!(utf16.starts_with("it is UTF-16 text, not UTF-8."), "{body}");

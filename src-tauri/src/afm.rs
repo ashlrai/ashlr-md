@@ -229,7 +229,13 @@ mod macos {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit()) // forward Swift stderr to Tauri's stderr
             .spawn()
-            .map_err(|e| format!("Failed to spawn mdopener-afm: {e}"))?;
+            .map_err(|e| {
+                format!(
+                    "Could not start mdopener-afm ({}): {e}. Reinstall Ashlr MD, \
+                     then try again.",
+                    bin.display()
+                )
+            })?;
 
         let stdin = child.stdin.take().ok_or("sidecar has no stdin")?;
         let stdout_raw = child.stdout.take().ok_or("sidecar has no stdout")?;
@@ -239,10 +245,16 @@ mod macos {
         let mut init_line = String::new();
         stdout
             .read_line(&mut init_line)
-            .map_err(|e| format!("Failed to read sidecar init line: {e}"))?;
+            .map_err(|e| {
+                format!("mdopener-afm ended before it answered: {e}. Reinstall Ashlr MD, then try again.")
+            })?;
 
-        let init: SidecarInit = serde_json::from_str(init_line.trim())
-            .map_err(|e| format!("Failed to parse sidecar init JSON: {e} (got: {init_line:?})"))?;
+        let init: SidecarInit = serde_json::from_str(init_line.trim()).map_err(|e| {
+            format!(
+                "mdopener-afm answered with something unreadable: {e} (got: \
+                 {init_line:?}). Reinstall Ashlr MD, then try again."
+            )
+        })?;
 
         if !init.available {
             let reason = init

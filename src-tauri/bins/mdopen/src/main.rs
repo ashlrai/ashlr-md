@@ -36,7 +36,37 @@ const CLI_DEADLINE: Duration = Duration::from_secs(10);
 /// The hook runs inside the agent's turn, so it waits less.
 const HOOK_DEADLINE: Duration = Duration::from_secs(5);
 
+/// A panic said in one plain line, instead of the default
+/// "thread 'main' panicked at …, src/…:LINE:COL" (and its backtrace under
+/// RUST_BACKTRACE): a crash message that names internals, not a next step.
+/// `RUST_BACKTRACE=1` keeps the default hook — the Rust `--debug` switch —
+/// so the full report with location and backtrace is still reachable.
+fn install_quiet_panic_hook() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::env::var_os("RUST_BACKTRACE").is_some_and(|v| v != "0") {
+            default(info);
+        } else {
+            eprintln!("mdopen: internal error: {}", panic_text(info.payload()));
+        }
+    }));
+}
+
+/// The message a `panic!` carried (`panic!("boom")` → "boom"), or "panic"
+/// for a non-string payload: no location, no backtrace.
+fn panic_text(payload: &(dyn std::any::Any + Send + 'static)) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "panic".to_string()
+    }
+}
+
 fn main() {
+    install_quiet_panic_hook();
+
     // `std::env::args` panics on an argument that is not valid UTF-8 (exit
     // 101 and a backtrace, even under `--hook`), so the arguments are read
     // as OS strings and judged here.
@@ -918,6 +948,19 @@ mod tests {
             std::fs::write(&p, "# hi\n").unwrap();
             p
         }
+    }
+
+    /// A panic is said in one line carrying its own message, without the
+    /// "thread 'main' panicked at …, src/…:LINE" location: the crash text
+    /// named internals, not a next step.
+    #[test]
+    fn a_panic_reports_its_message_not_the_location() {
+        let payload = std::panic::catch_unwind(|| panic!("a plain panic")).unwrap_err();
+        assert_eq!(panic_text(&*payload), "a plain panic");
+        let payload = std::panic::catch_unwind(|| panic!("{}", 42)).unwrap_err();
+        assert_eq!(panic_text(&*payload), "42");
+        let payload = std::panic::catch_unwind(|| std::panic::panic_any(7)).unwrap_err();
+        assert_eq!(panic_text(&*payload), "panic");
     }
 
     impl Drop for Scratch {

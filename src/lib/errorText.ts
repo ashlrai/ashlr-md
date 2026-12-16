@@ -120,3 +120,34 @@ export function readErrorReason(path: string, error: string): string {
   const lead = `Could not read ${path}: `;
   return text.startsWith(lead) ? text.slice(lead.length) : text;
 }
+
+/** `errorText(e)` without its closing period, to end a longer sentence on. */
+function noStop(e: unknown): string {
+  return errorText(e).replace(/[.\s]+$/, "");
+}
+
+/**
+ * A Tauri `listen()` that failed to register: what cannot be heard, why, and
+ * that restarting retries it — the listener stays dead until then. Used by
+ * App.tsx's startup listeners (file opens, drops, changes, renames).
+ */
+export function listenError(what: string, e: unknown): string {
+  return `Could not listen for ${what}: ${noStop(e)}. Restart Ashlr MD to try again.`;
+}
+
+/**
+ * The launch restore + open-file listener failing together (App.tsx's
+ * startup effect): nothing was restored, and a file opened from Finder lands
+ * nowhere, so the next step is opening them again.
+ */
+export function launchOpenError(e: unknown): string {
+  return `Could not restore your files or listen for file opens: ${noStop(e)}. Open them again with File > Open.`;
+}
+
+/**
+ * A command a keyboard shortcut ran that threw (globalKeys): the command is
+ * named so the failure is not a bare "a shortcut failed".
+ */
+export function commandError(title: string, e: unknown): string {
+  return `Could not run "${title}": ${errorText(e)}`;
+}

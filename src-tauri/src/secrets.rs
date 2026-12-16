@@ -15,8 +15,41 @@ use keyring::{Entry, Error as KeyringError};
 /// Service name under which all Ashlr MD secrets are grouped in the keychain.
 const SERVICE: &str = "app.mdopener.desktop";
 
+/// The OS store the keys live in, and what to check when it refuses: the
+/// name the OS gives its secure storage, and the step that most often fixes
+/// a refusal there.
+fn secret_store() -> (&'static str, &'static str) {
+    if cfg!(target_os = "macos") {
+        (
+            "the macOS Keychain",
+            "unlock the login keychain in Keychain Access, or allow Ashlr MD \
+             in the keychain prompt, then try again",
+        )
+    } else if cfg!(windows) {
+        (
+            "Windows Credential Manager",
+            "check that Credential Manager is working, then try again",
+        )
+    } else {
+        (
+            "the Secret Service",
+            "unlock or start the Secret Service (gnome-keyring or KWallet), \
+             then try again",
+        )
+    }
+}
+
+/// `e` as a user-facing failure of `verb` in the OS secret store: the raw
+/// keyring text ("Platform secure storage failure", "user canceled the
+/// operation") named nothing a person could act on, so the store and the
+/// next step are said too.
+fn store_error(verb: &str, e: &KeyringError) -> String {
+    let (store, fix) = secret_store();
+    format!("Could not {verb} in {store}: {e}. {fix}.")
+}
+
 fn entry(account: &str) -> Result<Entry, String> {
-    Entry::new(SERVICE, account).map_err(|e| format!("keychain entry error: {e}"))
+    Entry::new(SERVICE, account).map_err(|e| store_error("make an entry", &e))
 }
 
 /// Store (or overwrite) the API key for `account` in the OS keychain.
@@ -24,7 +57,7 @@ fn entry(account: &str) -> Result<Entry, String> {
 pub fn set_ai_key(account: String, key: String) -> Result<(), String> {
     entry(&account)?
         .set_password(&key)
-        .map_err(|e| format!("could not save key to keychain: {e}"))
+        .map_err(|e| store_error("save the key", &e))
 }
 
 /// Read the API key for `account`.  Returns `None` when no key is stored.
@@ -35,7 +68,7 @@ pub fn get_ai_key(account: String) -> Result<Option<String>, String> {
         // No stored key, or duplicate entries (e.g. a stale entry left by a
         // reinstall on Linux Secret Service) — treat both as "no usable key".
         Err(KeyringError::NoEntry) | Err(KeyringError::Ambiguous(_)) => Ok(None),
-        Err(e) => Err(format!("could not read key from keychain: {e}")),
+        Err(e) => Err(store_error("read the key", &e)),
     }
 }
 
@@ -45,6 +78,45 @@ pub fn delete_ai_key(account: String) -> Result<(), String> {
     match entry(&account)?.delete_credential() {
         Ok(()) => Ok(()),
         Err(KeyringError::NoEntry) | Err(KeyringError::Ambiguous(_)) => Ok(()),
-        Err(e) => Err(format!("could not delete key from keychain: {e}")),
+        Err(e) => Err(store_error("delete the key", &e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The refusal names the OS store and ends on the step that fixes it.
+    #[test]
+    fn a_store_error_names_the_store_and_the_next_step() {
+        let msg = store_error("save the key", &KeyringError::NoEntry);
+        assert!(msg.starts_with("Could not save the key in "), "{msg}");
+        assert!(msg.ends_with("then try again."), "{msg}");
+        if cfg!(target_os = "macos") {
+            assert!(msg.contains("macOS Keychain"), "{msg}");
+            assert!(msg.contains("Keychain Access"), "{msg}");
+        } else if cfg!(windows) {
+            assert!(msg.contains("Credential Manager"), "{msg}");
+        } else {
+            assert!(msg.contains("Secret Service"), "{msg}");
+            assert!(msg.contains("gnome-keyring"), "{msg}");
+        }
+    }
+
+    /// The verb is the operation that failed, not a fixed one.
+    #[test]
+    fn a_store_error_names_what_was_done() {
+        assert!(
+            store_error("read the key", &KeyringError::NoEntry)
+                .starts_with("Could not read the key in ")
+        );
+        assert!(
+            store_error("delete the key", &KeyringError::NoEntry)
+                .starts_with("Could not delete the key in ")
+        );
+        assert!(
+            store_error("make an entry", &KeyringError::NoEntry)
+                .starts_with("Could not make an entry in ")
+        );
     }
 }

@@ -58,7 +58,7 @@ pub async fn search_files(
 ) -> Result<Vec<FileSearchResult>, String> {
     tauri::async_runtime::spawn_blocking(move || search_paths(paths, query, limit))
         .await
-        .map_err(|e| format!("search failed: {e}"))
+        .map_err(|e| format!("The search could not finish ({e}). Search again to retry."))
 }
 
 #[cfg(test)]

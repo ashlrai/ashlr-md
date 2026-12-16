@@ -5528,7 +5528,8 @@ fn read_document_at(
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             format!(
-                "it is {:.1} MiB, more than the {} MiB a document may be",
+                "it is {:.1} MiB, more than the {} MiB a document may be. \
+                 Split it into smaller files, then try again.",
                 len as f64 / (1024.0 * 1024.0),
                 MAX_DOCUMENT_BYTES / (1024 * 1024)
             ),

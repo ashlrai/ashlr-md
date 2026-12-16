@@ -721,7 +721,10 @@ mod tests {
             vec![
                 Some("it is not a regular file"),
                 Some("it is not a regular file"),
-                Some("it is 16.0 MiB, more than the 16 MiB a document may be"),
+                Some(
+                    "it is 16.0 MiB, more than the 16 MiB a document may be. \
+                     Split it into smaller files, then try again.",
+                ),
                 None,
             ]
         );
