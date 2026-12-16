@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { test } from 'node:test';
+import { REPO_ROOT } from './test-kit.mjs';
 
-const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(SCRIPTS_DIR, '..');
+const ROOT = REPO_ROOT;
 
 const PKG = JSON.parse(
   readFileSync(resolve(ROOT, 'package.json'), 'utf8'),
