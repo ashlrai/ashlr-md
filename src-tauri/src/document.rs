@@ -872,6 +872,25 @@ pub fn save_pasted_image(doc_path: String, bytes: Vec<u8>, ext: String) -> Resul
     Ok(format!("assets/{name}"))
 }
 
+/// The error when the OS reports no Downloads folder (Linux without XDG
+/// user-dirs configured is the usual case): the bare "Could not find your
+/// Downloads folder." gave no way forward.
+fn downloads_missing_error() -> String {
+    "Could not find your Downloads folder. Create a Downloads folder in your home \
+     directory (on Linux, `xdg-user-dirs-update` restores the standard folders), then \
+     paste again."
+        .to_string()
+}
+
+/// The error when `pasted-1.ext` through `pasted-100000.ext` are all taken in
+/// the paste folder: it named the folder but not what to do about it.
+fn no_free_name_error(subdir: &str) -> String {
+    format!(
+        "Could not find a free filename in {subdir}/. Delete old files from that \
+         folder, then paste again."
+    )
+}
+
 /// Save a pasted clipboard image into `<Downloads>/mdopener-paste/` and return
 /// its absolute path. This backs the opt-in "downloads" paste target, which
 /// works for an unsaved document too.
@@ -881,7 +900,7 @@ pub fn save_pasted_image(doc_path: String, bytes: Vec<u8>, ext: String) -> Resul
 /// resolved target must stay under the canonical Downloads directory.
 #[tauri::command]
 pub fn save_pasted_image_to_downloads(bytes: Vec<u8>, ext: String) -> Result<String, String> {
-    let downloads = dirs::download_dir().ok_or("Could not find your Downloads folder.")?;
+    let downloads = dirs::download_dir().ok_or_else(downloads_missing_error)?;
     let (target, _) = write_pasted_image_under(
         &downloads,
         "the Downloads folder",
@@ -946,7 +965,7 @@ fn write_pasted_image_under(
         }
         n += 1;
         if n > 100_000 {
-            return Err(format!("Could not find a free filename in {subdir}/."));
+            return Err(no_free_name_error(subdir));
         }
     };
 
@@ -983,6 +1002,27 @@ pub fn open_in_obsidian(app: tauri::AppHandle, path: String) -> Result<(), Strin
 mod tests {
     use super::*;
     use std::io::Write;
+
+    /// The paste-target failures used to stop at "Could not find your
+    /// Downloads folder." and "Could not find a free filename in assets/."
+    /// with no way forward; each now says what restores the write.
+    #[test]
+    fn paste_target_errors_name_the_fix() {
+        let missing = downloads_missing_error();
+        assert!(
+            missing.starts_with("Could not find your Downloads folder."),
+            "{missing}"
+        );
+        assert!(missing.contains("Create a Downloads folder"), "{missing}");
+        assert!(missing.contains("`xdg-user-dirs-update`"), "{missing}");
+        let full = no_free_name_error("assets");
+        assert!(
+            full.starts_with("Could not find a free filename in assets/."),
+            "{full}"
+        );
+        assert!(full.contains("Delete old files"), "{full}");
+        assert!(full.contains("paste again"), "{full}");
+    }
 
     /// Image embeds checked the size from `stat` and then read the file
     /// whole: an `x.png` link to `/dev/zero` (length 0) was read until memory

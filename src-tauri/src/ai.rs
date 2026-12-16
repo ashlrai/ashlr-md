@@ -110,6 +110,100 @@ struct AnthropicStreamEvent {
 
 const OLLAMA_PREFERRED: &[&str] = &["llama3.2", "llama3.1", "qwen2.5", "mistral", "phi3"];
 
+/// The detect-ollama transport error. The bare "Ollama not reachable" said
+/// nothing to do next; this keeps that prefix (the frontend matches it) and
+/// names the fix.
+const OLLAMA_UNREACHABLE: &str = "Ollama not reachable; start it with `ollama serve`, \
+    or point OLLAMA_HOST at a running Ollama.";
+
+/// The transport error when a chat request cannot be sent to Ollama: the
+/// server stopped or OLLAMA_HOST is wrong. "Ollama request failed: error
+/// sending request" named no next step; this keeps the prefix the frontend
+/// matches and names the fix.
+fn ollama_request_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "Ollama request failed: {cause}. Check that Ollama is running (`ollama serve`) \
+         and that OLLAMA_HOST points at it."
+    )
+}
+
+/// The transport error when a request cannot be sent to Anthropic: a network
+/// or proxy problem. "Anthropic request failed: error sending request" named
+/// no next step; this keeps the prefix the frontend matches and names the
+/// next step.
+fn anthropic_request_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "Anthropic request failed: {cause}. Check your network connection and any \
+         proxy or VPN, then send the message again."
+    )
+}
+
+/// A mid-answer connection drop on a streamed reply. "Stream read error:
+/// error decoding response body" did not say the words already streamed are
+/// kept and the fix is to send again.
+fn stream_read_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "Stream read error: {cause}. The connection dropped mid-answer; send the \
+         message again."
+    )
+}
+
+/// The error when the Anthropic HTTP client cannot be built (a proxy or TLS
+/// misconfiguration): the bare "Anthropic client setup failed" pointed at
+/// nothing to check.
+fn anthropic_setup_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "Anthropic client setup failed: {cause}. Check ANTHROPIC_BASE_URL and any \
+         proxy settings, then send the message again."
+    )
+}
+
+/// The `data:` payload of an Anthropic SSE `error` event turned into a
+/// sentence: the raw JSON dump ("Anthropic stream error:
+/// {"type":"error","error":{"type":"overloaded_error",...}}") named no cause
+/// and no fix, and whatever fields the API adds reach the user only through
+/// the known `type`/`message` pair here.
+fn anthropic_stream_error(data: &str) -> String {
+    #[derive(Deserialize)]
+    struct StreamErrorBody {
+        #[serde(rename = "type")]
+        kind: Option<String>,
+        message: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct StreamError {
+        error: Option<StreamErrorBody>,
+    }
+    let parsed = serde_json::from_str::<StreamError>(data)
+        .ok()
+        .and_then(|v| v.error);
+    let (kind, message) = match parsed {
+        Some(e) => (e.kind.unwrap_or_default(), e.message.unwrap_or_default()),
+        None => (String::new(), String::new()),
+    };
+    let why = if !kind.is_empty() && !message.is_empty() {
+        format!("{kind}: {message}")
+    } else if !kind.is_empty() {
+        kind.clone()
+    } else if !message.is_empty() {
+        message
+    } else {
+        data.chars().take(200).collect()
+    };
+    // Retryable conditions say to send again; the rest (auth, invalid
+    // request) point at Settings.
+    let fix = match kind.as_str() {
+        "overloaded_error" | "rate_limit_error" | "api_error" => {
+            " Wait a moment, then send the message again."
+        }
+        "authentication_error" | "permission_error" | "not_found_error" => {
+            " Check the Anthropic API key and model in Settings."
+        }
+        _ => " Send the message again; if it keeps failing, check Settings.",
+    };
+    format!("Anthropic stream error: {why}.{fix}")
+}
+
 /// Probe Ollama (localhost:11434 unless `OLLAMA_HOST` is set).  Returns the
 /// best available model name
 /// (by OLLAMA_PREFERRED order, then first installed), or None.
@@ -129,7 +223,7 @@ async fn detect_ollama_at(base: &str) -> Result<Option<String>, String> {
         .get(format!("{base}/api/tags"))
         .send()
         .await
-        .map_err(|_| "Ollama not reachable".to_string())?;
+        .map_err(|_| OLLAMA_UNREACHABLE.to_string())?;
 
     if !resp.status().is_success() {
         return Ok(None);
@@ -234,7 +328,7 @@ async fn send_ollama_chat_gated(
         .json(body)
         .send()
         .await
-        .map_err(|e| format!("Ollama request failed: {}", e.without_url()))?;
+        .map_err(|e| ollama_request_error(e.without_url()))?;
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -277,7 +371,7 @@ async fn send_anthropic_unless_offline(
         .json(body)
         .send()
         .await
-        .map_err(|e| format!("Anthropic request failed: {}", e.without_url()))?;
+        .map_err(|e| anthropic_request_error(e.without_url()))?;
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -337,7 +431,7 @@ async fn stream_ollama(
     let mut buf: Vec<u8> = Vec::new();
 
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| format!("Stream read error: {}", e.without_url()))?;
+        let chunk = chunk.map_err(|e| stream_read_error(e.without_url()))?;
         buf.extend_from_slice(&chunk);
 
         // NDJSON — process complete lines.
@@ -397,7 +491,7 @@ async fn stream_local_inference(
     let mut stream = resp.bytes_stream();
     let mut buf: Vec<u8> = Vec::new();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| format!("Stream read error: {}", e.without_url()))?;
+        let chunk = chunk.map_err(|e| stream_read_error(e.without_url()))?;
         buf.extend_from_slice(&chunk);
         while let Some(line) = take_line(&mut buf) {
             match local_inference::parse_sse_line(&line) {
@@ -502,7 +596,7 @@ async fn stream_anthropic(
     // redirect target (x-api-key is not stripped on cross-host redirects).
     let client = local_inference::anthropic_client_builder(&base)?
         .build()
-        .map_err(|e| format!("Anthropic client setup failed: {e}"))?;
+        .map_err(anthropic_setup_error)?;
 
     // Separate system messages from user/assistant turns (Anthropic API requirement).
     let system_content: String = messages
@@ -539,7 +633,7 @@ async fn stream_anthropic(
     let mut buf: Vec<u8> = Vec::new();
 
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| format!("Stream read error: {}", e.without_url()))?;
+        let chunk = chunk.map_err(|e| stream_read_error(e.without_url()))?;
         buf.extend_from_slice(&chunk);
 
         // Process complete SSE lines.
@@ -583,7 +677,7 @@ async fn stream_anthropic(
                             return Ok(());
                         }
                         "error" => {
-                            return Err(format!("Anthropic stream error: {data}"));
+                            return Err(anthropic_stream_error(data));
                         }
                         _ => {} // ping, message_start, content_block_start, etc.
                     }
@@ -599,7 +693,82 @@ async fn stream_anthropic(
 
 #[cfg(test)]
 mod tests {
-    use super::take_line;
+    use super::{
+        anthropic_request_error, anthropic_stream_error, ollama_request_error, stream_read_error,
+        take_line, OLLAMA_UNREACHABLE,
+    };
+
+    /// Transport failures used to stop at the bare reqwest text ("error
+    /// sending request") with no next step; each now names the cause and the
+    /// command or setting that fixes it, keeping the prefixes the frontend
+    /// matches on.
+    #[test]
+    fn transport_errors_keep_their_prefixes_and_name_the_fix() {
+        assert!(OLLAMA_UNREACHABLE.starts_with("Ollama not reachable"));
+        assert!(OLLAMA_UNREACHABLE.contains("`ollama serve`"));
+        assert!(OLLAMA_UNREACHABLE.contains("OLLAMA_HOST"));
+        let m = ollama_request_error("error sending request");
+        assert!(
+            m.starts_with("Ollama request failed: error sending request"),
+            "{m}"
+        );
+        assert!(
+            m.contains("`ollama serve`") && m.contains("OLLAMA_HOST"),
+            "{m}"
+        );
+        let a = anthropic_request_error("error sending request");
+        assert!(
+            a.starts_with("Anthropic request failed: error sending request"),
+            "{a}"
+        );
+        assert!(a.contains("send the message again"), "{a}");
+        let setup = super::anthropic_setup_error("invalid proxy config");
+        assert!(
+            setup.starts_with("Anthropic client setup failed: invalid proxy config"),
+            "{setup}"
+        );
+        assert!(setup.contains("ANTHROPIC_BASE_URL"), "{setup}");
+        let s = stream_read_error("error decoding response body");
+        assert!(
+            s.starts_with("Stream read error: error decoding response body"),
+            "{s}"
+        );
+        assert!(s.contains("dropped mid-answer"), "{s}");
+        assert!(s.contains("send the message again"), "{s}");
+    }
+
+    /// An SSE `error` event used to reach the user as raw JSON
+    /// ("Anthropic stream error: {"type":"error",...}"): it is now the
+    /// error's own type and message plus a next step, and fields the API did
+    /// not define never reach the message.
+    #[test]
+    fn a_stream_error_names_the_cause_and_the_fix_not_the_json() {
+        let overloaded = anthropic_stream_error(
+            r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#,
+        );
+        assert_eq!(
+            overloaded,
+            "Anthropic stream error: overloaded_error: Overloaded. Wait a moment, then \
+             send the message again."
+        );
+        let auth = anthropic_stream_error(
+            r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key","extra":"skipped"}}"#,
+        );
+        assert!(
+            auth.contains("authentication_error: invalid x-api-key"),
+            "{auth}"
+        );
+        assert!(auth.contains("Settings"), "{auth}");
+        assert!(!auth.contains("skipped"), "{auth}");
+        assert!(!auth.contains('{'), "{auth}");
+        // An event that is not the expected JSON is bounded, not dropped.
+        let odd = anthropic_stream_error("not json at all");
+        assert!(
+            odd.starts_with("Anthropic stream error: not json at all"),
+            "{odd}"
+        );
+        assert!(odd.contains("Send the message again"), "{odd}");
+    }
 
     /// A chunk boundary inside a character used to turn it into two U+FFFD.
     #[test]

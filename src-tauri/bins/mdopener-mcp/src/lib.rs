@@ -602,6 +602,20 @@ fn lock_sessions_dir() -> Result<std::fs::File, String> {
     Ok(lock)
 }
 
+/// The error when a session file cannot be written (atomically or not): the
+/// bare "Cannot write {path}" named no next step; the sessions folder to
+/// check is its parent.
+fn session_write_error(path: &std::path::Path, cause: impl std::fmt::Display) -> String {
+    let dir = path.parent().unwrap_or(path);
+    format!(
+        "Cannot write {}: {cause}. Check that {} is writable (`ls -ld {}`) and the \
+         disk is not full, then call the tool again.",
+        path.display(),
+        dir.display(),
+        dir.display()
+    )
+}
+
 /// Persist `log` to `~/.mdopener/sessions/{session_id}.json`, creating the
 /// directory if it does not exist. The persisted log is what every reader
 /// (another server process, this one after a restart) sees, so a failed
@@ -624,7 +638,7 @@ pub fn persist_session(session_id: &str, log: &SessionLog) -> Result<(), String>
     let tmp = std::path::PathBuf::from(tmp);
     let written = private_fs::write_private_file(&tmp, json.as_bytes())
         .and_then(|()| std::fs::rename(&tmp, &path))
-        .map_err(|e| format!("Cannot write {}: {e}", path.display()));
+        .map_err(|e| session_write_error(&path, e));
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -10403,6 +10417,23 @@ mod errmsg_tests {
         assert!(parse_ollama_url("ftp://h")
             .unwrap_err()
             .contains("http://127.0.0.1:11434"));
+    }
+
+    /// A session file that cannot be written named only the path and the OS
+    /// cause ("Cannot write /x/sessions/s.json: permission denied"); it now
+    /// names the folder to check and the next step.
+    #[test]
+    fn a_session_write_failure_names_the_folder_and_the_fix() {
+        let e = session_write_error(
+            std::path::Path::new("/home/me/.mdopener/sessions/abc.json"),
+            "permission denied",
+        );
+        assert!(
+            e.starts_with("Cannot write /home/me/.mdopener/sessions/abc.json: permission denied"),
+            "{e}"
+        );
+        assert!(e.contains("`ls -ld /home/me/.mdopener/sessions`"), "{e}");
+        assert!(e.contains("call the tool again"), "{e}");
     }
 
     #[test]
