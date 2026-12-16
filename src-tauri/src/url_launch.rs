@@ -7,7 +7,10 @@
 //! deadline". A launcher is never waited on forever: on Linux `xdg-open` can
 //! fall back to a terminal browser or block until the opened app exits.
 //!
-//! This module is mirrored in `mdopener-mcp/src/launch.rs`; keep them in sync.
+//! Shared by the two CLI binaries, `mdopen` and `mdopener-mcp`, through
+//! `#[path]` (the binaries stay small, so this is not a crate of its own).
+//! It is not a module of the app: `lib.rs` does not declare it. It used to be
+//! mirrored as `mdopen/src/launch.rs` and `mdopener-mcp/src/launch.rs`.
 
 use std::io::ErrorKind;
 use std::path::Path;
@@ -259,8 +262,8 @@ mod tests {
 
     impl Scratch {
         fn new(name: &str) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("mdopen-launch-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir()
+                .join(format!("mdopener-launch-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let guard = EXEC_LOCK.lock().unwrap_or_else(|e| e.into_inner());

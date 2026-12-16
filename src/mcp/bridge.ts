@@ -45,7 +45,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
+import { debounce } from "../lib/debounce";
 import { MAX_FILES, useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
 import { useConversationStore } from "../store/memoryStore";
@@ -84,10 +85,6 @@ export async function persistSession(sessionId: string): Promise<void> {
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
 export function useMcpBridge(): void {
-  const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const vaultTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const sessionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   useEffect(() => {
     // ── 1. Subscribe to store changes and push to Rust (debounced 200 ms) ──
     const syncNow = () => {
@@ -102,10 +99,7 @@ export function useMcpBridge(): void {
       });
     };
 
-    const scheduleSync = () => {
-      if (syncTimer.current !== null) clearTimeout(syncTimer.current);
-      syncTimer.current = setTimeout(syncNow, 200);
-    };
+    const scheduleSync = debounce(syncNow, 200);
 
     const syncVaultNow = () => {
       const { watchedDir, files, truncated, scanCut, depthCut } =
@@ -126,21 +120,18 @@ export function useMcpBridge(): void {
       });
     };
 
-    const scheduleVaultSync = () => {
-      if (vaultTimer.current !== null) clearTimeout(vaultTimer.current);
-      vaultTimer.current = setTimeout(syncVaultNow, 200);
-    };
+    const scheduleVaultSync = debounce(syncVaultNow, 200);
 
+    const persistSessionDebounced = debounce(() => {
+      const { currentSessionId: sid } = useConversationStore.getState();
+      if (sid) {
+        void persistSession(sid);
+      }
+    }, 500);
     const scheduleSessionSync = () => {
       const { currentSessionId } = useConversationStore.getState();
       if (!currentSessionId) return;
-      if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
-      sessionTimer.current = setTimeout(() => {
-        const { currentSessionId: sid } = useConversationStore.getState();
-        if (sid) {
-          void persistSession(sid);
-        }
-      }, 500);
+      persistSessionDebounced();
     };
 
     const schedulePersistenceSync = () => {
@@ -199,9 +190,9 @@ export function useMcpBridge(): void {
       unsubRecent();
       unsubActivity();
       unsubConversation();
-      if (syncTimer.current !== null) clearTimeout(syncTimer.current);
-      if (vaultTimer.current !== null) clearTimeout(vaultTimer.current);
-      if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
+      scheduleSync.cancel();
+      scheduleVaultSync.cancel();
+      persistSessionDebounced.cancel();
       for (const fn of live) fn();
     };
   }, []); // Mount once — stores are singletons, no deps needed.

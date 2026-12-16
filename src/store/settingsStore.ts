@@ -4,6 +4,7 @@ import type { ExportProfileId, ExportTemplate } from "../lib/exportTemplates";
 import { ALL_PROFILE_IDS, NO_TEMPLATE_ID, newTemplateId } from "../lib/exportTemplates";
 import type { LintRuleConfig } from "../lib/mdlint";
 import type { UserSnippet } from "../lib/snippets";
+import { safeLocalStorage } from "../lib/storage";
 import { clamp, isRecord } from "../lib/values";
 import { toast } from "./toastStore";
 
@@ -307,14 +308,6 @@ export const SETTINGS_VERSION = 8;
 /** The version of the settings as last read (0: none, or not readable). */
 let fileVersion = 0;
 
-function settingsLocalStorage(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Keep settings that are not readable JSON under another key before the
  * defaults replace them, and say so. The key is `<name>.bak`, or
@@ -351,7 +344,7 @@ function keepUnreadable(ls: Storage, name: string, raw: string): string | null {
 export const settingsStorage: PersistStorage<SettingsState> = {
   getItem: (name) => {
     fileVersion = 0;
-    const ls = settingsLocalStorage();
+    const ls = safeLocalStorage();
     const raw = ls?.getItem(name) ?? null;
     if (ls == null || raw === null) return null;
     let parsed: unknown;
@@ -370,7 +363,7 @@ export const settingsStorage: PersistStorage<SettingsState> = {
     return parsed as unknown as StorageValue<SettingsState>;
   },
   setItem: (name, value) => {
-    const ls = settingsLocalStorage();
+    const ls = safeLocalStorage();
     if (!ls) return;
     const version = Math.max(value.version ?? 0, fileVersion);
     try {
@@ -380,7 +373,7 @@ export const settingsStorage: PersistStorage<SettingsState> = {
     }
   },
   removeItem: (name) => {
-    settingsLocalStorage()?.removeItem(name);
+    safeLocalStorage()?.removeItem(name);
   },
 };
 

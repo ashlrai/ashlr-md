@@ -84,6 +84,11 @@ function plainOsError(code: number, on: Platform): Plain | null {
   return null;
 }
 
+/** `e` as an Error: an Error as it is, anything else wrapped by `String(e)`. */
+export function asError(e: unknown): Error {
+  return e instanceof Error ? e : new Error(String(e));
+}
+
 /** `e` as text: a string as it is, an Error's message, else `String(e)`. */
 function rawText(e: unknown): string {
   if (typeof e === "string") return e;

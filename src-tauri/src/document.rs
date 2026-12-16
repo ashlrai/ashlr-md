@@ -1,5 +1,6 @@
 //! Document file I/O: reading and (atomically) writing Markdown files.
 
+use crate::markdown_ext::{is_markdown, MD_EXTENSIONS};
 use serde::Serialize;
 use std::path::Path;
 
@@ -384,7 +385,6 @@ pub fn filter_existing(paths: Vec<String>) -> Vec<String> {
 // Vault detection + wikilink resolution ([[target]] / ![[target]])
 // ---------------------------------------------------------------------------
 
-pub(crate) const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
 /// Cap the vault scan depth so resolution stays fast on big trees.
 const WIKILINK_MAX_DEPTH: usize = 12;
 /// Stop collecting candidates once we have this many — a safety valve on huge vaults.
@@ -589,14 +589,6 @@ fn canonical_string(p: &Path) -> Option<String> {
     p.canonicalize()
         .ok()
         .map(|c| c.to_string_lossy().into_owned())
-}
-
-/// Whether `path` has a Markdown extension ([`MD_EXTENSIONS`]), any case.
-pub(crate) fn is_markdown(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .map(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-        .unwrap_or(false)
 }
 
 /// Recursively collect files matching `wanted` (full file name when `full_name`,

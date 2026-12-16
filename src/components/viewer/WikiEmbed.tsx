@@ -15,8 +15,8 @@
  * shown via a React <img> created AFTER sanitize.
  */
 
-import { invoke } from "@tauri-apps/api/core";
 import { createContext, useContext, useEffect, useState } from "react";
+import { readImageDataUrl, readMarkdownFile } from "../../lib/ipc";
 import {
   extractSection,
   isImageTarget,
@@ -76,7 +76,7 @@ export function WikiEmbed({ target, size }: WikiEmbedProps) {
       }
       if (isImage) {
         try {
-          const dataUrl = await invoke<string>("read_image_data_url", { path });
+          const dataUrl = await readImageDataUrl(path);
           if (!cancelled) setResolved(dataUrl);
         } catch {
           if (!cancelled) setResolved(null);
@@ -84,7 +84,7 @@ export function WikiEmbed({ target, size }: WikiEmbedProps) {
         return;
       }
       try {
-        const doc = await invoke<{ content: string }>("read_markdown_file", { path });
+        const doc = await readMarkdownFile(path);
         // A text attachment has no headings or blocks to take a section of.
         const out =
           fragment && !isText ? extractSection(doc.content, fragment) : doc.content;

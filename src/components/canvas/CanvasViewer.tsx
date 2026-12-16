@@ -31,7 +31,9 @@ import {
 import { type CanvasEdit, editCanvas } from "../../lib/canvas-edit";
 import { linkOpenError } from "../../lib/docLinks";
 import { errorText } from "../../lib/errorText";
+import { readImageDataUrl, readMarkdownFile } from "../../lib/ipc";
 import { isActionEnter, isDismissEscape } from "../../lib/keymap";
+import { baseName } from "../../lib/path";
 import { extractSection, isImageTarget } from "../../lib/transclude";
 import { clamp } from "../../lib/values";
 import { resolveWikilink } from "../../lib/wikilink";
@@ -541,10 +543,10 @@ function CanvasFileNodeView({
       if (!cancelled) setAbsPath(path);
       try {
         if (isImage) {
-          const url = await invoke<string>("read_image_data_url", { path });
+          const url = await readImageDataUrl(path);
           if (!cancelled) setResolved(url);
         } else {
-          const doc = await invoke<{ content: string }>("read_markdown_file", { path });
+          const doc = await readMarkdownFile(path);
           // Honor a `#heading` / `#^block` subpath (JSON Canvas file nodes can
           // scope an embed to a section, just like ![[note#heading]]).
           const text = node.subpath
@@ -561,7 +563,7 @@ function CanvasFileNodeView({
     };
   }, [node.file, node.subpath, isImage]);
 
-  const fileName = node.file.split("/").pop() ?? node.file;
+  const fileName = baseName(node.file);
 
   return (
     <div

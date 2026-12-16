@@ -6,6 +6,9 @@ use serde_json::{json, Value};
 
 pub mod doctor_fix;
 pub mod handshake;
+// The OS URL launcher is shared with `mdopen` and the app-side convention of
+// one implementation in src-tauri/src, included here by path.
+#[path = "../../../src/url_launch.rs"]
 pub mod launch;
 pub mod local_inference_probe;
 pub mod offline;
@@ -333,6 +336,35 @@ use std::sync::{Mutex, OnceLock};
 mod mdopener_dir;
 #[path = "../../../src/private_fs.rs"]
 mod private_fs;
+// The document-read checks (identity, cap, no-follow open) and the Markdown
+// extension list are the app's own, included by path; the `pub use` keeps
+// them under their old `mdopener_mcp::*` names for the tests.
+#[allow(dead_code)]
+#[path = "../../../src/doc_read.rs"]
+mod doc_read;
+pub use doc_read::{CheckedDocument, FileIdentity, MAX_DOCUMENT_BYTES};
+#[path = "../../../src/markdown_ext.rs"]
+mod markdown_ext;
+pub use markdown_ext::MD_EXTENSIONS;
+
+/// [`doc_read::read_document_at`] for a document at [`MAX_DOCUMENT_BYTES`],
+/// refusing one larger than the cap (before reading it, and if it grows
+/// while read). `path` is a canonical path (every caller resolves it
+/// first), so on Unix a symlink in its last component is refused rather
+/// than followed, and the file opened must be the one `lstat` saw just
+/// before: a component swapped for a link in between is not followed to
+/// another file.
+pub fn read_document_file(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
+    doc_read::read_document_at(path.as_ref(), None, MAX_DOCUMENT_BYTES)
+}
+
+impl CheckedDocument {
+    /// [`read_document_file`], refusing the file unless it is the one that
+    /// was checked.
+    pub fn read(&self) -> std::io::Result<String> {
+        self.read_capped(MAX_DOCUMENT_BYTES)
+    }
+}
 
 /// A single message in a conversation session.
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -452,7 +484,7 @@ fn read_session_file(path: &std::path::Path) -> std::io::Result<String> {
         return Err(too_large(meta.len()));
     }
     let mut text = String::new();
-    open_for_read(path, false)?
+    doc_read::open_for_read(path, false)?
         .take(MAX_SESSION_FILE_BYTES + 1)
         .read_to_string(&mut text)?;
     if text.len() as u64 > MAX_SESSION_FILE_BYTES {
@@ -5333,7 +5365,7 @@ fn read_regular_file(path: impl AsRef<std::path::Path>, limit: u64) -> std::io::
     if !std::fs::metadata(path)?.is_file() {
         return Err(not_regular());
     }
-    let file = open_for_read(path, false)?;
+    let file = doc_read::open_for_read(path, false)?;
     if !file.metadata()?.is_file() {
         return Err(not_regular());
     }
@@ -5351,197 +5383,6 @@ fn read_regular_file(path: impl AsRef<std::path::Path>, limit: u64) -> std::io::
 fn not_regular() -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file")
 }
-
-/// Open `path` for reading without blocking on a FIFO (Unix `O_NONBLOCK`,
-/// which has no effect on reads of a regular file) and, with `no_follow`,
-/// without following a symlink in its last component (`O_NOFOLLOW`: such a
-/// link is refused with "it is a symbolic link"). Elsewhere a plain open.
-fn open_for_read(path: &std::path::Path, no_follow: bool) -> std::io::Result<std::fs::File> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        let mut flags = libc::O_NONBLOCK;
-        if no_follow {
-            flags |= libc::O_NOFOLLOW;
-        }
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(flags)
-            .open(path)
-            .map_err(|e| {
-                // ELOOP on Linux and macOS, EMLINK on FreeBSD.
-                let link = matches!(e.raw_os_error(), Some(libc::ELOOP) | Some(libc::EMLINK));
-                if no_follow && link {
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "it is a symbolic link (it was replaced by one after it was checked)",
-                    )
-                } else {
-                    e
-                }
-            })
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = no_follow;
-        std::fs::File::open(path)
-    }
-}
-
-/// Which file a path named when it was checked: its device and inode on
-/// Unix, compared with those of the file a read then opens. Elsewhere it
-/// carries nothing and every file matches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FileIdentity {
-    #[cfg(unix)]
-    dev: u64,
-    #[cfg(unix)]
-    ino: u64,
-}
-
-impl FileIdentity {
-    pub fn of(meta: &std::fs::Metadata) -> Self {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt as _;
-            FileIdentity {
-                dev: meta.dev(),
-                ino: meta.ino(),
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = meta;
-            FileIdentity {}
-        }
-    }
-}
-
-/// A document path that passed [`checked_document`], with the identity of
-/// the file it named then (`None` when it did not exist). Read it with
-/// [`CheckedDocument::read`], never by reopening `path` some other way.
-#[derive(Clone, Debug)]
-pub struct CheckedDocument {
-    /// The canonical path.
-    pub path: String,
-    identity: Option<FileIdentity>,
-}
-
-impl CheckedDocument {
-    /// [`read_document_file`], refusing the file unless it is the one that
-    /// was checked.
-    pub fn read(&self) -> std::io::Result<String> {
-        read_document_at(std::path::Path::new(&self.path), self.identity)
-    }
-}
-
-/// Largest document (Markdown or canvas file) a tool or resource reads from
-/// disk: the 16 MiB the app accepts in one IPC request, so nothing larger
-/// could be opened or sent to it anyway. Without it a multi-gigabyte `.md`
-/// was read whole into memory and returned whole to the agent.
-pub const MAX_DOCUMENT_BYTES: u64 = 16 * 1024 * 1024;
-
-/// [`read_regular_file`] for a document, refusing one larger than
-/// [`MAX_DOCUMENT_BYTES`] (before reading it, and if it grows while read).
-/// `path` is a canonical path (every caller resolves it first), so on Unix a
-/// symlink in its last component is refused rather than followed, and the
-/// file opened must be the one `lstat` saw just before: a component swapped
-/// for a link in between is not followed to another file.
-pub fn read_document_file(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
-    read_document_at(path.as_ref(), None)
-}
-
-/// [`read_document_file`], also requiring the opened file to be `expected`
-/// (the file a check saw) when given. The check and the read each resolve
-/// the path, so between them a final or intermediate component swapped for
-/// a symlink would otherwise be followed: `notes.md` re-pointed at
-/// `~/.ssh/id_rsa`, or the folder above it at another folder.
-fn read_document_at(
-    path: &std::path::Path,
-    expected: Option<FileIdentity>,
-) -> std::io::Result<String> {
-    use std::io::Read as _;
-    let changed = || {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "it changed after it was checked (a link or another file took its place), \
-             so it was not read",
-        )
-    };
-    #[cfg(unix)]
-    let before = std::fs::symlink_metadata(path)?;
-    #[cfg(not(unix))]
-    let before = std::fs::metadata(path)?;
-    if before.file_type().is_symlink() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "it is a symbolic link (it was replaced by one after it was checked)",
-        ));
-    }
-    if !before.is_file() {
-        return Err(not_regular());
-    }
-    let seen = FileIdentity::of(&before);
-    if expected.is_some_and(|e| e != seen) {
-        return Err(changed());
-    }
-    let file = open_for_read(path, true)?;
-    let meta = file.metadata()?;
-    if !meta.is_file() {
-        return Err(not_regular());
-    }
-    if FileIdentity::of(&meta) != seen {
-        return Err(changed());
-    }
-    let too_large = |len: u64| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            format!(
-                "it is {:.1} MiB, more than the {} MiB a document may be. \
-                 Split it into smaller files, then try again.",
-                len as f64 / (1024.0 * 1024.0),
-                MAX_DOCUMENT_BYTES / (1024 * 1024)
-            ),
-        )
-    };
-    if meta.len() > MAX_DOCUMENT_BYTES {
-        return Err(too_large(meta.len()));
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_DOCUMENT_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
-        return Err(too_large(bytes.len() as u64));
-    }
-    String::from_utf8(bytes).map_err(|e| not_utf8(e.as_bytes(), e.utf8_error().valid_up_to()))
-}
-
-/// The error for a document that is not UTF-8 text. `read_to_string` said
-/// only "stream did not contain valid UTF-8", which named neither where the
-/// problem was nor what to do about it, so a Latin-1 or UTF-16 file (as some
-/// Windows editors save) looked like a fault in the tool.
-fn not_utf8(bytes: &[u8], valid_up_to: usize) -> std::io::Error {
-    let what = if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
-        "it is UTF-16 text, not UTF-8".to_string()
-    } else {
-        let line = bytes[..valid_up_to].iter().filter(|&&b| b == b'\n').count() + 1;
-        format!(
-            "it is not UTF-8 text (byte {} is not valid UTF-8, on line {line})",
-            valid_up_to + 1
-        )
-    };
-    std::io::Error::new(
-        std::io::ErrorKind::InvalidData,
-        format!(
-            "{what}. Ashlr MD reads documents as UTF-8: convert the file to UTF-8 (for \
-             example `iconv -f WINDOWS-1252 -t UTF-8`, or save it as UTF-8 in its \
-             editor), then try again."
-        ),
-    )
-}
-
-/// Markdown extensions a path-taking read tool may open. Mirrors the app's
-/// `MD_EXTENSIONS` (src-tauri/src/document.rs).
-pub const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
 
 /// Resolve a caller-supplied path for a tool that reads a document straight
 /// from disk (no app involved), refusing anything that is not a Markdown
@@ -5597,11 +5438,7 @@ fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocumen
         .and_then(|n| n.to_str())
         .map(|n| n.starts_with('.'))
         .unwrap_or(true);
-    let markdown = p
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-        .unwrap_or(false);
+    let markdown = markdown_ext::is_markdown(p);
     // A directory used to be refused as "only Markdown documents ... can be
     // opened", which did not say what was wrong with it or what to pass.
     if p.is_dir() {
@@ -5623,10 +5460,7 @@ fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocumen
     }
     // The canonical path names no link, so on Unix it is judged without
     // following one: a link here now was put in place since it was resolved.
-    #[cfg(unix)]
-    let meta = std::fs::symlink_metadata(p);
-    #[cfg(not(unix))]
-    let meta = std::fs::metadata(p);
+    let meta = doc_read::checked_metadata(p);
     // A missing file falls through so the caller reports "No such file".
     let identity = match meta {
         Ok(meta) if meta.is_file() => Some(FileIdentity::of(&meta)),

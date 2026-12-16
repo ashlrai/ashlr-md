@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { useAgentEditStore } from "../editor/agentEditMode";
 import { errorText } from "../lib/errorText";
+import { type MarkdownFile, readMarkdownFile } from "../lib/ipc";
 import {
   apply,
   type CursorPosition,
@@ -20,21 +21,6 @@ import { isMissingFileError, useRecentStore } from "./recentStore";
 import { toast } from "./toastStore";
 
 export type ViewMode = "read" | "edit" | "source";
-
-interface MarkdownFile {
-  path: string;
-  file_name: string;
-  content: string;
-  size: number;
-  /** What the read saw; handed back to `write_markdown_file` as `expected`. */
-  version?: string;
-  /** `path` with links resolved: which file this is (see {@link fileKey}). */
-  canonical_path?: string;
-  /** The file's filesystem ignores case. */
-  case_insensitive?: boolean;
-  /** The file's filesystem ignores Unicode normalization (macOS). */
-  normalization_insensitive?: boolean;
-}
 
 /**
  * What identifies the file a read named, to find its tab: the canonical path,
@@ -92,7 +78,7 @@ export function tabHoldsPath(
  */
 export async function pathNamesFile(key: string, path: string): Promise<boolean> {
   try {
-    return fileKey(await invoke<MarkdownFile>("read_markdown_file", { path })) === key;
+    return fileKey(await readMarkdownFile(path)) === key;
   } catch {
     return false;
   }
@@ -441,7 +427,7 @@ function recheckDisk(
   path: string,
 ) {
   const read = nextDiskRead();
-  invoke<MarkdownFile>("read_markdown_file", { path })
+  readMarkdownFile(path)
     .then((file) => {
       const cur = get();
       if (read === diskReads && cur.activeId === id && cur.path === path) {
@@ -616,7 +602,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const inPlace = !opts?.keepViewOnError;
     if (inPlace) set({ isLoading: true, error: null });
     try {
-      const file = await invoke<MarkdownFile>("read_markdown_file", { path });
+      const file = await readMarkdownFile(path);
       const key = fileKey(file);
       // The same file by another path (a link, `..`, other case on a
       // filesystem that ignores it): switch to its tab, as for its own path.
@@ -957,7 +943,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const destPath = dest;
     const readDest = async (): Promise<MarkdownFile | null> => {
       try {
-        return await invoke<MarkdownFile>("read_markdown_file", { path: destPath });
+        return await readMarkdownFile(destPath);
       } catch {
         // Not there yet (or unreadable): the path as given will do.
         return null;
@@ -1132,7 +1118,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     await get().refreshFromDisk(to);
     // Found again by its canonical path, as a read names it (see fileKey).
     try {
-      const file = await invoke<MarkdownFile>("read_markdown_file", { path: to });
+      const file = await readMarkdownFile(to);
       const key = fileKey(file);
       set((now) => ({
         tabs: now.tabs.map((t) =>
@@ -1156,7 +1142,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     if (get().path !== path) return;
     const read = nextDiskRead();
     try {
-      const file = await invoke<MarkdownFile>("read_markdown_file", { path });
+      const file = await readMarkdownFile(path);
       // A later read answers for a later change (see nextDiskRead).
       if (read !== diskReads) return;
       if (get().path === path)

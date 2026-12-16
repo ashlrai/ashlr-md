@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import {
   createElement,
   isValidElement,
@@ -24,6 +23,7 @@ import {
   resolveLinkTarget,
   scrollToFragment,
 } from "../../lib/docLinks";
+import { readImageDataUrl } from "../../lib/ipc";
 import { useMathReady } from "../../lib/math";
 import { smoothScrollBehavior } from "../../lib/motion";
 import type { OtOperation } from "../../lib/ot";
@@ -178,7 +178,7 @@ function MarkdownImage({
   useEffect(() => {
     if (source.kind !== "local") return;
     let cancelled = false;
-    invoke<string>("read_image_data_url", { path: source.path })
+    readImageDataUrl(source.path)
       .then((url) => {
         if (!cancelled) setLocal({ path: source.path, url });
       })

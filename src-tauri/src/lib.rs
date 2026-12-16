@@ -25,6 +25,7 @@ mod local_inference_gate;
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub use local_inference::{anthropic_client_builder, client_builder as local_client_builder};
+mod markdown_ext;
 mod markdown_lines;
 mod mdopener_dir;
 mod private_fs;

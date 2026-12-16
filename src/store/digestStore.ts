@@ -8,10 +8,10 @@
  * runs fully locally by default (Apple FM / Ollama), no data egress.
  */
 
-import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { detectProvider, getCachedProvider } from "../ai/registry";
 import { listMarkdownFiles, type MdFileInfo } from "../lib/activity";
+import { readMarkdownFile } from "../lib/ipc";
 import { useActivityStore } from "./activityStore";
 
 const MAX_FILES = 8;
@@ -52,9 +52,7 @@ async function summarize(files: MdFileInfo[], signal: AbortSignal): Promise<stri
   const parts: string[] = [];
   for (const f of shown) {
     try {
-      const file = await invoke<{ content: string }>("read_markdown_file", {
-        path: f.path,
-      });
+      const file = await readMarkdownFile(f.path);
       parts.push(`## ${f.name}\n${file.content.slice(0, MAX_CHARS_PER_FILE)}`);
     } catch {
       // Skip unreadable files.

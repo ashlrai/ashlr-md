@@ -28,41 +28,22 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::time::Duration;
 
+// The OS URL launcher, the panic/stdout output helpers and the Markdown
+// extension check are the app's own files in src-tauri/src, included by
+// path (the convention for code the binaries share with the app).
+#[path = "../../../src/cli_output.rs"]
+mod cli_output;
 mod ipc;
+#[path = "../../../src/url_launch.rs"]
 mod launch;
+#[path = "../../../src/markdown_ext.rs"]
+mod markdown_ext;
+use cli_output::{install_quiet_panic_hook, print_stdout};
 
 /// How long the CLI waits for the OS launcher before reporting "not confirmed".
 const CLI_DEADLINE: Duration = Duration::from_secs(10);
 /// The hook runs inside the agent's turn, so it waits less.
 const HOOK_DEADLINE: Duration = Duration::from_secs(5);
-
-/// A panic said in one plain line, instead of the default
-/// "thread 'main' panicked at …, src/…:LINE:COL" (and its backtrace under
-/// RUST_BACKTRACE): a crash message that names internals, not a next step.
-/// `RUST_BACKTRACE=1` keeps the default hook — the Rust `--debug` switch —
-/// so the full report with location and backtrace is still reachable.
-fn install_quiet_panic_hook() {
-    let default = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if std::env::var_os("RUST_BACKTRACE").is_some_and(|v| v != "0") {
-            default(info);
-        } else {
-            eprintln!("mdopen: internal error: {}", panic_text(info.payload()));
-        }
-    }));
-}
-
-/// The message a `panic!` carried (`panic!("boom")` → "boom"), or "panic"
-/// for a non-string payload: no location, no backtrace.
-fn panic_text(payload: &(dyn std::any::Any + Send + 'static)) -> String {
-    if let Some(s) = payload.downcast_ref::<&str>() {
-        (*s).to_string()
-    } else if let Some(s) = payload.downcast_ref::<String>() {
-        s.clone()
-    } else {
-        "panic".to_string()
-    }
-}
 
 fn main() {
     install_quiet_panic_hook();
@@ -154,24 +135,6 @@ fn main() {
             }
             eprintln!("mdopen: {msg}");
             process::exit(1);
-        }
-    }
-}
-
-/// Write `text` to stdout and return the exit status. `print!` panicked
-/// when stdout could not be written (exit 101 and a backtrace): a reader
-/// that closed early (`mdopen --help | head -1`) is not an error, so that
-/// exits 0 in silence, and any other failure (a full disk) is reported on
-/// stderr with exit 1.
-fn print_stdout(text: &str) -> i32 {
-    use std::io::Write as _;
-    let mut out = std::io::stdout().lock();
-    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
-        Ok(()) => 0,
-        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => 0,
-        Err(e) => {
-            eprintln!("mdopen: cannot write to stdout: {e}");
-            1
         }
     }
 }
@@ -424,17 +387,17 @@ fn resolve_file_in(target: &str, home: Option<&Path>) -> Result<PathBuf, String>
     if !p.is_file() {
         return Err(format!("{target:?} is not a regular file (a socket, device or pipe?); pass a Markdown file, or pipe its text in with `cat notes.md | mdopen -`"));
     }
-    if !is_markdown_document_name(&p) {
+    if !markdown_ext::is_markdown_document_name(&p) {
         // `notes.md` linking to `.env` used to be called "not a Markdown
         // document" by its own, Markdown, name; the error names the target.
-        let what = if is_markdown_document_name(Path::new(target)) {
+        let what = if markdown_ext::is_markdown_document_name(Path::new(target)) {
             format!("{target:?} links to {}, which", p.display())
         } else {
             format!("{target:?}")
         };
         // `.plan.md` used to be called "not a Markdown document" too, though
         // its extension is; what stops it is the leading dot.
-        if has_markdown_extension(&p) {
+        if markdown_ext::is_markdown(&p) {
             return Err(format!(
                 "{what} is a dotfile: Ashlr MD does not open files whose names start \
                  with \".\". Rename it without the leading dot to open it"
@@ -442,7 +405,7 @@ fn resolve_file_in(target: &str, home: Option<&Path>) -> Result<PathBuf, String>
         }
         return Err(format!(
             "{what} is not a Markdown document: Ashlr MD opens .{} files that are not dotfiles",
-            MD_EXTENSIONS.join(", .")
+            markdown_ext::MD_EXTENSIONS.join(", .")
         ));
     }
     Ok(p)
@@ -482,25 +445,6 @@ fn home_relative(target: &str, home: Option<&Path>) -> Option<PathBuf> {
         home.join(rest)
     })
 }
-
-/// Whether the (resolved) path's file name is one the app opens: a Markdown
-/// extension and not a dotfile.
-fn is_markdown_document_name(p: &Path) -> bool {
-    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    has_markdown_extension(p) && !name.starts_with('.')
-}
-
-/// Whether the path's file name has a Markdown extension (dotfile or not).
-fn has_markdown_extension(p: &Path) -> bool {
-    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-}
-
-/// Extensions the app opens (mirrors `MD_EXTENSIONS` in src-tauri/src/document.rs).
-const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
 
 /// Read stdin into a temp `.md` file and return its path.
 fn read_stdin_to_temp() -> PathBuf {
@@ -821,11 +765,7 @@ fn hook_target(input: &str) -> Option<PathBuf> {
     if path.is_empty() {
         return None;
     }
-    let lower = path.to_ascii_lowercase();
-    let is_md = [".md", ".markdown", ".mdown", ".mkd", ".mdx"]
-        .iter()
-        .any(|e| lower.ends_with(e));
-    if !is_md {
+    if !markdown_ext::is_markdown(Path::new(path)) {
         return None;
     }
     let mut p = PathBuf::from(path);
@@ -839,7 +779,8 @@ fn hook_target(input: &str) -> Option<PathBuf> {
     // file, used to be handed to the app, which refuses it.
     let abs = std::fs::canonicalize(&p).ok()?;
     // Not UTF-8 once resolved: the app would get a lossy path naming no file.
-    (abs.to_str().is_some() && abs.is_file() && is_markdown_document_name(&abs)).then_some(abs)
+    (abs.to_str().is_some() && abs.is_file() && markdown_ext::is_markdown_document_name(&abs))
+        .then_some(abs)
 }
 
 /// Whether a payload's `tool_response` says the tool failed: an object with
@@ -925,6 +866,7 @@ EXIT STATUS:
 
 #[cfg(test)]
 mod tests {
+    use super::cli_output::panic_text;
     use super::*;
 
     fn args(a: &[&str]) -> Vec<String> {

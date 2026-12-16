@@ -11,6 +11,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { AIErrorInfo } from "../ai/errors";
 import type { AICapabilities } from "../ai/types";
+import { readJson, writeJson } from "../lib/storage";
 import { uniqueId } from "../lib/uniqueId";
 
 /** Keychain account label for the Anthropic key (see secrets.rs `SERVICE`). */
@@ -33,29 +34,18 @@ async function persistKeyToKeychain(key: string | null): Promise<boolean> {
 
 /** Read a legacy plaintext key from the old persisted blob WITHOUT removing it. */
 function peekLegacyKey(): string | null {
-  try {
-    const raw = localStorage.getItem("mdopener-ai");
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { state?: { apiKey?: unknown } };
-    const legacy = parsed?.state?.apiKey;
-    return typeof legacy === "string" && legacy.length > 0 ? legacy : null;
-  } catch {
-    return null;
-  }
+  const parsed = readJson("mdopener-ai") as { state?: { apiKey?: unknown } } | null;
+  const legacy = parsed?.state?.apiKey;
+  return typeof legacy === "string" && legacy.length > 0 ? legacy : null;
 }
 
 /** Strip the legacy plaintext key from localStorage (only after it's safe). */
 function clearLegacyKey(): void {
-  try {
-    const raw = localStorage.getItem("mdopener-ai");
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as { state?: { apiKey?: unknown } };
-    if (parsed?.state && "apiKey" in parsed.state) {
-      delete parsed.state.apiKey;
-      localStorage.setItem("mdopener-ai", JSON.stringify(parsed));
-    }
-  } catch {
-    // Malformed blob — nothing to clear.
+  const parsed = readJson("mdopener-ai") as { state?: { apiKey?: unknown } } | null;
+  if (parsed?.state && "apiKey" in parsed.state) {
+    delete parsed.state.apiKey;
+    // Malformed blob (or full storage) — nothing to clear.
+    writeJson("mdopener-ai", parsed);
   }
 }
 

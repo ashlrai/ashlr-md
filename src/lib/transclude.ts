@@ -10,6 +10,7 @@
  */
 
 import { atxHeadings, markdownLines } from "./outline";
+import { extName } from "./path";
 import { escapeRegExp } from "./regex";
 
 /** Split a wikilink target into its file part and `#fragment` (without the #). */
@@ -77,9 +78,7 @@ export const IMAGE_EXTENSIONS = [
 
 /** True if `file` names an image we should embed as an `<img>`. */
 export function isImageTarget(file: string): boolean {
-  const dot = file.lastIndexOf(".");
-  if (dot < 0) return false;
-  return IMAGE_EXTENSIONS.includes(file.slice(dot + 1).toLowerCase());
+  return IMAGE_EXTENSIONS.includes(extName(file));
 }
 
 /**
@@ -91,7 +90,5 @@ export const PLAIN_TEXT_EXTENSIONS = ["txt", "text", "csv", "tsv"];
 
 /** True if `file` names a plain-text attachment ({@link PLAIN_TEXT_EXTENSIONS}). */
 export function isPlainTextTarget(file: string): boolean {
-  const dot = file.lastIndexOf(".");
-  if (dot < 0) return false;
-  return PLAIN_TEXT_EXTENSIONS.includes(file.slice(dot + 1).toLowerCase());
+  return PLAIN_TEXT_EXTENSIONS.includes(extName(file));
 }

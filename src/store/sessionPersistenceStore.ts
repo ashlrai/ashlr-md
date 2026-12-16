@@ -26,6 +26,8 @@
  * swallowed with a console.warn so the app continues running offline.
  */
 
+import { debounce } from "../lib/debounce";
+import { safeSessionStorage } from "../lib/storage";
 import { isRecord } from "../lib/values";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -148,7 +150,7 @@ export function sessionStorageKey(path: string): string {
 export function saveSnapshot(snapshot: SessionSnapshot): void {
   try {
     const key = sessionStorageKey(snapshot.path);
-    sessionStorage.setItem(key, JSON.stringify(snapshot));
+    safeSessionStorage()?.setItem(key, JSON.stringify(snapshot));
   } catch (e) {
     console.warn("[sessionPersistenceStore] saveSnapshot failed:", e);
   }
@@ -161,7 +163,7 @@ export function saveSnapshot(snapshot: SessionSnapshot): void {
 export function loadSnapshot(path: string): SessionSnapshot | null {
   try {
     const key = sessionStorageKey(path);
-    const raw = sessionStorage.getItem(key);
+    const raw = safeSessionStorage()?.getItem(key);
     if (!raw) return null;
     return parseSessionSnapshot(JSON.parse(raw));
   } catch (e) {
@@ -175,7 +177,7 @@ export function loadSnapshot(path: string): SessionSnapshot | null {
  */
 export function clearSnapshot(path: string): void {
   try {
-    sessionStorage.removeItem(sessionStorageKey(path));
+    safeSessionStorage()?.removeItem(sessionStorageKey(path));
   } catch {
     // non-fatal
   }
@@ -186,47 +188,20 @@ export function clearSnapshot(path: string): void {
  */
 export function clearAllSnapshots(): void {
   try {
+    const ss = safeSessionStorage();
+    if (!ss) return;
     const keysToRemove: string[] = [];
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const k = sessionStorage.key(i);
+    for (let i = 0; i < ss.length; i++) {
+      const k = ss.key(i);
       if (k?.startsWith(SS_KEY_PREFIX)) keysToRemove.push(k);
     }
-    for (const k of keysToRemove) sessionStorage.removeItem(k);
+    for (const k of keysToRemove) ss.removeItem(k);
   } catch {
     // non-fatal
   }
 }
 
-// ── Debounce helper ───────────────────────────────────────────────────────────
-
-/**
- * Returns a debounced wrapper around `fn` with `wait` ms delay.
- * Exported so tests can spy on / verify debounce behaviour.
- */
-export type Debounced<Args extends unknown[]> = ((...args: Args) => void) & {
-  cancel: () => void;
-};
-
-export function debounce<Args extends unknown[]>(
-  fn: (...args: Args) => void,
-  wait: number,
-): Debounced<Args> {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const debounced = ((...args: Args) => {
-    if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      fn(...args);
-    }, wait);
-  }) as Debounced<Args>;
-  debounced.cancel = () => {
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
-  };
-  return debounced;
-}
-
-/** Debounced (300 ms) version of saveSnapshot. */
+/** Debounced (300 ms) version of saveSnapshot (debounce is lib/debounce.ts). */
 export const saveSnapshotDebounced = debounce(saveSnapshot, 300);
 
 // ── IndexedDB helpers ─────────────────────────────────────────────────────────

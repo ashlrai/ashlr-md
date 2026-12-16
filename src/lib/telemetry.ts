@@ -7,6 +7,8 @@
 // Designed for the Settings dashboard to show the user which AI tier was
 // picked most often, average response latencies, and error rates.
 
+import { readJson, safeLocalStorage, writeJson } from "./storage";
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -47,32 +49,23 @@ export const METRICS_STORAGE_KEY = "mdopener-provider-metrics";
 
 /** Load the current metrics from localStorage, or return an empty scaffold. */
 export function loadMetrics(): ProviderMetrics {
-  try {
-    const raw = localStorage.getItem(METRICS_STORAGE_KEY);
-    if (!raw) return emptyMetrics();
-    const parsed = JSON.parse(raw) as Partial<ProviderMetrics>;
-    if (parsed.version !== 1 || typeof parsed.providers !== "object") {
-      return emptyMetrics();
-    }
-    return parsed as ProviderMetrics;
-  } catch {
+  const parsed = readJson(METRICS_STORAGE_KEY) as Partial<ProviderMetrics> | null;
+  if (parsed == null || parsed.version !== 1 || typeof parsed.providers !== "object") {
     return emptyMetrics();
   }
+  return parsed as ProviderMetrics;
 }
 
 /** Persist metrics to localStorage. */
 export function saveMetrics(metrics: ProviderMetrics): void {
-  try {
-    localStorage.setItem(METRICS_STORAGE_KEY, JSON.stringify(metrics));
-  } catch {
-    // Storage quota exceeded or unavailable — skip silently.
-  }
+  // Storage quota exceeded or unavailable — skip silently.
+  writeJson(METRICS_STORAGE_KEY, metrics);
 }
 
 /** Clear all stored metrics. */
 export function clearMetrics(): void {
   try {
-    localStorage.removeItem(METRICS_STORAGE_KEY);
+    safeLocalStorage()?.removeItem(METRICS_STORAGE_KEY);
   } catch {
     // Unavailable — ignore.
   }

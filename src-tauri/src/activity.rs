@@ -12,7 +12,7 @@
 //! Hidden files/dirs (dotfiles), `node_modules`, `.git`, and any file whose
 //! name ends with `.mdopener.tmp` are silently ignored.
 
-use crate::document::is_markdown;
+use crate::markdown_ext::is_markdown;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use std::collections::HashMap;

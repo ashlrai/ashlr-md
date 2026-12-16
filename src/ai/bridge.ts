@@ -3,6 +3,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { asError } from "../lib/errorText";
 import { recordAbort, recordFailure, recordSuccess } from "../lib/telemetry";
 import { uniqueId } from "../lib/uniqueId";
 import { useAIStore } from "../store/aiStore";
@@ -228,7 +229,7 @@ function streamViaEvents(
     function fail(err: unknown) {
       finish(() => {
         recordFailure(providerId, tier);
-        reject(err instanceof Error ? err : new Error(String(err)));
+        reject(asError(err));
       });
     }
 

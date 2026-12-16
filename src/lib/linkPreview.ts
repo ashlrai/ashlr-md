@@ -20,8 +20,8 @@
  * creating the target file then re-hovering picks it up.
  */
 
-import { invoke } from "@tauri-apps/api/core";
 import { linkTarget, resolveLinkTarget } from "./docLinks";
+import { readMarkdownFile } from "./ipc";
 import { atxHeadings, markdownLines } from "./outline";
 import { splitFragment } from "./transclude";
 
@@ -194,9 +194,7 @@ export async function resolveLinkPreview(
   const resolvedPath = target.path;
 
   try {
-    const doc = await invoke<{ content: string }>("read_markdown_file", {
-      path: resolvedPath,
-    });
+    const doc = await readMarkdownFile(resolvedPath);
     const snippet = extractPreviewSnippet(doc.content);
     const result: LinkPreviewResult = { kind: "internal", snippet, resolvedPath };
     cache.set(cacheKey, { value: result, at: Date.now() });

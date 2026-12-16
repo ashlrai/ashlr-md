@@ -23,7 +23,7 @@
 import GithubSlugger from "github-slugger";
 import { readErrorReason } from "./errorText";
 import { smoothScrollBehavior } from "./motion";
-import { baseName } from "./path";
+import { baseName, extName } from "./path";
 import { resolveWikilink } from "./wikilink";
 
 /** Extensions of documents a link may open in a tab. */
@@ -179,8 +179,8 @@ const FILE_EXT = new Set([
 function isBareName(rel: string): boolean {
   const last = rel.split(/[\\/]/).pop() ?? "";
   if (last === "") return false;
-  const dot = last.lastIndexOf(".");
-  return dot <= 0 || !FILE_EXT.has(last.slice(dot + 1).toLowerCase());
+  const ext = extName(last);
+  return ext === "" || !FILE_EXT.has(ext);
 }
 
 /**

@@ -2,6 +2,7 @@
 // available provider.  Order: Tier 0 (Apple FM stub) → Tier 1 (Ollama) →
 // Tier 2 (Anthropic BYO key) → Tier 3 (hosted stub) → NoOp.
 
+import { asError } from "../lib/errorText";
 import {
   afmGenerateStream,
   aiGenerateStream,
@@ -69,7 +70,7 @@ class AppleFMProvider implements AIProvider {
         flush();
       })
       .catch((e) => {
-        error = e instanceof Error ? e : new Error(String(e));
+        error = asError(e);
         done = true;
         flush();
       });
@@ -149,7 +150,7 @@ class OllamaProvider implements AIProvider {
         flush();
       })
       .catch((e) => {
-        error = e instanceof Error ? e : new Error(String(e));
+        error = asError(e);
         done = true;
         flush();
       });
@@ -236,7 +237,7 @@ class LocalInferenceProvider implements AIProvider {
         flush();
       })
       .catch((e) => {
-        error = e instanceof Error ? e : new Error(String(e));
+        error = asError(e);
         done = true;
         flush();
       });
@@ -333,7 +334,7 @@ class AnthropicProvider implements AIProvider {
         flush();
       })
       .catch((e) => {
-        error = e instanceof Error ? e : new Error(String(e));
+        error = asError(e);
         done = true;
         flush();
       });
