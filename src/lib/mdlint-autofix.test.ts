@@ -370,6 +370,23 @@ describe("invalid link in a blockquote", () => {
     expect(applyAllFixes(doc, violations)).toBe(expected);
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
+
+  it.each([
+    "\n",
+    "\r\n",
+  ])("preserves a quote marker inside a wrapped link label (%j)", (newline) => {
+    const doc = ["> Read the [release", "> guide]() before launch.", ""].join(newline);
+    const expected = ["> Read the [release", "> guide](TODO) before launch.", ""].join(
+      newline,
+    );
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
 });
 
 describe("invalid link in a heading", () => {
