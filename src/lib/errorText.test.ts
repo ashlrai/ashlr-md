@@ -212,4 +212,14 @@ describe("readErrorReason", () => {
       "document changed while it was opening",
     );
   });
+
+  it("gives the default-app banner the plain reason and next step, not the OS's words", () => {
+    // DefaultHandlerBanner shows errorText(e) for a thrown Error or a string.
+    const asError = errorText(
+      new Error("Could not set the default app: Permission denied (os error 13)"),
+    );
+    expect(asError).toContain("you do not have permission");
+    expect(asError).not.toContain("os error");
+    expect(errorText("helper failed")).toBe("helper failed");
+  });
 });

@@ -617,6 +617,11 @@ fn load_own_session(
     Ok((vec![], false))
 }
 
+/// The next step shared by every failure to use `~/.mdopener/sessions`
+/// (mdopener-mcp words its own the same way).
+const SESSIONS_DIR_FIX: &str =
+    "Check that ~/.mdopener/sessions is writable and the disk has space (`ls -ld ~/.mdopener/sessions`).";
+
 /// Hold the sessions directory's lock file while reading and rewriting a
 /// session, so the app and mdopener-mcp (which takes the same lock) never
 /// write back a stale copy over each other's appends.
@@ -627,16 +632,16 @@ fn lock_sessions_dir(dir: &std::path::Path) -> Result<std::fs::File, String> {
     // a session from the app undid the server's `0700`/`0600`.
     crate::private_fs::create_private_dir(dir).map_err(|e| match e {
         crate::private_fs::PrivateDirError::Create(e) => {
-            format!("Cannot create sessions dir: {e}")
+            format!("Cannot create the sessions folder: {e}. {SESSIONS_DIR_FIX}")
         }
         crate::private_fs::PrivateDirError::Permissions(e) => {
-            format!("Cannot make the sessions dir private: {e}")
+            format!("Cannot make the sessions folder private: {e}. {SESSIONS_DIR_FIX}")
         }
     })?;
     let lock = crate::private_fs::open_lock_file(dir)
-        .map_err(|e| format!("Cannot open the sessions lock: {e}"))?;
+        .map_err(|e| format!("Cannot open the sessions lock: {e}. {SESSIONS_DIR_FIX}"))?;
     lock.lock()
-        .map_err(|e| format!("Cannot lock the sessions dir: {e}"))?;
+        .map_err(|e| format!("Cannot lock the sessions folder: {e}. {SESSIONS_DIR_FIX}"))?;
     Ok(lock)
 }
 
@@ -677,10 +682,10 @@ fn write_session_file(
     let target = dir.join(&name);
     let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
     crate::private_fs::write_private_file(&tmp, json.as_bytes())
-        .map_err(|e| format!("Write failed: {e}"))?;
+        .map_err(|e| format!("Could not save the conversation: {e}. {SESSIONS_DIR_FIX}"))?;
     std::fs::rename(&tmp, &target).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("Rename failed: {e}")
+        format!("Could not save the conversation: {e}. {SESSIONS_DIR_FIX}")
     })?;
     Ok(merged)
 }
@@ -2581,6 +2586,21 @@ mod tests {
         EDIT_SLOTS, EXPORT_SLOTS, MAX_INFLIGHT_EDITS, SEARCH_UNREAD_LISTED,
     };
     use std::sync::atomic::Ordering;
+
+    /// A sessions folder that cannot be used says what failed and the exact
+    /// command to look at it, not the bare OS error.
+    #[test]
+    fn unusable_sessions_dir_names_the_fix() {
+        let tmp = std::env::temp_dir().join(format!("mdo-sess-err-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        // A file where the folder should be.
+        let blocker = tmp.join("sessions");
+        std::fs::write(&blocker, b"x").unwrap();
+        let err = super::lock_sessions_dir(&blocker).unwrap_err();
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(err.starts_with("Cannot "), "{err}");
+        assert!(err.contains("`ls -ld ~/.mdopener/sessions`"), "{err}");
+    }
 
     /// A refused stream edit answered `{ ok: false, error }` and dropped the
     /// window's `matchCount`. It is carried beside them; the error is as it was.
