@@ -181,12 +181,6 @@ fn watch_plan(path: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
     Ok((dirs, targets))
 }
 
-/// Stop watching (e.g. when the document is closed).
-#[tauri::command]
-pub fn unwatch_file(state: tauri::State<FileWatcher>) {
-    *state.0.lock().unwrap() = None;
-}
-
 #[cfg(test)]
 mod tests {
     use super::{classify, start_watch, watch_plan, Seen};

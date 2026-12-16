@@ -202,7 +202,6 @@ python3 scripts/test-apt-dependency-plan.py && python3 scripts/test-apt-https-so
 python3 scripts/test-mcp-setup.py && python3 scripts/test-connect-cursor.py  # MCP setup and Cursor connect helpers
 bun run test:select      # tests for scripts/ci/select.mjs, the diff classifier ci-local.sh uses (fails open to every gate)
 bun run test:conflicts   # fixture-rebase tests for scripts/resolve-conflicts.mjs
-bun run test:dispatch    # allowlist validation of workflow_dispatch inputs
 bun run test:freshness && bun run fresh:check  # generated release blocks (`bun run fresh:sync` rewrites them)
 bun run test:doclive && bun run doclive:check  # doc claims vs code + generated docs blocks (`bun run doclive:sync` rewrites them)
 bun run check:version    # package.json, tauri.conf.json and Cargo.toml versions agree
@@ -229,7 +228,7 @@ Vitest suite, the Rust checks, the release assembly validator tests and the
 production build. No workflow runs the
 rest, so a regression in them merges unnoticed unless you run them: the
 `scripts/llms-txt.test.mjs` half of `bun run test`, `test:select`,
-`test:conflicts`, `test:dispatch`, the freshness and doclive lines,
+`test:conflicts`, the freshness and doclive lines,
 `check-docs.py`, the README parity check, the two MCP setup helper tests, the
 release publisher test, and the repo guards on the second `node --test` line. `ci-local.sh` covers
 `test:select` and `test:conflicts`. Run the others when you touch what they
