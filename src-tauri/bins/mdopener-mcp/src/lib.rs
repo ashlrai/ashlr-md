@@ -824,7 +824,16 @@ pub fn store_get_context(session_id: &str, n: usize) -> Result<Vec<ConversationM
 /// the two that replace the whole document) come last,
 /// after every read-only and targeted tool, so an agent meets
 /// `edit_document` before `replace_document` and `set_content`.
-pub fn tool_registry() -> Vec<ToolDef> {
+///
+/// Built once per process: every `tools/call` looks its tool up here for
+/// argument validation, and rebuilding the ~100 JSON schemas each time cost
+/// about 1.7 ms per request.
+pub fn tool_registry() -> &'static [ToolDef] {
+    static REGISTRY: OnceLock<Vec<ToolDef>> = OnceLock::new();
+    REGISTRY.get_or_init(build_tool_registry)
+}
+
+fn build_tool_registry() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "open_file",
@@ -1545,8 +1554,9 @@ fn unavailable_resource_msg(uri: &str) -> String {
 
 /// Build the `tools/list` response payload from the data-driven registry.
 pub fn tool_list() -> Value {
-    let tools: Vec<Value> = tool_registry().iter().map(|t| t.to_json()).collect();
-    json!(tools)
+    static LIST: OnceLock<Value> = OnceLock::new();
+    LIST.get_or_init(|| json!(tool_registry().iter().map(|t| t.to_json()).collect::<Vec<Value>>()))
+        .clone()
 }
 
 /// Stable, offline contract for companion clients such as Phantom.

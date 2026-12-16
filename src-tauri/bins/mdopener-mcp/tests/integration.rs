@@ -434,7 +434,7 @@ fn tool_names_are_snake_case() {
 fn tool_names_are_unique() {
     let registry = tool_registry();
     let mut seen = std::collections::HashSet::new();
-    for def in &registry {
+    for def in registry {
         assert!(seen.insert(def.name), "duplicate tool name: '{}'", def.name);
     }
 }
@@ -8219,7 +8219,7 @@ fn agents_doc_states_the_real_tool_count_and_default_protocol() {
     let tools = tool_registry();
     let count = format!("exposes **{}** tools", tools.len());
     assert!(doc.contains(&count), "docs/AGENTS.md must say {count:?}");
-    for t in &tools {
+    for t in tools {
         let row = format!("| `{}` |", t.name);
         assert!(
             doc.contains(&row),
@@ -17301,10 +17301,11 @@ fn checked_document_reads_refuse_a_link_swapped_in_after_the_check() {
 #[test]
 fn search_vault_refuses_an_empty_or_blank_query_before_the_app() {
     let schema = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "search_vault")
         .unwrap()
-        .input_schema;
+        .input_schema
+        .clone();
     assert_eq!(schema["properties"]["query"]["minLength"], 1);
     let msg = refused_before_the_tool("search_vault", json!({ "query": "" }));
     assert!(
@@ -19292,4 +19293,19 @@ fn export_text_preserves_unicode_adjacent_to_bracketed_prose() {
         assert!(response.error.is_none(), "ipc: {text:?}");
         assert_eq!(content_text(&response)["text"], text, "ipc: {text:?}");
     }
+}
+
+/// `tools/call` looks its tool up in the registry on every request, so the
+/// registry must be built once, not rebuilt per call (it cost ~1.7 ms each).
+#[test]
+fn tool_registry_is_built_once_and_list_is_stable() {
+    assert!(std::ptr::eq(
+        tool_registry().as_ptr(),
+        tool_registry().as_ptr()
+    ));
+    assert_eq!(tool_list(), tool_list());
+    assert_eq!(
+        tool_list().as_array().map(Vec::len),
+        Some(tool_registry().len())
+    );
 }
