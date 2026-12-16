@@ -6928,6 +6928,26 @@ describe("rule:invalid-link-target", () => {
     expect(lintDocument(fixed, { rules: [ruleInvalidLinkTarget] })).toEqual([]);
   });
 
+  it.each([
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+  ])("repairs only the href between two plain text lines (%s)", (_name, newline) => {
+    const before = "Start with café order #12.";
+    const after = "Continue with order #34.";
+    const doc = [before, "Read [the guide](#) for details.", after].join(newline);
+    const expected = [before, "Read [the guide](TODO) for details.", after].join(newline);
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId, range }) => [ruleId, range?.from.line])).toEqual([
+      ["invalid-link-target", 2],
+    ]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("fixes the middle line and preserves matching link examples on both neighboring lines", () => {
     const before = "Café setup uses `[draft](#)` as an example.\r\n";
     const after = "\nKeep `[draft](#)` in the notes, too.";
