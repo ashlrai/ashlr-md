@@ -32750,6 +32750,24 @@ describe("rule:missing-alt-text empty alt text inside a blockquote", () => {
 });
 
 describe("invalid link in a list item", () => {
+  it.each(["\n", "\r\n"])(
+    "keeps a tab after a numbered marker and preserves inline code (%j)",
+    (nl) => {
+      const before = `7)\tCompare \`[draft](?)\` with the live link `;
+      const after = ` before publishing.${nl}8) Read [guide](./guide.md).${nl}`;
+      const doc = `${before}[draft](?)${after}`;
+      const expected = `${before}[draft](TODO)${after}`;
+      const rules = [ruleInvalidLinkTarget];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      expect(violations[0].range?.from.offset).toBe(before.length);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      expect(applyAllFixes(doc, violations)).toBe(expected);
+      expect(lintDocument(expected, { rules })).toEqual([]);
+    },
+  );
+
   it.each(["\n", "\r\n"])("preserves a nested list and its surrounding text (%j)", (nl) => {
     const rules = [ruleInvalidLinkTarget];
     const lines = [
