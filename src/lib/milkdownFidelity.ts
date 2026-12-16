@@ -67,6 +67,7 @@ import { type MarkdownNode, SerializerState } from "@milkdown/kit/transformer";
 import { $prose } from "@milkdown/kit/utils";
 import { decodeNamedCharacterReference } from "decode-named-character-reference";
 import { notePendingEdit } from "./pendingEdits";
+import { escapeRegExp } from "./util";
 
 /** A source range `[start, end)` in the original body. */
 export interface BlockRange {
@@ -971,10 +972,6 @@ export function keepTaskItemText(tree: unknown, source: string): void {
     );
   };
   walk(tree as SpelledNode);
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** The parts of an mdast node {@link keepSpellings} reads and writes. */

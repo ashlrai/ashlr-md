@@ -32,6 +32,7 @@ import { type CanvasEdit, editCanvas } from "../../lib/canvas-edit";
 import { linkOpenError } from "../../lib/docLinks";
 import { isActionEnter, isDismissEscape } from "../../lib/keymap";
 import { extractSection, isImageTarget } from "../../lib/transclude";
+import { clamp } from "../../lib/util";
 import { resolveWikilink } from "../../lib/wikilink";
 import { useDocumentStore } from "../../store/documentStore";
 import { toast } from "../../store/toastStore";
@@ -46,10 +47,6 @@ const FIT_PADDING = 60;
 // nodes/edges memo identities.
 const EMPTY_NODES: CanvasNode[] = [];
 const EMPTY_EDGES: CanvasEdge[] = [];
-
-function clamp(n: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, n));
-}
 
 function centerOf(n: CanvasNodeBase) {
   return { x: n.x + n.width / 2, y: n.y + n.height / 2 };

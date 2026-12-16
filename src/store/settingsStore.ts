@@ -4,6 +4,7 @@ import type { ExportProfileId, ExportTemplate } from "../lib/exportTemplates";
 import { ALL_PROFILE_IDS, NO_TEMPLATE_ID, newTemplateId } from "../lib/exportTemplates";
 import type { LintRuleConfig } from "../lib/mdlint";
 import type { UserSnippet } from "../lib/snippets";
+import { clamp } from "../lib/util";
 import { toast } from "./toastStore";
 
 export type ThemeId = "paper" | "sepia" | "midnight";
@@ -205,7 +206,6 @@ const order: ThemeId[] = THEMES.map((t) => t.id);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const strings = (v: unknown): string[] | undefined =>

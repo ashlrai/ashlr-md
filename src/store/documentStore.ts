@@ -13,6 +13,7 @@ import {
   transformCursor,
 } from "../lib/ot";
 import { flushPendingEdits } from "../lib/pendingEdits";
+import { baseName } from "../lib/util";
 import { useOtLogStore } from "./memoryStore";
 import { isMissingFileError, useRecentStore } from "./recentStore";
 import { toast } from "./toastStore";
@@ -587,11 +588,6 @@ async function confirmCloseMissing(
   } catch {
     return "cancel";
   }
-}
-
-/** The last path component, for a tab title. */
-function baseName(path: string): string {
-  return path.split(/[\\/]/).pop() || path;
 }
 
 export const useDocumentStore = create<DocumentState>((set, get) => ({

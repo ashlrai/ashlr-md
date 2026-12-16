@@ -10,6 +10,7 @@
 
 import { useDocumentStore } from "../store/documentStore";
 import { toast } from "../store/toastStore";
+import { baseName } from "./util";
 
 /**
  * Open `path` in a tab (or switch to it). Resolves to `null` once it is
@@ -20,7 +21,7 @@ export async function openKeepingView(path: string): Promise<string | null> {
     .getState()
     .openPath(path, { keepViewOnError: true });
   if (error !== null) {
-    const name = path.split(/[\\/]/).pop() || path;
+    const name = baseName(path);
     toast.error(`Could not open ${name}: ${error}`);
   }
   return error;

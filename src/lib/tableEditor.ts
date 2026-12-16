@@ -24,6 +24,7 @@
  */
 
 import { markdownLines } from "./outline";
+import { clamp } from "./util";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -126,11 +127,6 @@ function isDelimiterRow(line: string, cells: number): boolean {
   if (!line.includes("|")) return false;
   const parts = splitRow(line);
   return parts.length === cells && parts.every((c) => /^:?-+:?$/.test(c));
-}
-
-/** Clamp a value to [min, max]. */
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
 }
 
 // ── Table detection ────────────────────────────────────────────────────────────
