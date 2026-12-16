@@ -12,13 +12,7 @@
  * (`isMissingFileError`) or hand it to an agent keep the original.
  */
 
-type Platform = "windows" | "mac" | "other";
-
-function platform(): Platform {
-  if (typeof navigator === "undefined") return "other";
-  const p = navigator.platform || navigator.userAgent || "";
-  return /Win/.test(p) ? "windows" : /Mac/.test(p) ? "mac" : "other";
-}
+import { hostPlatform, type Platform } from "./platform";
 
 interface Plain {
   /** Why, in place of the OS's words. */
@@ -99,7 +93,7 @@ export function errorText(e: unknown): string {
   const raw = rawText(e);
   const os = /\s*\(os error (\d+)\)/.exec(raw);
   if (!os) return raw;
-  const plain = plainOsError(Number(os[1]), platform());
+  const plain = plainOsError(Number(os[1]), hostPlatform());
   if (!plain) return raw;
   // The OS's words run back to the ": " or "(" that introduces them.
   const before = raw.slice(0, os.index);

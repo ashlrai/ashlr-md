@@ -37,6 +37,7 @@ import {
   retain,
   type VectorClock,
 } from "../../lib/ot";
+import { baseName, dirName } from "../../lib/path";
 import { highlightCode } from "../../lib/shiki";
 import { useDocumentStore } from "../../store/documentStore";
 import { toast } from "../../store/toastStore";
@@ -238,16 +239,14 @@ function DiffHunkActions({
           toast.error("Open a document first so the patch target can be located.");
           return;
         }
-        const sep = openPath.includes("\\") ? "\\" : "/";
-        const baseDir = openPath.slice(0, openPath.lastIndexOf(sep)) || sep;
+        const baseDir = dirName(openPath) ?? openPath;
         const resolved = await invoke<string>("apply_file_patch", {
           baseDir,
           target: hunk.targetFile,
           find: hunk.find,
           replace: hunk.replace,
         });
-        const name = resolved.slice(resolved.lastIndexOf(sep) + 1);
-        toast.success(`Hunk applied to ${name}`);
+        toast.success(`Hunk applied to ${baseName(resolved)}`);
         onApplied();
       }
     } catch (e) {
