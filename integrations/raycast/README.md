@@ -75,3 +75,7 @@ the required checks pass, under the rules in [AGENTS.md](https://github.com/ashl
 the checks in [CONTRIBUTING.md](https://github.com/ashlrai/ashlr-md/blob/main/CONTRIBUTING.md#quality-gates-all-must-pass).
 People contribute the same way: see
 [Contribute with an agent](https://github.com/ashlrai/ashlr-md/blob/main/CONTRIBUTING.md#contribute-with-an-agent).
+
+## License
+
+MIT. Part of the [Ashlr MD](https://github.com/ashlrai/ashlr-md) project.

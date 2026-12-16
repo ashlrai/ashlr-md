@@ -7,9 +7,9 @@
 Quick reference (details and exceptions live in AGENTS.md and CONTRIBUTING.md):
 
 - Toolchain: Bun
-- Setup: `bun install --frozen-lockfile`
+- Setup: `bash scripts/setup.sh` (or `bun install --frozen-lockfile --ignore-scripts`)
 - Test: `bun run test:unit` (then `bun run test` for the full suite)
-- Before opening a PR: `scripts/ci-local.sh origin/main`
+- Before opening a PR: `scripts/ci-local.sh origin/main` (pass `upstream/main` from a fork)
 - Open a focused PR against the default branch; never force-push shared branches or bypass required checks.
 - In the PR template, say what changed and list the checks you ran.
 - Never commit secrets, tokens or personal data.

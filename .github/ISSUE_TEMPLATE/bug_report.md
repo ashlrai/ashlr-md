@@ -16,7 +16,7 @@ if it helps reproduce the problem.
 
 ## Environment
 
-- Ashlr MD version and installation method
+- Ashlr MD version and installation method (e.g. `mdopen --version`, `mdopener-mcp doctor --json`)
 - OS version and CPU architecture
 - MCP client or local AI provider, if relevant
 

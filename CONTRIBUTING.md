@@ -37,7 +37,8 @@ People and agents use the same pull request flow. Have your agent read
    paths to the JS and Rust gates. It always runs typecheck, Biome, the crypto policy, version sync, doc links
    and the conflict and selector tests; it adds Vitest on changed files when
    the frontend changed, and `cargo clippy` plus `cargo test` on the affected
-   crates when Rust changed. The default base is `origin/main`, which in a
+   crates when Rust changed (defaulting `TAURI_CONFIG='{"bundle":{"resources":null}}'`
+   so fresh checkouts pass without pre-built sidecars). The default base is `origin/main`, which in a
    fork clone is your fork, so pass `upstream/main`.
 
    `ci-local.sh` skips five steps that the required check's fast job runs.
@@ -104,7 +105,7 @@ People and agents use the same pull request flow. Have your agent read
    count, never the matched value, and exits non-zero on a hit:
 
    ```bash
-   git diff --text --no-color --no-ext-diff "$(git merge-base upstream/main HEAD)" \
+   git diff --text --no-color --no-ext-diff --no-textconv "$(git merge-base upstream/main HEAD)" \
      | perl .github/tests/secret-shape/scrub.pl --check --allow-fixtures
    ```
 
@@ -196,7 +197,7 @@ bun run test:unit        # fast lane CI runs first: punctuation, CLI build setup
 bun run check:crypto     # classical-only crypto policy
 bun run check:doc-links  # relative links in the repo's Markdown resolve
 node --test scripts/package-scripts.test.mjs  # npm scripts point at files that exist
-node --test scripts/package-script-paths.test.mjs scripts/ignore-scripts.test.mjs scripts/patched-deps.test.mjs scripts/tauri-plugins-sync.test.mjs scripts/sonar-q9.test.mjs scripts/updater-tmpdir.test.mjs  # repo guards no CI job runs
+node --test scripts/ignore-scripts.test.mjs scripts/install-macos-probe.test.mjs scripts/patched-deps.test.mjs scripts/tauri-plugins-sync.test.mjs scripts/sonar-q9.test.mjs scripts/updater-tmpdir.test.mjs  # repo guards no CI job runs
 node --test scripts/ci/*.test.mjs scripts/setup.test.mjs  # CI, release gate and setup script regressions
 python3 scripts/test-apt-dependency-plan.py && python3 scripts/test-apt-https-sources.py && python3 scripts/test-prefetch-tauri-bundler-tools.py && python3 scripts/ci/apt-budget.test.py  # dependency plan parser regressions
 python3 scripts/test-mcp-setup.py && python3 scripts/test-connect-cursor.py  # MCP setup and Cursor connect helpers
@@ -208,10 +209,10 @@ bun run check:version    # package.json, tauri.conf.json and Cargo.toml versions
 bun run check:workflow-bash  # bash -n every bash/sh run block in .github/workflows
 python3 scripts/check-docs.py  # docs/AGENTS.md matches tool_registry() and the CLI HELP
 node --test scripts/check-readme-parity.test.mjs && node scripts/check-readme-parity.mjs
-cargo check --workspace --manifest-path src-tauri/Cargo.toml
-cargo clippy --workspace --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-cargo test --workspace   --manifest-path src-tauri/Cargo.toml   # Rust unit tests
-python3 scripts/test-release-provenance.py && python3 scripts/test-prepare-release-assembly.py && python3 scripts/test-release-archive.py && python3 scripts/test-assemble-updater.py  # release assembly validator (Python 3.11+)
+TAURI_CONFIG='{"bundle":{"resources":null}}' cargo check --workspace --manifest-path src-tauri/Cargo.toml
+TAURI_CONFIG='{"bundle":{"resources":null}}' cargo clippy --workspace --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+TAURI_CONFIG='{"bundle":{"resources":null}}' cargo test --workspace --manifest-path src-tauri/Cargo.toml   # Rust unit tests
+python3 scripts/test-release-provenance.py && python3 scripts/test-prepare-release-assembly.py && python3 scripts/test-release-archive.py && python3 scripts/test-assemble-updater.py  # release assembly validator (Python 3.11+; renameat2 tests require Linux/glibc)
 cargo test --locked --manifest-path scripts/release-signature-check/Cargo.toml  # release signature checker
 python3 scripts/test-publish-verified-release.py  # release publisher (no CI job runs it)
 bunx vite build          # production frontend build
@@ -220,7 +221,11 @@ bun audit                # known-vuln JS deps (advisory)
 cargo audit              # known-vuln Rust deps (advisory; cargo install cargo-audit)
 ```
 
-Run `bunx biome check --write src` to auto-fix formatting and imports.
+Run `bunx biome check --write src` to auto-fix formatting and imports. The
+`TAURI_CONFIG` override above skips `tauri-build`'s `bundle.resources` check so
+the workspace commands work on a fresh checkout without running
+`bash scripts/build-sidecars.sh` first; omit it after building sidecars to
+verify the resource paths too.
 
 The pull request check runs only the fast job's subset of this list (listed
 at the end of this section), and the full suites after merge add the whole
@@ -236,12 +241,12 @@ check.
 
 The repo guards check:
 
-- `package-script-paths.test.mjs`: every `scripts/*.mjs` path in a
-  `package.json` script exists.
 - `ignore-scripts.test.mjs`: each `bun`, `npm`, `pnpm` or `yarn install` in
-  `scripts/install.sh` and `scripts/generate-icons.sh` passes
-  `--ignore-scripts`, or the line above it is an
-  `# ignore-scripts exception: <reason>` comment.
+  `scripts/install.sh`, `scripts/setup.sh`, `scripts/setup.ps1` and
+  `scripts/generate-icons.sh` passes `--ignore-scripts`, or the line above it
+  is an `# ignore-scripts exception: <reason>` comment.
+- `install-macos-probe.test.mjs`: `scripts/install.sh` checks the macOS CPU
+  architecture and Xcode Command Line Tools before building.
 - `patched-deps.test.mjs`: every `patchedDependencies` entry in
   `package.json` points at a patch file that exists and starts with
   `diff --git`.
