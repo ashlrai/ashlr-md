@@ -25,8 +25,6 @@ use std::time::{Duration, Instant};
 #[path = "../../../src/local_inference_gate.rs"]
 pub(crate) mod gate;
 
-pub const CAPABILITY: &str = "local-inference-probe";
-pub const CONFIG_CHECK_ID: &str = "local-inference-config";
 pub const MAX_BODY_BYTES: usize = 256 * 1024;
 pub const CHUNK_BYTES: usize = 16 * 1024;
 const MAX_HEADER_BYTES: usize = 16 * 1024;

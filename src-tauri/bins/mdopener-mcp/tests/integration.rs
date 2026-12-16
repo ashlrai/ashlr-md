@@ -3363,7 +3363,7 @@ fn resource_read_export_current_fails_fast_without_ipc() {
 // ════════════════════════════════════════════════════════════════════════════
 
 use mdopener_mcp::{
-    best_snippet_for_query, canonicalize_path, cosine_similarity, grep_vault, vault_file_paths,
+    best_snippet_for_query, canonicalize_path, cosine_similarity, vault_file_paths,
     SearchResult,
 };
 
@@ -3543,143 +3543,8 @@ fn vault_file_paths_ipc_error_is_an_error() {
     assert!(err.contains("ipc-port not found"), "{err}");
 }
 
-// ── grep_vault ────────────────────────────────────────────────────────────────
-
-#[test]
-fn grep_vault_without_vault_list_is_an_error() {
-    // IPC unavailable → no vault file list → error, not an empty result set.
-    let ipc = MockIpc::new().on_get("/vault", Err("ipc-port not found".into()));
-    assert!(grep_vault("anything", 50, &ipc).is_err());
-}
-
-#[test]
-fn grep_vault_empty_vault_returns_empty() {
-    let ipc = MockIpc::new().on_get("/vault", Ok(json!({ "files": [], "recents": [] })));
-    let results = grep_vault("anything", 50, &ipc).expect("grep_vault should not error");
-    assert!(results.is_empty(), "no vault paths → no results");
-}
-
-#[test]
-fn grep_vault_with_real_temp_file_finds_match() {
-    use std::io::Write;
-    // Write a temp file with known content.
-    let mut f = tempfile::Builder::new()
-        .prefix("note")
-        .suffix(".md")
-        .tempfile()
-        .expect("tempfile");
-    writeln!(f, "# Meeting notes\nThis is about the quarterly review.").unwrap();
-    let path = f.path().to_str().unwrap().to_string();
-
-    let ipc = MockIpc::new().on_get(
-        "/vault",
-        Ok(json!({
-            "files": [{ "path": path, "name": "test.md" }],
-            "recents": []
-        })),
-    );
-    let results = grep_vault("quarterly", 50, &ipc).expect("grep_vault ok");
-    assert!(!results.is_empty(), "should find match for 'quarterly'");
-    let first = &results[0];
-    assert!(!first["path"].as_str().unwrap().is_empty());
-    assert!(first["snippet"].as_str().unwrap().contains("quarterly"));
-    assert!(first["score"].as_f64().unwrap() > 0.0);
-}
-
-/// A lone `\r` ends a line (an old Mac file), as CommonMark and the
-/// editor read it: the grep counted the whole file as line 1.
-#[test]
-fn grep_vault_splits_lone_cr_line_breaks() {
-    use std::io::Write;
-    let mut f = tempfile::Builder::new()
-        .prefix("note")
-        .suffix(".md")
-        .tempfile()
-        .expect("tempfile");
-    f.write_all(b"# Notes\rintro\r\nthe quarterly review\rtail")
-        .unwrap();
-    let path = f.path().to_str().unwrap().to_string();
-    let ipc = MockIpc::new().on_get(
-        "/vault",
-        Ok(json!({ "files": [{ "path": path, "name": "test.md" }], "recents": [] })),
-    );
-    let results = grep_vault("quarterly", 50, &ipc).expect("grep_vault ok");
-    assert_eq!(results[0]["lineNumber"], json!(3), "{results:?}");
-    assert_eq!(results[0]["snippet"], json!("the quarterly review"));
-    // One matching line of four.
-    assert_eq!(results[0]["score"], json!(0.25));
-}
-
-#[test]
-fn grep_vault_no_match_returns_empty() {
-    use std::io::Write;
-    let mut f = tempfile::Builder::new()
-        .prefix("note")
-        .suffix(".md")
-        .tempfile()
-        .expect("tempfile");
-    writeln!(f, "# Notes\nSome content here.").unwrap();
-    let path = f.path().to_str().unwrap().to_string();
-
-    let ipc = MockIpc::new().on_get(
-        "/vault",
-        Ok(json!({
-            "files": [{ "path": path, "name": "test.md" }],
-            "recents": []
-        })),
-    );
-    let results = grep_vault("xyz_never_matches_zzz", 50, &ipc).expect("grep_vault ok");
-    assert!(results.is_empty(), "no match should return empty results");
-}
-
-#[test]
-fn grep_vault_results_sorted_by_score_descending() {
-    use std::io::Write;
-    // File A: query appears once in 10 lines → low density.
-    let mut fa = tempfile::Builder::new()
-        .prefix("note")
-        .suffix(".md")
-        .tempfile()
-        .unwrap();
-    for i in 0..9 {
-        writeln!(fa, "line {i}").unwrap();
-    }
-    writeln!(fa, "found the needle here").unwrap();
-    let path_a = fa.path().to_str().unwrap().to_string();
-
-    // File B: query appears in every line → high density.
-    let mut fb = tempfile::Builder::new()
-        .prefix("note")
-        .suffix(".md")
-        .tempfile()
-        .unwrap();
-    for _ in 0..5 {
-        writeln!(fb, "needle needle needle").unwrap();
-    }
-    let path_b = fb.path().to_str().unwrap().to_string();
-
-    let ipc = MockIpc::new().on_get(
-        "/vault",
-        Ok(json!({
-            "files": [
-                { "path": path_a.clone(), "name": "a.md" },
-                { "path": path_b.clone(), "name": "b.md" }
-            ],
-            "recents": []
-        })),
-    );
-    let results = grep_vault("needle", 50, &ipc).expect("grep_vault ok");
-    assert_eq!(results.len(), 2, "both files should match");
-    let score_first = results[0]["score"].as_f64().unwrap();
-    let score_second = results[1]["score"].as_f64().unwrap();
-    assert!(
-        score_first >= score_second,
-        "results must be sorted descending by score"
-    );
-}
-
-/// Recents hold whatever the human opened. The grep and semantic searches
-/// read every one, so a dropped `.env` or a `notes.md` link to a key had its
+/// Recents hold whatever the human opened. The semantic vault search reads
+/// every one, so a dropped `.env` or a `notes.md` link to a key had its
 /// matching lines returned, though every other read refuses such files.
 #[test]
 fn vault_searches_read_only_markdown_documents() {
@@ -3712,36 +3577,8 @@ fn vault_searches_read_only_markdown_documents() {
         let paths: Vec<&str> = results.iter().filter_map(|r| r["path"].as_str()).collect();
         assert_eq!(paths, vec![canon.to_str().unwrap()], "{results:?}");
     };
-    only_notes(&grep_vault("TOKEN", 50, &ipc).unwrap());
     let embed = |_: &str| Ok(vec![1.0, 0.0]);
     only_notes(&semantic_search_vault_with("TOKEN", 50, &ipc, &embed).unwrap());
-}
-
-#[test]
-fn grep_vault_respects_limit() {
-    use std::io::Write;
-    let ipc_files: Vec<Value> = (0..10)
-        .map(|i| {
-            let mut f = tempfile::Builder::new()
-                .prefix("note")
-                .suffix(".md")
-                .tempfile()
-                .unwrap();
-            writeln!(f, "line with keyword here").unwrap();
-            // Keep file alive by leaking — acceptable in test context.
-            let path = f.path().to_str().unwrap().to_string();
-            std::mem::forget(f);
-            json!({ "path": path, "name": format!("f{i}.md") })
-        })
-        .collect();
-
-    let ipc = MockIpc::new().on_get("/vault", Ok(json!({ "files": ipc_files, "recents": [] })));
-    let results = grep_vault("keyword", 3, &ipc).expect("grep_vault ok");
-    assert!(
-        results.len() <= 3,
-        "limit=3 must cap results to 3, got {}",
-        results.len()
-    );
 }
 
 // ── tool_search_vault with semantic=false forces grep path ───────────────────
@@ -13344,11 +13181,16 @@ fn disk_reading_tools_refuse_a_fifo_instead_of_hanging() {
     assert!(resp.error.is_none(), "{:?}", resp.error);
 
     let v = vault.clone();
-    let found = within_seconds("grep_vault", move || {
+    let found = within_seconds("local grep vault search", move || {
         let ipc = MockIpc::new().on_get("/vault", Ok(v));
-        mdopener_mcp::grep_vault("anything", 10, &ipc)
+        mdopener_mcp::search_vault_with("anything", 10, false, &ipc, &|_: &str| {
+            Ok(vec![1.0, 0.0])
+        })
     });
-    assert_eq!(found.unwrap(), Vec::<Value>::new());
+    assert_eq!(
+        found.unwrap()["results"].as_array().map(Vec::len),
+        Some(0)
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
