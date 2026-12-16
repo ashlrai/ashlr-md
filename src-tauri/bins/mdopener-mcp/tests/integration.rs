@@ -191,10 +191,7 @@ fn review_and_present_say_they_need_the_app_running() {
     // Both show the human something, so an agent may call one first; neither
     // starts the app, and their descriptions used to leave that unsaid.
     for name in ["present_document", "request_review"] {
-        let def = tool_registry()
-            .into_iter()
-            .find(|t| t.name == name)
-            .unwrap();
+        let def = tool_registry().iter().find(|t| t.name == name).unwrap();
         assert!(
             def.description
                 .contains("Needs Ashlr MD running: this tool does not start it, so with the app closed call open_file first."),
@@ -731,7 +728,7 @@ fn open_file_without_mode_keeps_the_current_view() {
         .unwrap();
     assert_eq!(body.as_ref().unwrap()["mode"], Value::Null);
     let open_file = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "open_file")
         .unwrap();
     let desc = open_file.input_schema["properties"]["mode"]["description"]
@@ -926,7 +923,7 @@ fn open_file_without_the_app_refuses_a_missing_file_before_launching() {
 #[test]
 fn open_file_description_names_its_refusals_and_results() {
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "open_file")
         .unwrap();
     let d = def.description;
@@ -2098,7 +2095,7 @@ fn get_user_annotations_tasks_note_says_the_file_does_not_exist() {
 #[test]
 fn get_user_annotations_is_described_as_working_without_the_app() {
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "get_user_annotations")
         .unwrap();
     assert!(
@@ -2537,7 +2534,7 @@ fn doc_explain_selection_describes_the_document_it_is_sent() {
         "Explain this document:\n\n{text}"
     );
     let d = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "list_ai_actions")
         .unwrap()
         .description;
@@ -2945,7 +2942,7 @@ fn app_not_running_msg_for_writes_the_path_as_json() {
 #[test]
 fn list_recent_is_described_as_needing_the_app() {
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "list_recent")
         .unwrap();
     assert!(
@@ -3131,10 +3128,7 @@ fn export_tool_no_output_path_sends_null() {
 /// the tool must not offer a `theme` it would silently ignore.
 #[test]
 fn export_tool_offers_no_theme() {
-    let def = tool_registry()
-        .into_iter()
-        .find(|d| d.name == "export")
-        .unwrap();
+    let def = tool_registry().iter().find(|d| d.name == "export").unwrap();
     assert!(def.input_schema["properties"]["theme"].is_null());
     assert!(!def.description.contains("theme`"), "{}", def.description);
 
@@ -7400,7 +7394,7 @@ fn export_text_keeps_bracketed_prose_across_separate_paragraphs() {
 #[test]
 fn export_text_char_count_is_unicode_characters_not_bytes() {
     let d = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "export_text")
         .unwrap()
         .description;
@@ -8077,7 +8071,7 @@ fn search_vault_tool_documents_every_field_it_returns() {
     use mdopener_mcp::{DISK_VAULT_MAX_DEPTH, SEARCH_VAULT_TOOL_FIELDS};
     let shape = SEARCH_VAULT_TOOL_FIELDS;
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "search_vault")
         .unwrap();
     for (place, text) in [
@@ -8435,7 +8429,7 @@ fn read_tools_still_read_markdown_paths() {
 #[test]
 fn edit_canvas_refuses_empty_ops_before_reading_or_writing() {
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "edit_canvas")
         .unwrap();
     assert_eq!(def.input_schema["properties"]["ops"]["minItems"], 1);
@@ -8989,7 +8983,7 @@ fn stream_edit_reports_whether_it_applied_the_edit() {
     // The window sends no diff without a preview, and the description used
     // to call `diff` the diff of the first match in every case.
     let d = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "stream_edit")
         .unwrap()
         .description;
@@ -9011,7 +9005,7 @@ fn stream_edit_reports_whether_it_applied_the_edit() {
 #[test]
 fn stream_edit_refuses_preview_lines_above_20() {
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "stream_edit")
         .unwrap();
     assert_eq!(
@@ -9070,7 +9064,7 @@ fn stream_edit_apply_does_not_need_an_edit_id() {
     assert!(resp.error.is_none(), "{:?}", resp.error);
     assert_eq!(content_text(&resp)["replaced"], 1);
     let required = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "stream_edit_apply")
         .unwrap()
         .to_json()["inputSchema"]["required"]
@@ -9091,7 +9085,7 @@ fn stream_edit_apply_refuses_an_empty_edit_id() {
     assert_eq!(msg, "`edit_id` must not be empty");
     assert!(ipc.calls().is_empty(), "{:?}", ipc.calls());
     let schema = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "stream_edit_apply")
         .unwrap()
         .to_json()["inputSchema"]["properties"]["edit_id"]["minLength"]
@@ -9782,7 +9776,7 @@ fn export_text_keeps_indented_code_and_reads_headings_by_the_atx_rule() {
     // The description said code was "preserved as-is", though it loses its
     // containers and indentation.
     let d = mdopener_mcp::tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "export_text")
         .unwrap()
         .description;
@@ -12066,10 +12060,7 @@ fn export_text_keeps_adjacent_sic_and_citation_brackets_in_order() {
             "He said definately [sic][1] in the margin.\n",
             "He said definately [sic][1] in the margin.",
         ),
-        (
-            "[sic][1] opens the note.\n",
-            "[sic][1] opens the note.",
-        ),
+        ("[sic][1] opens the note.\n", "[sic][1] opens the note."),
         (
             "The margin note ends [sic][1].\n",
             "The margin note ends [sic][1].",
@@ -12089,28 +12080,19 @@ fn export_text_keeps_adjacent_sic_and_citation_brackets_in_order() {
             "See [sic][^1] here.\n\n[^1]: the note.\n",
             "See [sic][1] here.\n\n[1] the note.",
         ),
-        (
-            "[^1]: [sic][1] in the note.\n",
-            "[1] [sic][1] in the note.",
-        ),
+        ("[^1]: [sic][1] in the note.\n", "[1] [sic][1] in the note."),
         // In the block shapes the page shows it in.
         ("# Head [sic][1] tail\n", "Head [sic][1] tail"),
         ("Text [sic][1]\n===\n", "Text [sic][1]"),
         ("> quote [sic][1] end\n", "quote [sic][1] end"),
         ("- item [sic][1]\n", "item [sic][1]"),
         ("1. item [sic][1]\n", "item [sic][1]"),
-        (
-            "| h |\n|---|\n| cell [sic][1] |\n",
-            "h\ncell [sic][1]",
-        ),
+        ("| h |\n|---|\n| cell [sic][1] |\n", "h\ncell [sic][1]"),
         ("```\n[sic][1]\n```\n", "[sic][1]"),
         ("x `[sic][1]` y\n", "x [sic][1] y"),
         ("*[sic][1]* end\n", "[sic][1] end"),
         ("**[sic][1]** end\n", "[sic][1] end"),
-        (
-            "[a [sic][1] b](/u)\n",
-            "a [sic][1] b",
-        ),
+        ("[a [sic][1] b](/u)\n", "a [sic][1] b"),
         ("- [x] done [sic][1]\n", "done [sic][1]"),
         ("<div>[sic][1]</div>\n", "[sic][1]"),
         ("[sic][1]\\\nmore\n", "[sic][1]\nmore"),
@@ -12564,7 +12546,7 @@ fn export_text_strips_markup_inside_link_and_image_text() {
 #[test]
 fn export_text_description_says_what_links_read() {
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "export_text")
         .unwrap();
     for claim in [
@@ -13747,12 +13729,12 @@ fn edit_canvas_op_fields_of_the_wrong_type_name_the_op_and_field() {
     assert!(msg.ends_with("Did you mean `format`?"), "{msg}");
     // null still means "not given": set_node_color without a colour clears it.
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "edit_canvas")
         .unwrap();
     let args =
         json!({ "path": path, "ops": [{ "type": "set_node_color", "id": "a", "color": null }] });
-    assert!(mdopener_mcp::check_tool_arguments(&def, &args).is_ok());
+    assert!(mdopener_mcp::check_tool_arguments(def, &args).is_ok());
 }
 
 /// `add_node` used to check only `node.id`, so a node the app's canvas parser
@@ -13898,7 +13880,7 @@ fn edit_canvas_refuses_a_colour_json_canvas_does_not_allow() {
 #[test]
 fn edit_canvas_spells_color_as_its_schema_does() {
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "edit_canvas")
         .unwrap();
     let schema = def.input_schema.to_string();
@@ -13984,7 +13966,7 @@ fn edit_canvas_on_invalid_json_names_the_file_and_the_next_step() {
 #[test]
 fn edit_canvas_description_says_what_saved_and_content_hold() {
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "edit_canvas")
         .unwrap();
     assert!(
@@ -14032,7 +14014,7 @@ fn edit_canvas_description_says_what_saved_and_content_hold() {
 #[test]
 fn diff_documents_description_says_what_its_counts_are() {
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "diff_documents")
         .unwrap();
     assert!(
@@ -14967,7 +14949,7 @@ fn every_declared_argument_passes_the_check() {
             };
             args.insert(k.clone(), v);
         }
-        let r = mdopener_mcp::check_tool_arguments(&def, &Value::Object(args));
+        let r = mdopener_mcp::check_tool_arguments(def, &Value::Object(args));
         assert!(r.is_ok(), "{}: {:?}", def.name, r);
     }
 }
@@ -15045,11 +15027,8 @@ fn every_tool_schema_matches_what_the_argument_check_enforces() {
         for (k, prop) in props {
             valid.insert(k.clone(), sample_of(prop).0);
         }
-        let def = tool_registry()
-            .into_iter()
-            .find(|t| t.name == name)
-            .unwrap();
-        let ok = mdopener_mcp::check_tool_arguments(&def, &Value::Object(valid.clone()));
+        let def = tool_registry().iter().find(|t| t.name == name).unwrap();
+        let ok = mdopener_mcp::check_tool_arguments(def, &Value::Object(valid.clone()));
         assert!(ok.is_ok(), "{name}: well-typed arguments refused: {ok:?}");
 
         for req in schema["required"].as_array().into_iter().flatten() {
@@ -15084,7 +15063,7 @@ fn every_tool_schema_matches_what_the_argument_check_enforces() {
                     let req = req.as_str().unwrap();
                     one.insert(req.to_string(), valid[req].clone());
                 }
-                let r = mdopener_mcp::check_tool_arguments(&def, &Value::Object(one));
+                let r = mdopener_mcp::check_tool_arguments(def, &Value::Object(one));
                 assert!(r.is_ok(), "{name}: {alt} not enough: {r:?}");
             }
         }
@@ -15123,7 +15102,7 @@ fn every_tool_schema_matches_what_the_argument_check_enforces() {
                 );
                 let mut args = valid.clone();
                 args.insert(k.clone(), json!("é".repeat(min as usize)));
-                let r = mdopener_mcp::check_tool_arguments(&def, &Value::Object(args));
+                let r = mdopener_mcp::check_tool_arguments(def, &Value::Object(args));
                 assert!(r.is_ok(), "{name}.{k}: {min} characters refused: {r:?}");
             }
             if let Some(items) = prop.get("items") {
@@ -15321,7 +15300,7 @@ fn tool_descriptions_match_the_arguments_and_path_rules() {
 #[test]
 fn request_review_description_says_a_call_can_return_pending() {
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "request_review")
         .unwrap();
     let d = def.description;
@@ -15353,7 +15332,7 @@ fn request_review_description_says_a_call_can_return_pending() {
 fn tool_descriptions_name_their_result_shapes() {
     let desc = |name: &str| {
         tool_registry()
-            .into_iter()
+            .iter()
             .find(|d| d.name == name)
             .unwrap()
             .description
@@ -15393,7 +15372,7 @@ fn tool_descriptions_name_their_result_shapes() {
 fn edit_tool_descriptions_name_their_results_and_refusals() {
     let desc = |name: &str| {
         tool_registry()
-            .into_iter()
+            .iter()
             .find(|d| d.name == name)
             .unwrap()
             .description
@@ -15471,7 +15450,7 @@ fn edit_tool_descriptions_name_their_results_and_refusals() {
 fn whole_document_tools_do_not_promise_an_unsaved_document() {
     for tool in ["set_content", "replace_document"] {
         let d = tool_registry()
-            .into_iter()
+            .iter()
             .find(|d| d.name == tool)
             .unwrap()
             .description;
@@ -15495,7 +15474,7 @@ fn whole_document_tools_do_not_promise_an_unsaved_document() {
 fn find_replace_tools_do_not_promise_an_unsaved_document() {
     let desc = |tool: &str| {
         tool_registry()
-            .into_iter()
+            .iter()
             .find(|d| d.name == tool)
             .unwrap()
             .description
@@ -15524,7 +15503,7 @@ fn find_replace_tools_do_not_promise_an_unsaved_document() {
 fn reading_tools_say_what_a_null_path_means() {
     let desc = |tool: &str| {
         tool_registry()
-            .into_iter()
+            .iter()
             .find(|d| d.name == tool)
             .unwrap()
             .description
@@ -15544,7 +15523,7 @@ fn reading_tools_say_what_a_null_path_means() {
 #[test]
 fn stream_edit_description_names_its_result_and_refusals() {
     let d = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "stream_edit")
         .unwrap()
         .description;
@@ -15590,7 +15569,7 @@ fn stream_edit_description_names_its_result_and_refusals() {
 #[test]
 fn stream_edit_is_not_preferred_for_large_files() {
     let d = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "stream_edit")
         .unwrap()
         .description;
@@ -15666,7 +15645,7 @@ fn stream_edit_is_not_preferred_for_large_files() {
 #[test]
 fn stream_edit_refusal_carries_the_match_count() {
     let d = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "stream_edit")
         .unwrap()
         .description;
@@ -15707,7 +15686,7 @@ fn stream_edit_refusal_carries_the_match_count() {
 #[test]
 fn stream_edit_refusal_without_a_search_has_no_match_count() {
     let d = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "stream_edit")
         .unwrap()
         .description;
@@ -15748,7 +15727,7 @@ fn edit_descriptions_say_a_late_window_may_still_apply() {
         "stream_edit_apply",
     ] {
         let d = tool_registry()
-            .into_iter()
+            .iter()
             .find(|d| d.name == tool)
             .unwrap()
             .description;
@@ -15774,7 +15753,7 @@ fn edit_descriptions_say_a_late_window_may_still_apply() {
 #[test]
 fn stream_edit_apply_refusal_carries_the_match_count_when_sent() {
     let d = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "stream_edit_apply")
         .unwrap()
         .description;
@@ -15817,7 +15796,7 @@ fn stream_edit_apply_refusal_carries_the_match_count_when_sent() {
 #[test]
 fn export_description_names_its_results() {
     let d = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "export")
         .unwrap()
         .description;
@@ -15853,7 +15832,7 @@ fn export_description_names_its_results() {
 fn export_text_and_metadata_descriptions_name_their_fields() {
     let desc = |name: &str| {
         tool_registry()
-            .into_iter()
+            .iter()
             .find(|d| d.name == name)
             .unwrap()
             .description
@@ -15915,7 +15894,7 @@ fn conversation_tool_descriptions_name_their_results() {
     let session = unique_session();
     let desc = |name: &str| {
         tool_registry()
-            .into_iter()
+            .iter()
             .find(|d| d.name == name)
             .unwrap()
             .description
@@ -15974,7 +15953,7 @@ fn conversation_tool_descriptions_name_their_results() {
 #[test]
 fn list_ai_actions_description_names_its_result() {
     let d = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "list_ai_actions")
         .unwrap()
         .description;
@@ -16022,7 +16001,7 @@ fn list_ai_actions_description_names_its_result() {
 #[test]
 fn get_current_content_description_quotes_each_nothing_open_message() {
     let d = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "get_current_content")
         .unwrap()
         .description;
@@ -16483,12 +16462,12 @@ fn integer_below_its_minimum_is_refused() {
     }
     // The minimum itself and the 32-bit maximum still pass.
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "stream_edit_apply")
         .unwrap();
     for n in [json!(0), json!(u32::MAX)] {
         let args = json!({ "find": "a", "replace": "b", "match_index": n });
-        assert!(mdopener_mcp::check_tool_arguments(&def, &args).is_ok());
+        assert!(mdopener_mcp::check_tool_arguments(def, &args).is_ok());
     }
 }
 
@@ -16499,7 +16478,7 @@ fn integer_below_its_minimum_is_refused() {
 #[test]
 fn stream_edit_apply_match_index_declares_its_32_bit_maximum() {
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "stream_edit_apply")
         .unwrap();
     let prop = &def.input_schema["properties"]["match_index"];
@@ -16574,7 +16553,7 @@ fn request_review_refuses_whitespace_only_content() {
 #[test]
 fn request_review_wait_ms_outside_its_range_is_refused() {
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "request_review")
         .unwrap();
     let props = &def.input_schema["properties"];
@@ -16607,7 +16586,7 @@ fn request_review_wait_ms_outside_its_range_is_refused() {
     for ok in [json!(1000), json!(600_000)] {
         let args = json!({ "content": "x", "wait_ms": ok });
         assert!(
-            mdopener_mcp::check_tool_arguments(&def, &args).is_ok(),
+            mdopener_mcp::check_tool_arguments(def, &args).is_ok(),
             "{ok}"
         );
     }
@@ -16620,7 +16599,7 @@ fn request_review_wait_ms_outside_its_range_is_refused() {
 fn conversation_limit_outside_1_to_200_is_refused_like_list_recent() {
     use_temp_sessions_dir();
     let def = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "get_conversation_context")
         .unwrap();
     assert_eq!(def.input_schema["properties"]["limit"]["maximum"], 200);
@@ -17925,11 +17904,11 @@ fn nested_item_fields_honour_min_length_and_bounds() {
         { "type": "reorder_edges", "ids": [""] }
     ] });
     let canvas = tool_registry()
-        .into_iter()
+        .iter()
         .find(|t| t.name == "edit_canvas")
         .unwrap();
     assert_eq!(
-        mdopener_mcp::check_tool_arguments(&canvas, &args),
+        mdopener_mcp::check_tool_arguments(canvas, &args),
         Err("`ops[1].ids[0]` must be at least 1 character long, got \"\"".to_string())
     );
     assert!(!path.exists());
@@ -18047,7 +18026,7 @@ fn edit_canvas_not_found_caps_the_id_list() {
 #[test]
 fn present_document_says_zen_mode_not_full_screen() {
     let d = tool_registry()
-        .into_iter()
+        .iter()
         .find(|d| d.name == "present_document")
         .unwrap()
         .description;
@@ -18072,7 +18051,7 @@ fn present_document_says_zen_mode_not_full_screen() {
 fn export_text_without_path_says_it_reads_the_window_not_the_file() {
     for tool in ["export_text", "export_metadata"] {
         let d = tool_registry()
-            .into_iter()
+            .iter()
             .find(|d| d.name == tool)
             .unwrap()
             .description;
@@ -19308,4 +19287,22 @@ fn tool_registry_is_built_once_and_list_is_stable() {
         tool_list().as_array().map(Vec::len),
         Some(tool_registry().len())
     );
+}
+
+/// A damaged `~/.mdopener/ipc-port` used to fail with `Invalid port in
+/// ipc-port file: invalid digit found in string`, with no next step; it now
+/// says to restart Ashlr MD so it rewrites the file, matching `mdopen`, and
+/// the not-running message preserves that guidance.
+#[test]
+fn a_damaged_ipc_port_file_names_the_next_step() {
+    assert_eq!(mdopener_mcp::parse_ipc_port(" 4242\n"), Ok(4242));
+    let err = mdopener_mcp::parse_ipc_port("not-a-port").unwrap_err();
+    assert!(
+        err.starts_with("~/.mdopener/ipc-port does not hold a port number ("),
+        "{err}"
+    );
+    assert!(err.contains("quit Ashlr MD and start it again"), "{err}");
+    let msg = mdopener_mcp::app_not_running_msg(&err);
+    assert!(msg.contains("does not appear to be running"), "{msg}");
+    assert!(msg.contains("quit Ashlr MD and start it again"), "{msg}");
 }

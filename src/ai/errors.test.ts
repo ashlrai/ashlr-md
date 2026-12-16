@@ -96,8 +96,147 @@ describe("describeAIError", () => {
     expect(aiErrorLine(error)).toBe(info.message);
   });
 
+  it("names the missing Ollama model in the pull command", () => {
+    const info = describeAIError(
+      new Error(
+        'Ollama error 404 Not Found: {"error":"model \\"qwen2.5\\" not found, try pulling it first"}',
+      ),
+    );
+    expect(info.message).toContain("qwen2.5");
+    expect(info.command).toBe("ollama pull qwen2.5");
+  });
+
+  it("falls back to default pull command when model name has unsafe characters", () => {
+    const info = describeAIError(
+      new Error('Ollama error 404 Not Found: {"error":"model \\"$(id)\\" not found"}'),
+    );
+    expect(info.command).toBe("ollama pull llama3.2");
+  });
+
+  it("an unreachable Ollama at detection says it is not running", () => {
+    const info = describeAIError("Ollama not reachable");
+    expect(info.message).toContain("Ollama is not running");
+    expect(info.command).toBe("ollama serve");
+  });
+
+  // Messages the backend already makes actionable, refusing before any
+  // request is sent: they used to become "Wait a moment, then retry".
+  it.each([
+    "OLLAMA_HOST refused (remote-not-allowed): a non-loopback Ollama needs localInference.allowRemote true in ~/.ashlr/config.json and https. No request was sent.",
+    "ANTHROPIC_BASE_URL refused: it is not a valid URL. No request was sent. Unset it to use https://api.anthropic.com.",
+    "ASHLR_MD_ANTHROPIC_KEY_FROM_ENV=1 but ANTHROPIC_API_KEY is not set. No request was sent.",
+    "Offline mode (localInference.offline): host refused (remote-not-allowed). No request was sent.",
+  ])("shows a refusal that names its fix as is, with no retry: %s", (raw) => {
+    const info = describeAIError(new Error(raw));
+    expect(info.message).toBe(raw);
+    expect(info.setup).toBe("config");
+    expect(info.message).not.toContain("Ollama is not running");
+  });
+
+  it("offline mode says cloud AI is off and how to turn it back on", () => {
+    const info = describeAIError(
+      "Offline mode (localInference.offline in ~/.ashlr/config.json): cloud AI is disabled. No request was sent.",
+    );
+    expect(info.message).toContain("Offline mode is on");
+    expect(info.message).toContain("set offline to false");
+    expect(info.setup).toBe("config");
+  });
+
+  it("a missing localInference block names the setup command", () => {
+    for (const raw of [
+      "localInference is not configured in ~/.ashlr/config.json",
+      "Local model: localInference is not configured",
+    ]) {
+      const info = describeAIError(raw);
+      expect(info.command).toBe("mdopener-mcp setup --local");
+      expect(info.setup).toBe("config");
+    }
+  });
+
+  it("an invalid localInference block names the field and the doctor", () => {
+    const info = describeAIError("localInference.baseUrl: remote-requires-https");
+    expect(info.message).toContain("localInference.baseUrl: remote-requires-https");
+    expect(info.message).toContain("is invalid");
+    expect(info.command).toBe("mdopener-mcp doctor");
+    expect(info.setup).toBe("config");
+  });
+
+  it("a local model server that does not answer names the doctor", () => {
+    const info = describeAIError(
+      "Local model request failed: error sending request: connection refused",
+    );
+    expect(info.message).toContain("is not answering");
+    expect(info.command).toBe("mdopener-mcp doctor");
+    expect(info.setup).toBeUndefined();
+  });
+
+  it("a local model server without the model names setup --local and qualifies custom endpoints", () => {
+    const info = describeAIError(
+      'Local model error 404 Not Found: {"error":"model not found"}',
+    );
+    expect(info.message).toContain("localInference.models.coder");
+    expect(info.message).toContain("OLLAMA_HOST");
+    expect(info.command).toBe("mdopener-mcp setup --local");
+    expect(info.setup).toBe("config");
+  });
+
+  it("a local model server error gives its status and the doctor", () => {
+    const info = describeAIError("Local model error 500 Internal Server Error: boom");
+    expect(info.message).toContain("HTTP 500");
+    expect(info.command).toBe("mdopener-mcp doctor");
+  });
+
+  it("an unknown Anthropic model gives supported recovery without a nonexistent model setting", () => {
+    const info = describeAIError(
+      'Anthropic error 404 Not Found: {"type":"error","error":{"type":"not_found_error","message":"model: claude-nope"}}',
+    );
+    expect(info.message).toContain("model: claude-nope");
+    expect(info.message).toContain("ANTHROPIC_BASE_URL");
+    expect(info.message).not.toContain("Pick another model in Preferences");
+    expect(info.setup).toBe("config");
+  });
+
+  it("a prompt over the model's limit says to select less", () => {
+    const info = describeAIError(
+      'Anthropic error 400 Bad Request: {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 250000 tokens > 200000 maximum"}}',
+    );
+    expect(info.message).toContain("too long for this model");
+    expect(info.setup).toBe("config");
+  });
+
+  it("any other Anthropic 4xx quotes Anthropic's reason", () => {
+    const info = describeAIError(
+      'Anthropic error 400 Bad Request: {"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: must be at least 1"}}',
+    );
+    expect(info.message).toBe(
+      "Anthropic refused the request: max_tokens: must be at least 1. Change what it names, then send again.",
+    );
+    expect(info.setup).toBe("config");
+    const nonJson = describeAIError(
+      "Anthropic error 422 Unprocessable Entity: not json",
+    );
+    expect(nonJson.message).toContain("(HTTP 422)");
+    expect(nonJson.message).toContain("Details");
+    expect(nonJson.setup).toBe("config");
+  });
+
   it("messages use no em-dashes", () => {
-    for (const raw of [ANTHROPIC_401, "Ollama request failed: x", "zzz"]) {
+    for (const raw of [
+      ANTHROPIC_401,
+      "Ollama request failed: x",
+      "Ollama not reachable",
+      'Ollama error 404 Not Found: {"error":"model \\"qwen2.5\\" not found"}',
+      "Offline mode (localInference.offline in ~/.ashlr/config.json): cloud AI is disabled. No request was sent.",
+      "localInference is not configured in ~/.ashlr/config.json",
+      "localInference.baseUrl: remote-requires-https",
+      "Local model request failed: connection refused",
+      'Local model error 404 Not Found: {"error":"model not found"}',
+      "Local model error 500 Internal Server Error: boom",
+      'Anthropic error 404 Not Found: {"type":"error","error":{"type":"not_found_error","message":"model: claude-nope"}}',
+      'Anthropic error 400 Bad Request: {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long"}}',
+      "Anthropic error 422 Unprocessable Entity: not json",
+      "zzz",
+    ]) {
       expect(describeAIError(new Error(raw)).message).not.toContain("—");
     }
   });
