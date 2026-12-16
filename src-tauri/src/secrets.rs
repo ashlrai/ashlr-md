@@ -53,7 +53,7 @@ fn entry(account: &str) -> Result<Entry, String> {
 }
 
 /// Store (or overwrite) the API key for `account` in the OS keychain.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_ai_key(account: String, key: String) -> Result<(), String> {
     entry(&account)?
         .set_password(&key)
@@ -61,7 +61,7 @@ pub fn set_ai_key(account: String, key: String) -> Result<(), String> {
 }
 
 /// Read the API key for `account`.  Returns `None` when no key is stored.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_ai_key(account: String) -> Result<Option<String>, String> {
     match entry(&account)?.get_password() {
         Ok(key) => Ok(Some(key)),
@@ -73,7 +73,7 @@ pub fn get_ai_key(account: String) -> Result<Option<String>, String> {
 }
 
 /// Delete the stored API key for `account`.  A missing key is treated as success.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_ai_key(account: String) -> Result<(), String> {
     match entry(&account)?.delete_credential() {
         Ok(()) => Ok(()),

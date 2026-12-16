@@ -128,7 +128,7 @@ fn check_unchanged(target: &Path, expected: &str, shown: &str) -> Result<(), Str
 /// ([`crate::doc_read::MAX_DOCUMENT_BYTES`]): a FIFO named `x.md` blocked the
 /// thread running the command forever, and a multi-gigabyte file (or a link
 /// to `/dev/zero`) was read whole into memory and sent to the webview.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_markdown_file(path: String) -> Result<MarkdownFile, String> {
     let p = Path::new(&path);
     let content = crate::doc_read::read_document_following(p, crate::doc_read::MAX_DOCUMENT_BYTES)
@@ -372,7 +372,7 @@ pub(crate) fn create_temp_sibling(
 
 /// Return the subset of `paths` that still exist as files on disk.
 /// Used by session restore to skip documents that were moved/deleted.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn filter_existing(paths: Vec<String>) -> Vec<String> {
     paths
         .into_iter()
@@ -415,7 +415,7 @@ fn path_targets_obsidian_dir(path: &str) -> bool {
 /// Walk up from `start` (a file or directory) looking for an Obsidian vault
 /// marker (`.obsidian/`). Returns the vault root directory, or `None` if none
 /// is found before the filesystem root.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn detect_vault_root(start: String) -> Option<String> {
     let p = Path::new(&start);
     // Start at the containing directory when `start` is a file.
@@ -450,7 +450,7 @@ pub fn detect_vault_root(start: String) -> Option<String> {
 /// `![[/etc/hosts]]` showed that file inline in the read view, with no
 /// click, and put it into exports and the clipboard; a click on
 /// `[[../../.aws/credentials]]` opened it in a tab, where agents read it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn resolve_wikilink(
     base_dir: String,
     target: String,
@@ -689,7 +689,7 @@ fn lower_components(p: &Path) -> Vec<String> {
 /// Read a local image and return it as a `data:` URL. Used by `![[image.png]]`
 /// embeds so we never have to expose a broad `asset://` filesystem scope to the
 /// webview — images flow through the same Rust trust boundary as every other read.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_image_data_url(path: String) -> Result<String, String> {
     let p = Path::new(&path);
     let mime = match p

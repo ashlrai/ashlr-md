@@ -416,13 +416,13 @@ pub struct MdFileScan {
 /// Recursively scan `path` for Markdown files (same extensions + skip rules),
 /// returning up to `limit` (default 100) sorted by mtime descending (newest
 /// first).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_markdown_files(path: String, limit: Option<usize>) -> Result<Vec<MdFileInfo>, String> {
     scan_markdown_files(path, limit).map(|scan| scan.files)
 }
 
 /// [`list_markdown_files`] that also says whether the walk was cut short.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scan_markdown_files(path: String, limit: Option<usize>) -> Result<MdFileScan, String> {
     let root = PathBuf::from(&path);
     if !root.is_dir() {
