@@ -99,7 +99,9 @@ test('dependency probe retains exactly the ten explicit full-CI prerequisites', 
 
 test('Linux CI upgrades source URIs inside the measured apt budget', () => {
   const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
-  const linux = ci.slice(ci.indexOf('    name: Linux full suite'), ci.indexOf('  macos:'));
+  const match = ci.match(/^  linux-rust:\n([\s\S]*?)(?=^  [a-z][a-z-]*:|$(?![\s\S]))/m);
+  assert.ok(match, 'missing linux-rust job');
+  const linux = match[1];
   assert.match(linux, /timeout-minutes: 30/);
   assert.match(linux, /uses: actions\/checkout@[a-f0-9]{40}/);
   const step = extractRuns(linux).find(item => item.name === 'Install Linux system dependencies');
