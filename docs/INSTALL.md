@@ -203,10 +203,11 @@ use the extracted copy:
 
 ```bash
 ./AshlrMD.AppImage --appimage-extract
-# Stable path to the MCP server:
-"$PWD/squashfs-root/usr/lib/Ashlr MD/mdopener-mcp"
+# Verify the extracted MCP server:
+"$PWD/squashfs-root/usr/lib/Ashlr MD/mdopener-mcp" --version
 ```
 
+Use that executable's absolute path when [registering your client](./AGENTS.md#claude-code).
 Extract again after you update the AppImage, so the agent runs the new version.
 
 **`Cannot mount AppImage, please check your FUSE setup.`** The AppImage uses

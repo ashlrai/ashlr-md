@@ -32,7 +32,7 @@ The script links `mdopen` and `mdopener-mcp` into `/usr/local/bin`, or into `~/.
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-When `claude` is on `PATH`, the script registers the MCP server. The desktop app is a release download: https://github.com/ashlrai/ashlr-md/blob/main/docs/INSTALL.md
+When `claude` is on `PATH`, the script attempts to register the MCP server. The desktop app is a release download: https://github.com/ashlrai/ashlr-md/blob/main/docs/INSTALL.md
 
 Windows uses the NSIS installer, then the PowerShell commands in docs/EXAMPLES.md. The bash script is not the Windows install.
 
@@ -66,6 +66,9 @@ mdopener-mcp --export-tool-schema
 `mdopener-mcp doctor --apply` without `--fix` exits 2 and writes nothing. Repair rules: https://github.com/ashlrai/ashlr-md/blob/main/docs/doctor-fix.md
 
 ## Connect MCP
+
+Run the command for your client. Use `claude mcp list` to check first and run the
+Claude Code registration command only if the list has no `ashlr-md` entry.
 
 ```bash
 claude mcp add --scope user ashlr-md "$(command -v mdopener-mcp)"

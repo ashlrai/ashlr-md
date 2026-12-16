@@ -159,7 +159,7 @@ repository root. Setup installs the pinned Rust toolchain and Bun if needed,
 installs JS dependencies with the frozen lockfile, and runs smoke checks.
 
 For frontend work, run `bun run dev` and open
-[localhost:1420](http://localhost:1420). The browser can render the frontend.
+`http://localhost:1420` while the dev server is running. The browser can render the frontend.
 Use the native app for file, menu, and MCP flows. On macOS or Linux, build
 the sidecars before the first desktop run and after changing their code:
 
