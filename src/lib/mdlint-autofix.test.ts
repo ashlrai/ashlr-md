@@ -9820,6 +9820,23 @@ describe("rule:invalid-link-target", () => {
     expect(lintDocument(fixed, { rules: [ruleInvalidLinkTarget] })).toHaveLength(0);
   });
 
+  it("repairs both links around identical link syntax in code and math", () => {
+    const rules = [ruleInvalidLinkTarget];
+    const middle = ", compare `[guide]()` with $[draft](#)$, then open ";
+    const doc = `Start with [guide]()${middle}[draft](#).`;
+    const expected = `Start with [guide](TODO)${middle}[draft](TODO).`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ range }) => range?.from.offset)).toEqual([
+      doc.indexOf("[guide]()"),
+      doc.lastIndexOf("[draft](#)"),
+    ]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+    expect(applyAllFixes(fixed, violations)).toBe(expected);
+  });
+
   it("sets both invalid hrefs in a heading and a table row to TODO and keeps the surrounding text intact", () => {
     const doc =
       "## See [setup]() first\n\n| Name | Link |\n| --- | --- |\n| **docs** | [guide](   ) and [ok](./ok.md) |\n\nTrailing *text*.\n";
