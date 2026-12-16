@@ -470,6 +470,28 @@ fn read_session_file(path: &std::path::Path) -> std::io::Result<String> {
     Ok(text)
 }
 
+/// The error when a session log cannot be serialised: what was being done
+/// and the next step, where "Serialisation error" named neither.
+fn session_serialise_error(e: impl std::fmt::Display) -> String {
+    format!(
+        "the session log could not be serialised to JSON ({e}). Send it again; \
+         if it keeps failing, restart `mdopener-mcp`."
+    )
+}
+
+/// The error when even the newest message alone is over
+/// [`MAX_SESSION_FILE_BYTES`]: the limit it is over, and that smaller
+/// messages are the way through, which the bare size alone did not say.
+fn session_too_large_error(len: u64) -> String {
+    format!(
+        "the message is too large: the session file would be {:.1} MiB, more \
+         than the {} MiB a session file may be. Send the content in smaller \
+         messages (a single message over the limit can never be stored).",
+        len as f64 / (1024.0 * 1024.0),
+        MAX_SESSION_FILE_BYTES / (1024 * 1024)
+    )
+}
+
 /// Drop the oldest messages of `log` until it serialises (as
 /// [`persist_session`] writes it) within [`MAX_SESSION_FILE_BYTES`]. Returns
 /// how many were dropped; an error when even the newest message alone is too
@@ -478,18 +500,13 @@ fn fit_session_log(log: &mut SessionLog) -> Result<usize, String> {
     let mut dropped = 0;
     loop {
         let len = serde_json::to_string_pretty(log)
-            .map_err(|e| format!("Serialisation error: {e}"))?
+            .map_err(session_serialise_error)?
             .len() as u64;
         if len <= MAX_SESSION_FILE_BYTES {
             return Ok(dropped);
         }
         if log.messages.len() <= 1 {
-            return Err(format!(
-                "the message is too large: the session file would be {:.1} MiB, more \
-                 than the {} MiB a session file may be",
-                len as f64 / (1024.0 * 1024.0),
-                MAX_SESSION_FILE_BYTES / (1024 * 1024)
-            ));
+            return Err(session_too_large_error(len));
         }
         // Drop about the share of messages that is over, at least one, and
         // never the newest.
@@ -626,7 +643,7 @@ pub fn persist_session(session_id: &str, log: &SessionLog) -> Result<(), String>
         create_private_dir(dir)?;
     }
     let json =
-        serde_json::to_string_pretty(log).map_err(|e| format!("Serialisation error: {e}"))?;
+        serde_json::to_string_pretty(log).map_err(session_serialise_error)?;
     // Write a sibling temp file and rename it into place. Other server
     // processes re-read this file on every get and append, and an in-place
     // write lets them read a truncated log, fail to parse it, and write their
@@ -652,12 +669,25 @@ pub fn persist_session(session_id: &str, log: &SessionLog) -> Result<(), String>
 /// `mdopen -` temp files. An existing directory (created by an earlier build
 /// or by the app) is tightened too.
 fn create_private_dir(dir: &std::path::Path) -> Result<(), String> {
+    let parent = dir.parent().unwrap_or(dir);
     private_fs::create_private_dir(dir).map_err(|e| match e {
         private_fs::PrivateDirError::Create(e) => {
-            format!("Cannot create {}: {e}", dir.display())
+            format!(
+                "Cannot create {}: {e}. Check that {} is writable (`ls -ld {}`) and the \
+                 disk is not full, then call the tool again.",
+                dir.display(),
+                parent.display(),
+                parent.display()
+            )
         }
         private_fs::PrivateDirError::Permissions(e) => {
-            format!("Cannot make {} private: {e}", dir.display())
+            format!(
+                "Cannot make {} owner-only: {e}. Check that you own it (`ls -ld {}`), \
+                 fix it with `chmod 700 {}`, then call the tool again.",
+                dir.display(),
+                dir.display(),
+                dir.display()
+            )
         }
     })
 }
@@ -4636,7 +4666,15 @@ pub fn handle_resource_read(id: Value, uri: &str, ipc: &dyn IpcClient) -> Respon
                 .map(|d| uri_path_candidates(&d).find(|c| c != raw && advertised(c)));
             match found {
                 Err(e) => {
-                    return Response::err(id, -32602, format!("Invalid `file://` URI {uri}: {e}"))
+                    return Response::err(
+                        id,
+                        -32602,
+                        format!(
+                            "Invalid `file://` URI {uri}: {e}. A file resource's path must be \
+                             percent-encoded UTF-8, as resources/list names it \
+                             (`file:///a%20b.md`); call resources/list for valid URIs."
+                        ),
+                    )
                 }
                 Ok(Some(c)) => c,
                 Ok(None) => {
@@ -10434,6 +10472,57 @@ mod errmsg_tests {
         );
         assert!(e.contains("`ls -ld /home/me/.mdopener/sessions`"), "{e}");
         assert!(e.contains("call the tool again"), "{e}");
+    }
+
+    /// A session that cannot be serialised or is too large to fit the file
+    /// said only "Serialisation error" / the bare sizes; both now say what to
+    /// do next.
+    #[test]
+    fn a_session_save_failure_says_what_to_do_next() {
+        let e = session_serialise_error("map key must be a string");
+        assert!(e.contains("map key must be a string"), "{e}");
+        assert!(e.contains("Send it again"), "{e}");
+        assert!(e.ends_with("restart `mdopener-mcp`."), "{e}");
+
+        let e = session_too_large_error(MAX_SESSION_FILE_BYTES + 1);
+        assert!(e.contains("the message is too large"), "{e}");
+        assert!(e.contains("smaller messages"), "{e}");
+    }
+
+    /// A sessions directory that cannot be created or made private named
+    /// only the path and the OS cause; both now end on the check and the
+    /// retry.
+    #[cfg(unix)]
+    #[test]
+    fn a_private_dir_failure_names_the_check_and_the_retry() {
+        // /dev/null/x can never be a directory.
+        let e = create_private_dir(std::path::Path::new("/dev/null/x")).unwrap_err();
+        assert!(e.starts_with("Cannot create /dev/null/x: "), "{e}");
+        assert!(e.contains("`ls -ld /dev/null`"), "{e}");
+        assert!(e.contains("disk is not full"), "{e}");
+        assert!(e.ends_with("call the tool again."), "{e}");
+    }
+
+    /// A `file://` resource URI that cannot be percent-decoded was refused
+    /// with only "Invalid `file://` URI …: …"; it now says the valid form and
+    /// where the served URIs are listed.
+    #[test]
+    fn an_invalid_file_uri_says_the_valid_form() {
+        struct NoIpc;
+        impl IpcClient for NoIpc {
+            fn get(&self, _path: &str) -> Result<Value, String> {
+                Err("ipc-port not found".to_string())
+            }
+            fn post(&self, _path: &str, _body: Value) -> Result<Value, String> {
+                Err("ipc-port not found".to_string())
+            }
+        }
+        let err = handle_resource_read(json!(1), "file:///%FF", &NoIpc)
+            .error
+            .unwrap();
+        assert!(err.message.contains("Invalid `file://` URI file:///%FF"), "{err:?}");
+        assert!(err.message.contains("percent-encoded UTF-8"), "{err:?}");
+        assert!(err.message.contains("resources/list"), "{err:?}");
     }
 
     #[test]
