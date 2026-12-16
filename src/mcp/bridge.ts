@@ -131,16 +131,29 @@ export function useMcpBridge(): void {
       vaultTimer.current = setTimeout(syncVaultNow, 200);
     };
 
+    // The session a pending write belongs to. It is captured when the write is
+    // scheduled, not read when the timer fires: the timer used to re-read
+    // currentSessionId, so a message appended just before endSession() or a
+    // switch to another session was never written to disk.
+    let pendingSessionId: string | null = null;
+    const flushSessionSync = () => {
+      if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
+      sessionTimer.current = null;
+      const sid = pendingSessionId;
+      pendingSessionId = null;
+      if (sid) void persistSession(sid);
+    };
+
     const scheduleSessionSync = () => {
       const { currentSessionId } = useConversationStore.getState();
+      // The session ended or changed: write the one that was pending now.
+      if (pendingSessionId !== null && pendingSessionId !== currentSessionId) {
+        flushSessionSync();
+      }
       if (!currentSessionId) return;
       if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
-      sessionTimer.current = setTimeout(() => {
-        const { currentSessionId: sid } = useConversationStore.getState();
-        if (sid) {
-          void persistSession(sid);
-        }
-      }, 500);
+      pendingSessionId = currentSessionId;
+      sessionTimer.current = setTimeout(flushSessionSync, 500);
     };
 
     const schedulePersistenceSync = () => {
@@ -201,7 +214,8 @@ export function useMcpBridge(): void {
       unsubConversation();
       if (syncTimer.current !== null) clearTimeout(syncTimer.current);
       if (vaultTimer.current !== null) clearTimeout(vaultTimer.current);
-      if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
+      // Write a session log still waiting on its debounce instead of dropping it.
+      flushSessionSync();
       for (const fn of live) fn();
     };
   }, []); // Mount once — stores are singletons, no deps needed.
