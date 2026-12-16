@@ -12,7 +12,6 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { exportDocx, exportEpub, exportHtml, exportPdf } from "../../lib/export";
 import {
   exportErrorText,
   READ_VIEW_REQUIRED,
@@ -60,6 +59,10 @@ export function handleExportPayload(): Promise<UnlistenFn> {
         // there (the agent's check came before, and a file may have
         // appeared since).
         const opts = { newFile: overwrite === false };
+        // Loaded on first export, not at startup.
+        const { exportDocx, exportEpub, exportHtml, exportPdf } = await import(
+          "../../lib/export"
+        );
         if (format === "pdf") {
           await exportPdf(title);
         } else if (format === "docx") {

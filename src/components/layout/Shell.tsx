@@ -8,7 +8,6 @@ import { useUiStore } from "../../store/uiStore";
 import { ActivationBanner } from "../ActivationBanner";
 import { ActivityDrawer } from "../ActivityDrawer";
 import { SelectionPopover } from "../ai/SelectionPopover";
-import { CanvasViewer } from "../canvas/CanvasViewer";
 import { DefaultHandlerBanner } from "../DefaultHandlerBanner";
 import { DigestCard } from "../DigestCard";
 import { FindBar } from "../find/FindBar";
@@ -16,7 +15,6 @@ import { Outline } from "../Outline";
 import { ReviewPanel } from "../review/ReviewPanel";
 import { ShortcutSheet } from "../ShortcutSheet";
 import { SearchPanel } from "../search/SearchPanel";
-import { SettingsPanel } from "../settings/SettingsPanel";
 import { Toast } from "../Toast";
 import { Renderer } from "../viewer/Renderer";
 import { Welcome } from "../Welcome";
@@ -41,6 +39,13 @@ const AISidebar = lazy(() =>
 );
 const CommandPalette = lazy(() =>
   import("../CommandPalette").then((m) => ({ default: m.CommandPalette })),
+);
+// Canvas files and the settings panel are rare; keep them off the startup path.
+const CanvasViewer = lazy(() =>
+  import("../canvas/CanvasViewer").then((m) => ({ default: m.CanvasViewer })),
+);
+const SettingsPanel = lazy(() =>
+  import("../settings/SettingsPanel").then((m) => ({ default: m.SettingsPanel })),
 );
 const ExportDialog = lazy(() =>
   import("../export/ExportDialog").then((m) => ({ default: m.ExportDialog })),
@@ -187,7 +192,9 @@ export function Shell({ dragOver }: ShellProps) {
         ) : isLoading ? (
           <div className="loading-state">Opening…</div>
         ) : path && isCanvas ? (
-          <CanvasViewer content={content} />
+          <Suspense fallback={<div className="loading-state">Loading canvas…</div>}>
+            <CanvasViewer content={content} />
+          </Suspense>
         ) : path ? (
           splitView && viewMode !== "read" ? (
             <div className="split-view" ref={splitRef}>
@@ -241,7 +248,11 @@ export function Shell({ dragOver }: ShellProps) {
           <ExportDialog />
         </Suspense>
       )}
-      {settingsOpen && <SettingsPanel />}
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsPanel />
+        </Suspense>
+      )}
       {shortcutsOpen && <ShortcutSheet />}
       {commandPaletteOpen && (
         <Suspense fallback={null}>

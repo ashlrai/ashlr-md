@@ -65,6 +65,8 @@ vi.mock("../lib/export", () => ({
   exportPdf: (...args: unknown[]) => exportPdfMock(...args),
   exportDocx: (...args: unknown[]) => exportDocxMock(...args),
   exportHtml: (...args: unknown[]) => exportHtmlMock(...args),
+  // The handler destructures all four on first export.
+  exportEpub: vi.fn().mockResolvedValue(undefined),
   // Re-export anything else export.ts might expose so other imports don't break.
   buildStandaloneHtml: vi.fn(),
   buildStandaloneHtmlWithActiveTemplate: vi.fn(),
@@ -143,6 +145,8 @@ async function fireEvent(eventName: string, payload: Payload): Promise<void> {
       `No listener registered for "${eventName}". Registered: [${[...listenHandlers.keys()].join(", ")}]`,
     );
   await handler({ payload });
+  // The export handler loads lib/export on first use; wait for that import.
+  await vi.dynamicImportSettled();
   // Flush microtask queue so async handler chains (Promises) settle.
   await Promise.resolve();
   await Promise.resolve();
