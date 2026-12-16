@@ -29,6 +29,10 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 - The required check's fast job also runs the setup script tests (`scripts/setup.test.mjs`). ([#2230](https://github.com/ashlrai/ashlr-md/pull/2230))
 - Add mdlint autofix tests for invalid link targets beside existing `TODO` links, Unicode text and different line endings. ([#2224](https://github.com/ashlrai/ashlr-md/pull/2224), [#2231](https://github.com/ashlrai/ashlr-md/pull/2231), [#2232](https://github.com/ashlrai/ashlr-md/pull/2232))
 
+### Removed
+
+- Dead code: `scripts/ci/validate-dispatch.mjs` and its wrapper, types, tests and `test:dispatch` script (no workflow declares the `only_jobs` or `only_tests` inputs it checked), and the `unwatch_file` and `mcp_load_session` app commands, which the window never called, along with the in-memory session store only `mcp_load_session` read.
+
 ### Documentation
 
 - Advance the release receipt to 0.7.7. ([#2220](https://github.com/ashlrai/ashlr-md/pull/2220))

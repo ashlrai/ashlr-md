@@ -110,7 +110,6 @@ pub fn run() {
         .manage(ipc::PendingEdits::default())
         .manage(ipc::PendingStreamEdits::default())
         .manage(ipc::PendingStreamEditsApply::default())
-        .manage(ipc::SessionStore::default())
         .manage(afm::AfmState::default())
         .manage(activity::ActivityWatcher::default())
         .manage(embed::EmbedState::default())
@@ -136,7 +135,6 @@ pub fn run() {
             deep_link::take_link_export,
             deep_link::take_link_heading,
             watcher::watch_file,
-            watcher::unwatch_file,
             ai::ai_detect_ollama,
             ai::ai_generate,
             afm::afm_detect,
@@ -148,7 +146,6 @@ pub fn run() {
             ipc::mcp_stream_edit_apply_result,
             ipc::set_review_verdict,
             ipc::mcp_persist_session,
-            ipc::mcp_load_session,
             cli_install::install_cli,
             run::run_shell,
             ai::anthropic_env_key_status,

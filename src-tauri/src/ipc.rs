@@ -57,12 +57,6 @@ pub struct SessionMessage {
     pub timestamp_ms: u64,
 }
 
-/// In-memory session store managed by Tauri — keyed by session_id.
-/// `mcp_persist_session` and `mcp_load_session` keep it in step with the
-/// session files on disk, which are shared with mdopener-mcp.
-#[derive(Default)]
-pub struct SessionStore(pub Mutex<HashMap<String, Vec<SessionMessage>>>);
-
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tiny_http::{Method, Request, Response, Server};
@@ -781,69 +775,20 @@ fn write_private_new(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()
     opts.open(path)?.write_all(bytes)
 }
 
-/// Read `session_id`'s messages from `dir` (empty when it has none).
-fn read_session_file(
-    dir: &std::path::Path,
-    session_id: &str,
-) -> Result<Vec<SessionMessage>, String> {
-    load_own_session(dir, session_id).map(|(messages, _)| messages)
-}
-
 /// Called by the frontend to persist a session's message log to
 /// `~/.mdopener/sessions/`, in the file and format mdopener-mcp uses for the
 /// same session (see [`session_file_name`]). Messages the MCP server saved
-/// are kept (see [`write_session_file`]), and the write is atomic.
+/// are kept (see [`write_session_file`]), and the write is atomic. Without a
+/// home directory there is nowhere to persist to, and the call does nothing.
 #[tauri::command]
-pub fn mcp_persist_session(
-    session_id: String,
-    messages: Vec<SessionMessage>,
-    store: tauri::State<SessionStore>,
-) -> Result<(), String> {
+pub fn mcp_persist_session(session_id: String, messages: Vec<SessionMessage>) -> Result<(), String> {
     if session_id.trim().is_empty() {
         return Err("`session_id` must not be empty".into());
     }
-
-    let Some(dir) = sessions_dir() else {
-        store
-            .0
-            .lock()
-            .map_err(|e| format!("Lock error: {e}"))?
-            .insert(session_id, messages.iter().map(cited_once).collect());
-        return Ok(());
-    };
-    let merged = write_session_file(&dir, &session_id, &messages)?;
-    store
-        .0
-        .lock()
-        .map_err(|e| format!("Lock error: {e}"))?
-        .insert(session_id, merged);
+    if let Some(dir) = sessions_dir() {
+        write_session_file(&dir, &session_id, &messages)?;
+    }
     Ok(())
-}
-
-/// Called by the frontend on startup to restore a prior session's messages.
-/// The file on disk is authoritative (mdopener-mcp appends to it); the
-/// in-memory copy answers only when there is no file to read.
-#[tauri::command]
-pub fn mcp_load_session(
-    session_id: String,
-    store: tauri::State<SessionStore>,
-) -> Result<Vec<SessionMessage>, String> {
-    if session_id.trim().is_empty() {
-        return Err("`session_id` must not be empty".into());
-    }
-
-    let from_disk = match sessions_dir() {
-        Some(dir) => Some(read_session_file(&dir, &session_id)?),
-        None => None,
-    };
-    let mut guard = store.0.lock().map_err(|e| format!("Lock error: {e}"))?;
-    match from_disk {
-        Some(messages) if !messages.is_empty() => {
-            guard.insert(session_id, messages.clone());
-            Ok(messages)
-        }
-        _ => Ok(guard.get(&session_id).cloned().unwrap_or_default()),
-    }
 }
 
 // ── IPC port file helpers ─────────────────────────────────────────────────────
@@ -3141,9 +3086,18 @@ mod tests {
     // ── Session files shared with mdopener-mcp ───────────────────────────────
 
     use super::{
-        fit_session_json, parse_session_file, read_session_file, session_file_name,
+        fit_session_json, load_own_session, parse_session_file, session_file_name,
         write_session_file, SessionMessage, MAX_SESSION_FILE_BYTES,
     };
+
+    /// Read `session_id`'s messages from `dir` (empty when it has none), as
+    /// mdopener-mcp does when it loads a session the window wrote.
+    fn read_session_file(
+        dir: &std::path::Path,
+        session_id: &str,
+    ) -> Result<Vec<SessionMessage>, String> {
+        load_own_session(dir, session_id).map(|(messages, _)| messages)
+    }
 
     // ── Paths an agent may open, present or send for review ─────────────────
 

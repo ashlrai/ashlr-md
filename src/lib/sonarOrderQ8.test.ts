@@ -2,8 +2,7 @@
  * sonarOrderQ8.test.ts — coverage for the RQ-MDSONAR7Q8 Sonar fixes.
  *
  *   S2871  `sort()`/`toSorted()` must carry a comparator —
- *          scripts/ci/validate-dispatch.mjs (allowlist label, hoisted and
- *          sorted once) and scripts/check-crypto.mjs (hit kinds).
+ *          scripts/check-crypto.mjs (hit kinds).
  *   S9383  No floating promises: fire-and-forget calls are `void`-marked —
  *          src/mcp/bridge.ts, src/App.tsx, ActivityDrawer, MermaidBlock,
  *          RelatedNotes, CanvasViewer, DefaultHandlerBanner, EmbedSection,
@@ -24,28 +23,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { scan } from "../../scripts/check-crypto.mjs";
-import { VALID_JOBS, validateJobs } from "../../scripts/ci/validate-dispatch.mjs";
 import { parseDiffHunks } from "./diff";
 import { buildExportHtml } from "./export";
-
-// ─── S2871: scripts/ci/validate-dispatch.mjs ──────────────────────────────────
-
-describe("validateJobs allowlist label (S2871)", () => {
-  const sorted = [...VALID_JOBS].sort((a, b) => a.localeCompare(b)).join(", ");
-
-  it("lists the jobs sorted when the input breaks the pattern", () => {
-    const r = validateJobs("bogus job!");
-    expect(r.ok).toBe(false);
-    expect(r.error).toContain(sorted);
-    expect(r.error).not.toContain([...VALID_JOBS].join(", "));
-  });
-
-  it("lists the jobs sorted when a job is unknown", () => {
-    const r = validateJobs("fast,not-a-job");
-    expect(r.ok).toBe(false);
-    expect(r.error).toContain(`Allowed: ${sorted}`);
-  });
-});
 
 // ─── S2871: scripts/check-crypto.mjs ──────────────────────────────────────────
 
@@ -126,13 +105,9 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const src = (rel: string) => readFileSync(join(repoRoot, rel), "utf8");
 
 describe("source guards (S2871)", () => {
-  it("no comparator-less sort()/toSorted() in the flagged scripts", () => {
-    for (const rel of [
-      "scripts/ci/validate-dispatch.mjs",
-      "scripts/check-crypto.mjs",
-    ]) {
-      expect(/\.(?:sort|toSorted)\(\s*\)/.test(src(rel)), rel).toBe(false);
-    }
+  it("no comparator-less sort()/toSorted() in scripts/check-crypto.mjs", () => {
+    const rel = "scripts/check-crypto.mjs";
+    expect(/\.(?:sort|toSorted)\(\s*\)/.test(src(rel)), rel).toBe(false);
   });
 });
 
