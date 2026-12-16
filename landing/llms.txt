@@ -78,5 +78,4 @@ Repository links below are relative to https://github.com/ashlrai/ashlr-md/blob/
 - [Showcase](samples/showcase.md): supported Markdown features
 - [Agent plan sample](samples/agent-plan.md): an example agent plan
 - [Landing page readme](landing/README.md): landing page development
-- [Historical Linux probe](docs/NATIVE-QA-PROPOSAL.md): a bounded historical qualification proposal
-- [Historical Windows qualification](docs/WINDOWS-NATIVE-QA.md): a bounded historical qualification proposal
+- [Original 0.5 native qualification](docs/NATIVE-QA.md): the Windows and Linux jobs that run the original 0.5.0 artifacts on hosted runners
