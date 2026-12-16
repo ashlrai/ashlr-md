@@ -17271,6 +17271,22 @@ describe("rule:invalid-link-target CRLF document", () => {
 });
 
 describe("rule:missing-alt-text CRLF document", () => {
+  it("preserves the CRLF between an image destination and its title", () => {
+    const destination = 'images/chart.png\r\n  "Quarterly results"';
+    const before = "# Report\r\n\r\nSee the chart ";
+    const after = " for details.\r\n\r\n[Read the methodology](methodology.md).\r\n";
+    const doc = `${before}![](${destination})${after}`;
+    const expected = `${before}![TODO: describe image](${destination})${after}`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each([
     "",
     "   ",
