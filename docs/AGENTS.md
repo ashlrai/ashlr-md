@@ -959,11 +959,14 @@ shell.openExternal(`mdopener://open?path=${encodeURIComponent(filePath)}`);
 
 Since any web page or program can launch these links, a link opens only an
 existing Markdown document that is not a dotfile (checked after resolving
-symlinks, as for `open_file`); anything else is ignored. The `path` is
-percent-decoded once. `mode` is `read` or `edit` and switches the document
+symlinks, as for `open_file`). A link to anything else is refused, and so
+is one with no `path` or a command other than `open` and `export`. The
+window says why a link was refused and what to change in it (also when the
+link started the app); it used to do nothing, with the reason only on the
+app's stderr. The `path` is percent-decoded once. `mode` is `read` or `edit` and switches the document
 to that view once it is open, also when the link starts the app (so does
 `mdopen --edit` with the app closed); a link with any other `mode` is
-ignored, as `open_file` refuses one. `mode` used to be dropped, so the file
+refused, as `open_file` refuses one. `mode` used to be dropped, so the file
 opened in whatever view it was. `heading=<slug>` scrolls to that heading
 once the document opens: it is the link a heading's "copy link" button
 makes, and it used to be ignored, so the link opened at the top. A
@@ -979,9 +982,9 @@ with that format selected (`format` defaults to `pdf`). The export request
 used to be sent with the open, so a link that started the app only opened
 the file. An export link always switches the file to Read view, which
 exporting needs: `mode` may be left out or be `read`, and a link with
-`mode=edit` (or any value an open link refuses) is ignored. It used to
+`mode=edit` (or any value an open link refuses) is refused. It used to
 ignore `mode` and export from whatever view the file was in, which fails in
-Edit view. A link with any other `format` (`PDF`, `md`) is ignored, as the
+Edit view. A link with any other `format` (`PDF`, `md`) is refused, as the
 `export` tool refuses one; it used to open the dialog with no format
 selected.
 

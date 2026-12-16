@@ -971,7 +971,33 @@ fn content_path_body(path: Option<String>) -> serde_json::Value {
 /// the endpoint would otherwise answer `ok` for an open that never happens.
 /// Returns the canonical path.
 pub(crate) fn checked_agent_path(raw: &str) -> Result<String, String> {
-    checked_agent_document(raw).map(|d| d.path)
+    checked_agent_document(raw)
+        .map(|d| d.path)
+        .map_err(|e| e.to_string())
+}
+
+/// Why [`checked_agent_document`] refused a path, holding the path as
+/// resolved. `Display` words it for an agent; a `mdopener://` link words it
+/// for the person who followed the link ([`crate::deep_link`]).
+#[derive(Debug, PartialEq)]
+pub(crate) enum PathRefusal {
+    /// Not a Markdown name, a dotfile, or not a regular file.
+    NotMarkdown(String),
+    /// A Markdown name with no file behind it.
+    Missing(String),
+}
+
+impl std::fmt::Display for PathRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotMarkdown(abs) => write!(
+                f,
+                "Refusing to open '{abs}': agents can open only Markdown documents (.md, \
+                 .markdown, .mdown, .mkd, .mdx) that are not dotfiles."
+            ),
+            Self::Missing(abs) => write!(f, "Cannot open '{abs}': the file does not exist."),
+        }
+    }
 }
 
 /// [`checked_agent_path`], keeping the identity of the file checked so a read
@@ -980,7 +1006,7 @@ pub(crate) fn checked_agent_path(raw: &str) -> Result<String, String> {
 /// check is not followed.
 pub(crate) fn checked_agent_document(
     raw: &str,
-) -> Result<crate::doc_read::CheckedDocument, String> {
+) -> Result<crate::doc_read::CheckedDocument, PathRefusal> {
     let abs = std::fs::canonicalize(raw)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| raw.to_string());
@@ -993,13 +1019,10 @@ pub(crate) fn checked_agent_document(
     let meta = crate::doc_read::checked_metadata(p).ok();
     let not_a_file = meta.as_ref().is_some_and(|m| !m.is_file());
     if !markdown || hidden || not_a_file {
-        return Err(format!(
-            "Refusing to open '{abs}': agents can open only Markdown documents (.md, \
-             .markdown, .mdown, .mkd, .mdx) that are not dotfiles."
-        ));
+        return Err(PathRefusal::NotMarkdown(abs));
     }
     let Some(meta) = meta else {
-        return Err(format!("Cannot open '{abs}': the file does not exist."));
+        return Err(PathRefusal::Missing(abs));
     };
     Ok(crate::doc_read::CheckedDocument {
         path: abs,
