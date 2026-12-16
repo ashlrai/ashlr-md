@@ -1595,6 +1595,25 @@ describe("two undescribed images on separate lines", () => {
 });
 
 describe("two undescribed images on one line", () => {
+  it("preserves parentheses in both sources when the images are adjacent", () => {
+    const firstSource = "images/before_(1).png?size=2#preview";
+    const secondSource = '<images/after (2).svg> "After (revised)"';
+    const doc = `Compare ![](${firstSource})![](${secondSource}).`;
+    const expected =
+      `Compare ![TODO: describe image](${firstSource})![TODO: describe image](${secondSource}).`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "missing-alt-text",
+      "missing-alt-text",
+    ]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(applyAllFixes(doc, [...violations].reverse())).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"])("fills both alt texts without changing destinations (%j)", (nl) => {
     const rules = [ruleMissingAltText];
     const doc = `Compare ![](images/chart%20one.png?size=2#preview) and ![](../map.svg?view=full#north).${nl}`;
