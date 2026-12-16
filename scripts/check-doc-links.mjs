@@ -19,7 +19,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/; // http:, mailto:, tel:, data:, ...
+export const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/; // http:, mailto:, tel:, data:, ...
 const MARKDOWN = /\.(md|markdown|mdown|mkd|mdx)$/i;
 // A line that ends a paragraph by starting a block of its own: an ATX
 // heading, a blockquote, a list item (any bullet marker interrupts a
@@ -29,7 +29,7 @@ const BLOCK_START =
   /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-+*][ \t]|1[.)][ \t]|([*_=-])(?:[ \t]*\1){2,}[ \t]*$)/;
 
 /** `s` percent-decoded, or as written when it is not valid encoding. */
-function decode(s) {
+export function decode(s) {
   try {
     return decodeURIComponent(s);
   } catch {

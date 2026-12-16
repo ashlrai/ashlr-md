@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 pub mod doctor_fix;
 pub mod handshake;
 // Shared with mdopen from src-tauri/src (like mdopener_dir.rs below).
+#[path = "../../../src/closest.rs"]
+mod closest;
 #[path = "../../../src/launch.rs"]
 pub mod launch;
 pub mod local_inference_probe;
@@ -1986,26 +1988,7 @@ fn closest_name<'a>(name: &str, candidates: &[&'a str]) -> Option<&'a str> {
     if wanted.is_empty() {
         return None;
     }
-    candidates
-        .iter()
-        .map(|c| (edit_distance(&wanted, &norm(c)), *c))
-        .filter(|(d, _)| *d <= 2)
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, c)| c)
-}
-
-fn edit_distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut cur = vec![i + 1; b.len() + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != *cb);
-            cur[j + 1] = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
-        }
-        prev = cur;
-    }
-    prev[b.len()]
+    closest::closest(&wanted, candidates, norm)
 }
 
 /// The `-32602` message for a `tools/call` name that is not a tool: it names
