@@ -1349,6 +1349,27 @@ describe("two invalid links on one line", () => {
 });
 
 describe("invalid link beside a valid link", () => {
+  it.each([
+    true,
+    false,
+  ])("preserves a titled link with parentheses (valid first: %s)", (validFirst) => {
+    const valid = '[guide](<./guides/setup (draft).md> "Setup guide")';
+    const invalid = "[guide](#)";
+    const links = (draft: string) =>
+      validFirst ? `${valid}${draft}` : `${draft}${valid}`;
+    const doc = `See ${links(invalid)}.\r\n`;
+    const expected = `See ${links("[guide](TODO)")}.\r\n`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId, range }) => [ruleId, range?.from.offset])).toEqual(
+      [["invalid-link-target", doc.indexOf(invalid)]],
+    );
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"])(
     "preserves a reference link and its definition when fixing a link with the same label (%j)",
     (newline) => {
