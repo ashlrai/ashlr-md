@@ -104,6 +104,7 @@ pub fn run() {
         .manage(deep_link::LinkViewModes::default())
         .manage(deep_link::LinkExports::default())
         .manage(deep_link::LinkHeadings::default())
+        .manage(deep_link::LinkRefusals::default())
         .manage(watcher::FileWatcher::default())
         .manage(ipc::DocMirror::default())
         .manage(ipc::RecentMirror::default())
@@ -136,6 +137,7 @@ pub fn run() {
             deep_link::take_link_view_mode,
             deep_link::take_link_export,
             deep_link::take_link_heading,
+            deep_link::take_link_refusals,
             watcher::watch_file,
             ai::ai_detect_ollama,
             ai::ai_generate,
