@@ -2206,6 +2206,25 @@ describe("autofix on a document without links or images", () => {
 });
 
 describe("autofix on a document with only valid links and images", () => {
+  it.each(["\n", "\r\n"])("preserves a table with a valid link and described image (%j)", (nl) => {
+    const doc = [
+      "---",
+      "title: Trail guide",
+      "---",
+      "",
+      "# Trail guide",
+      "",
+      "| Route | Preview |",
+      "| --- | --- |",
+      '| [Ridge Loop](./routes.md#ridge-loop) | ![Footbridge over Pine Creek](<images/pine creek.jpg> "Creek crossing") |',
+      "",
+    ].join(nl);
+    const violations = lintDocument(doc);
+
+    expect(violations).toEqual([]);
+    expect(applyAllFixes(doc, violations)).toBe(doc);
+  });
+
   it.each(["\n", "\r\n"])("preserves a document without a final newline (%j)", (nl) => {
     const doc = [
       "---",
