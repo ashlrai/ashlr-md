@@ -500,6 +500,12 @@ describe("cacheDocument / loadCachedDocument", () => {
     void before; // accessedAt is internal; we just verify the load succeeds.
   });
 
+  it("returns null for malformed cached records", async () => {
+    _idbData.set("/broken.md", { path: "/broken.md", content: 123, sizeBytes: 10 });
+    const result = await loadCachedDocument("/broken.md");
+    expect(result).toBeNull();
+  });
+
   it("returns null gracefully when IDB open fails", async () => {
     setupIdbMock({ failOpen: true });
     const result = await loadCachedDocument("/offline.md");
@@ -630,6 +636,22 @@ describe("listCachedPaths", () => {
     const paths = await listCachedPaths();
     expect(paths).toContain("/alpha.md");
     expect(paths).toContain("/beta.md");
+  });
+
+  it("filters malformed cached records out of the path list", async () => {
+    _idbData.set("/broken.md", {
+      path: 123,
+      content: "x",
+      sizeBytes: 2,
+      accessedAt: 1,
+    });
+    _idbData.set("/ok.md", {
+      path: "/ok.md",
+      content: "x",
+      sizeBytes: 2,
+      accessedAt: 1,
+    });
+    expect(await listCachedPaths()).toEqual(["/ok.md"]);
   });
 });
 

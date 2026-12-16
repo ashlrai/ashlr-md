@@ -61,6 +61,59 @@ export interface RecoveredSession {
   snapshot: SessionSnapshot | null;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function parseSessionSnapshot(value: unknown): SessionSnapshot | null {
+  if (!isRecord(value)) return null;
+  const { path, cursorOffset, scrollTop, viewMode, zoom, savedAt } = value;
+  if (typeof path !== "string") return null;
+  if (typeof cursorOffset !== "number") return null;
+  if (typeof scrollTop !== "number") return null;
+  if (
+    viewMode !== "read" &&
+    viewMode !== "edit" &&
+    viewMode !== "source" &&
+    viewMode !== "split"
+  ) {
+    return null;
+  }
+  if (typeof zoom !== "number") return null;
+  if (typeof savedAt !== "number") return null;
+  return {
+    path,
+    cursorOffset,
+    scrollTop,
+    viewMode,
+    zoom,
+    savedAt,
+  };
+}
+
+function parseDocCacheEntry(value: unknown): DocCacheEntry | null {
+  if (!isRecord(value)) return null;
+  const { path, content, sizeBytes, accessedAt } = value;
+  if (typeof path !== "string") return null;
+  if (typeof content !== "string") return null;
+  if (typeof sizeBytes !== "number") return null;
+  if (typeof accessedAt !== "number") return null;
+  return {
+    path,
+    content,
+    sizeBytes,
+    accessedAt,
+  };
+}
+
+function parseDocCacheEntries(value: unknown): DocCacheEntry[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const parsed = parseDocCacheEntry(entry);
+    return parsed ? [parsed] : [];
+  });
+}
+
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const SS_KEY_PREFIX = "mdopener-session-";
@@ -112,12 +165,7 @@ export function loadSnapshot(path: string): SessionSnapshot | null {
     const key = sessionStorageKey(path);
     const raw = sessionStorage.getItem(key);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as SessionSnapshot;
-    // Minimal validation — must have path and savedAt.
-    if (typeof parsed.path !== "string" || typeof parsed.savedAt !== "number") {
-      return null;
-    }
-    return parsed;
+    return parseSessionSnapshot(JSON.parse(raw));
   } catch (e) {
     console.warn("[sessionPersistenceStore] loadSnapshot failed:", e);
     return null;
@@ -289,15 +337,11 @@ async function evictLru(db: IDBDatabase): Promise<void> {
 
 // ── IDB primitive wrappers ────────────────────────────────────────────────────
 
-// Internal alias used for the IDB put cast below.
-type IDBRecord = Record<string, unknown>;
-
 function idbPut(db: IDBDatabase, entry: DocCacheEntry): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE_NAME, "readwrite");
     const store = tx.objectStore(IDB_STORE_NAME);
-    // Cast needed because our test mock returns MockIDBRequest, not IDBRequest.
-    const req = store.put(entry as unknown as IDBRecord) as unknown as IDBRequest;
+    const req = store.put(entry);
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error ?? new Error("idbPut failed"));
   });
@@ -307,8 +351,8 @@ function idbGet(db: IDBDatabase, path: string): Promise<DocCacheEntry | null> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE_NAME, "readonly");
     const store = tx.objectStore(IDB_STORE_NAME);
-    const req = store.get(path) as unknown as IDBRequest;
-    req.onsuccess = () => resolve((req.result as DocCacheEntry) ?? null);
+    const req = store.get(path);
+    req.onsuccess = () => resolve(parseDocCacheEntry(req.result));
     req.onerror = () => reject(req.error ?? new Error("idbGet failed"));
   });
 }
@@ -317,7 +361,7 @@ function idbDelete(db: IDBDatabase, path: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE_NAME, "readwrite");
     const store = tx.objectStore(IDB_STORE_NAME);
-    const req = store.delete(path) as unknown as IDBRequest;
+    const req = store.delete(path);
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error ?? new Error("idbDelete failed"));
   });
@@ -327,7 +371,7 @@ function idbClear(db: IDBDatabase): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE_NAME, "readwrite");
     const store = tx.objectStore(IDB_STORE_NAME);
-    const req = store.clear() as unknown as IDBRequest;
+    const req = store.clear();
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error ?? new Error("idbClear failed"));
   });
@@ -337,8 +381,8 @@ function idbGetAll(db: IDBDatabase): Promise<DocCacheEntry[]> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE_NAME, "readonly");
     const store = tx.objectStore(IDB_STORE_NAME);
-    const req = store.getAll() as unknown as IDBRequest;
-    req.onsuccess = () => resolve((req.result as DocCacheEntry[]) ?? []);
+    const req = store.getAll();
+    req.onsuccess = () => resolve(parseDocCacheEntries(req.result));
     req.onerror = () => reject(req.error ?? new Error("idbGetAll failed"));
   });
 }
@@ -441,8 +485,7 @@ export function onCrossTabSnapshot(
       return;
     }
     try {
-      const snapshot = JSON.parse(event.newValue) as SessionSnapshot;
-      handler(snapshot);
+      handler(parseSessionSnapshot(JSON.parse(event.newValue)));
     } catch {
       handler(null);
     }
