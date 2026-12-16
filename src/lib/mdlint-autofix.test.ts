@@ -8881,6 +8881,11 @@ describe("rule:invalid-link-target", () => {
       "\uFEFF![](a.png)\nText.\n",
       "\uFEFF![TODO: describe image](a.png)\nText.\n",
     ],
+    [
+      "leading BOM and an image ending the first CRLF line",
+      "\uFEFF![](a.png)\r\nText.\r\n",
+      "\uFEFF![TODO: describe image](a.png)\r\nText.\r\n",
+    ],
   ])("inserts the placeholder for an undescribed image at document start and preserves the source (%s)", (_name, doc, expected) => {
     const rules = [ruleMissingAltText];
     const violations = lintDocument(doc, { rules });
