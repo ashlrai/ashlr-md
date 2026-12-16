@@ -354,30 +354,29 @@ export function ExportTemplateSection() {
         without editing HTML.
       </p>
 
-      {/* "None" option */}
-      <div
-        className={`export-tpl-item${activeTemplateId === NO_TEMPLATE_ID ? " active" : ""}`}
-        role="option"
-        tabIndex={-1}
-        aria-selected={activeTemplateId === NO_TEMPLATE_ID}
-      >
-        <button
-          type="button"
-          className="export-tpl-item-name"
-          onClick={() => setActiveTemplateId(NO_TEMPLATE_ID)}
-          title="No template: use base styles"
-        >
-          {activeTemplateId === NO_TEMPLATE_ID && (
-            <span className="export-tpl-check" aria-hidden="true">
-              <CheckIcon />
-            </span>
-          )}
-          <span>Default (no template)</span>
-        </button>
-      </div>
-
-      {/* Template list */}
+      {/* Template list — "none" first so every option lives in the listbox */}
       <div className="export-tpl-list" role="listbox" aria-label="Export templates">
+        <div
+          className={`export-tpl-item${activeTemplateId === NO_TEMPLATE_ID ? " active" : ""}`}
+          role="option"
+          tabIndex={-1}
+          aria-selected={activeTemplateId === NO_TEMPLATE_ID}
+        >
+          <button
+            type="button"
+            className="export-tpl-item-name"
+            onClick={() => setActiveTemplateId(NO_TEMPLATE_ID)}
+            title="No template: use base styles"
+          >
+            {activeTemplateId === NO_TEMPLATE_ID && (
+              <span className="export-tpl-check" aria-hidden="true">
+                <CheckIcon />
+              </span>
+            )}
+            <span>Default (no template)</span>
+          </button>
+        </div>
+
         {allTemplates.map((tpl) => (
           <TemplateItem
             key={tpl.id}
