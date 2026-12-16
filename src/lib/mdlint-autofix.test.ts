@@ -21551,6 +21551,24 @@ describe("rule:missing-alt-text undescribed image beside a described image in a 
   it.each([
     "\n",
     "\r\n",
+  ])("preserves Unicode before an empty-alt image in a table cell (%j)", (newline) => {
+    const prefix = "| Cafe\u0301 👩🏽‍💻 \\| 地図 ";
+    const suffix = '(images/chart.png?v=2#top "Chart") | Ready |';
+    const header = `| Preview | Status |${newline}| --- | --- |${newline}`;
+    const doc = `${header}${prefix}![]${suffix}${newline}`;
+    const expected = `${header}${prefix}![TODO: describe image]${suffix}${newline}`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
+  it.each([
+    "\n",
+    "\r\n",
   ])("describes only the undescribed cell image and keeps the described one exactly with %j line endings", (newline) => {
     const described = '![Chart](images/a.png?v=2#top "Q1")';
     const doc =
