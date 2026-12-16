@@ -6,17 +6,12 @@ import {
   ruleInvalidLinkTarget,
   ruleMissingAltText,
 } from "./mdlint";
+import { guideExample } from "./test-fixtures";
 
 const reference = readFileSync("docs/mdlint-fix-output-reference.md", "utf8");
 const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
 
-function example(name: string): string {
-  const sections = reference.split(`<!-- example: ${name} -->\n`);
-  expect(sections).toHaveLength(2);
-  const match = sections[1].match(/^```md\n([\s\S]*?)```/);
-  expect(match).not.toBeNull();
-  return match![1];
-}
+const example = (name: string) => guideExample(reference, name);
 
 describe("Markdown lint fix output reference", () => {
   it.each([

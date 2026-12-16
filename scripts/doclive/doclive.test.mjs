@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { tmpDir } from '../test-kit.mjs';
 import {
   ROOT,
   checkClaim,
@@ -93,8 +93,7 @@ test('parseClaim covers every probe and rejects malformed specs', () => {
 // ── path claims ──────────────────────────────────────────────────────────────
 
 async function fixture(t) {
-  const root = await mkdtemp(resolve(tmpdir(), 'doclive-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = tmpDir('doclive-', t);
   await mkdir(resolve(root, 'docs/nested'), { recursive: true });
   await mkdir(resolve(root, 'src/mcp/handlers'), { recursive: true });
   await mkdir(resolve(root, 'src-tauri/target'), { recursive: true });

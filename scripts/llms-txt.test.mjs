@@ -4,15 +4,12 @@
 // #fragment naming a real heading when given). Link extraction and heading
 // slugs come from check-doc-links.mjs so both checkers agree on what a link is.
 // Run with `node --test scripts/llms-txt.test.mjs`, which `npm test` also runs.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SCHEME, decode, headingSlugs, linkTargets, maskCode } from './check-doc-links.mjs';
-
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+import { REPO_ROOT, fixture } from './test-kit.mjs';
 
 /**
  * Structural and link problems in an llms.txt body, relative to `root`.
@@ -104,16 +101,11 @@ test('the landing copies of llms.txt and llms-full.txt match the repo-root files
 });
 
 test('the checker flags a missing target, a bad anchor, and bad structure', () => {
-  const root = mkdtempSync(join(tmpdir(), 'llmstxt-'));
+  const root = fixture({
+    'docs/a.md': '# A\n\n## Real heading\n',
+    'docs/b.md': 'no heading here\n',
+  }, 'llmstxt-');
   try {
-    const files = {
-      'docs/a.md': '# A\n\n## Real heading\n',
-      'docs/b.md': 'no heading here\n',
-    };
-    for (const [rel, body] of Object.entries(files)) {
-      mkdirSync(dirname(join(root, rel)), { recursive: true });
-      writeFileSync(join(root, rel), body);
-    }
     const good = [
       '# Fixture',
       '',
