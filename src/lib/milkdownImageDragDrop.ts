@@ -19,6 +19,7 @@
 
 import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import { proseText } from "./outline";
+import { clamp } from "./values";
 
 // ── Regex patterns ─────────────────────────────────────────────────────────────
 
@@ -109,8 +110,8 @@ export function reorderImageInMarkdown(
   if (refs.length < 2) return markdown;
 
   // Clamp indices.
-  const from = Math.max(0, Math.min(fromIndex, refs.length - 1));
-  const to = Math.max(0, Math.min(toIndex, refs.length - 1));
+  const from = clamp(fromIndex, 0, refs.length - 1);
+  const to = clamp(toIndex, 0, refs.length - 1);
   if (from === to) return markdown;
 
   const dragged = refs[from];
@@ -125,7 +126,7 @@ export function reorderImageInMarkdown(
 
   // The effective toIndex must account for the removal.
   const effectiveTo = from < to ? to - 1 : to;
-  const clampedTo = Math.max(0, Math.min(effectiveTo, refsAfterRemoval.length));
+  const clampedTo = clamp(effectiveTo, 0, refsAfterRemoval.length);
 
   // A CRLF document keeps its line breaks.
   const eol = markdown.includes("\r\n") ? "\r\n" : "\n";

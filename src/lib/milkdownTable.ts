@@ -13,6 +13,7 @@
 import type { Node } from "@milkdown/kit/prose/model";
 import type { EditorState, Transaction } from "@milkdown/kit/prose/state";
 import { nthTableStart } from "./tableEditor";
+import { clamp } from "./values";
 
 /**
  * The index (0-based, in document order) of the top-level table that
@@ -22,7 +23,7 @@ import { nthTableStart } from "./tableEditor";
  * only tables outside containers.
  */
 export function tableIndexAt(doc: Node, pos: number): number | null {
-  const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)));
+  const $pos = doc.resolve(clamp(pos, 0, doc.content.size));
   if ($pos.depth < 1 || $pos.node(1).type.name !== "table") return null;
   const at = $pos.index(0);
   let index = 0;

@@ -26,6 +26,7 @@ import { toast } from "../store/toastStore";
 import markdownCss from "../styles/markdown.css?raw";
 import themesCss from "../styles/themes.css?raw";
 import { errorText } from "./errorText";
+import { escapeHtml } from "./escapeHtml";
 import { READ_VIEW_REQUIRED, ShownExportError } from "./exportErrors";
 import type { ExportProfileId, ExportTemplate } from "./exportTemplates";
 import { findProfile, findTemplate } from "./exportTemplates";
@@ -571,15 +572,6 @@ export function exportLang(content: string): string {
 /** {@link exportLang} of the open document. */
 function openDocumentLang(): string {
   return exportLang(useDocumentStore.getState().content ?? "");
-}
-
-/** Minimal HTML-entity escaping for the document title. */
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 // ─── export functions ────────────────────────────────────────────────────────
