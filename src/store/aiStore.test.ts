@@ -26,6 +26,7 @@ function reset() {
     messages: [],
     busy: false,
     apiKey: null,
+    hostedToken: null,
     preferredTier: null,
     libraryScope: false,
   });
@@ -149,6 +150,214 @@ describe("aiStore", () => {
     // After migration the plaintext key is stripped from localStorage.
     const blob = getStoredState<{ apiKey?: string }>("mdopener-ai");
     expect(blob?.state?.apiKey).toBeUndefined();
+  });
+
+  it("a legacy key the keychain refuses stays in localStorage for the next launch", async () => {
+    // The plaintext key is the only copy until the keychain holds it.
+    localStorage.setItem(
+      "mdopener-ai",
+      JSON.stringify({ state: { apiKey: "sk-legacy", preferredTier: 2 } }),
+    );
+    invokeMock.mockRejectedValue(new Error("keychain locked"));
+    await useAIStore.getState().loadApiKey();
+    expect(useAIStore.getState().apiKey).toBe("sk-legacy");
+    expect(getStoredState<{ apiKey?: string }>("mdopener-ai")?.state.apiKey).toBe(
+      "sk-legacy",
+    );
+
+    // Using the app meanwhile (every change rewrites the blob) keeps it too.
+    useAIStore.getState().toggle();
+    useAIStore.getState().setPreferredTier(1);
+    expect(getStoredState<{ apiKey?: string }>("mdopener-ai")?.state.apiKey).toBe(
+      "sk-legacy",
+    );
+
+    // The next launch finds it, and a keychain that now works takes it over.
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValue(undefined);
+    await useAIStore.getState().loadApiKey();
+    expect(invokeMock).toHaveBeenCalledWith("set_ai_key", {
+      account: "anthropic",
+      key: "sk-legacy",
+    });
+    expect(
+      getStoredState<{ apiKey?: string }>("mdopener-ai")?.state.apiKey,
+    ).toBeUndefined();
+    useAIStore.getState().toggle();
+    expect(localStorage.getItem("mdopener-ai")).not.toContain("sk-legacy");
+  });
+
+  it("a legacy key survives changes made before it is migrated", async () => {
+    localStorage.setItem(
+      "mdopener-ai",
+      JSON.stringify({ state: { apiKey: "sk-legacy" } }),
+    );
+    // Startup work (provider detection, a restored preference) writes first.
+    useAIStore.getState().setProvider("ollama", CAPS);
+    invokeMock.mockResolvedValue(undefined);
+    await useAIStore.getState().loadApiKey();
+    expect(useAIStore.getState().apiKey).toBe("sk-legacy");
+    expect(invokeMock).toHaveBeenCalledWith("set_ai_key", {
+      account: "anthropic",
+      key: "sk-legacy",
+    });
+  });
+
+  it("a key set or removed by the user replaces a legacy key that has not migrated", async () => {
+    localStorage.setItem(
+      "mdopener-ai",
+      JSON.stringify({ state: { apiKey: "sk-legacy" } }),
+    );
+    invokeMock.mockRejectedValue(new Error("keychain locked"));
+    await useAIStore.getState().loadApiKey();
+    useAIStore.getState().setApiKey(null);
+    expect(localStorage.getItem("mdopener-ai")).not.toContain("sk-legacy");
+    // The next launch does not bring the removed key back.
+    await useAIStore.getState().loadApiKey();
+    expect(useAIStore.getState().apiKey).toBeNull();
+  });
+
+  it("loadApiKey reads the keychain when the stored blob is not JSON", async () => {
+    localStorage.setItem("mdopener-ai", "{not json");
+    invokeMock.mockResolvedValue("sk-from-keychain");
+    await useAIStore.getState().loadApiKey();
+    expect(useAIStore.getState().apiKey).toBe("sk-from-keychain");
+  });
+
+  it("loadApiKey and loadHostedToken leave the store alone when the keychain is unavailable", async () => {
+    invokeMock.mockRejectedValue(new Error("no keychain"));
+    await expect(useAIStore.getState().loadApiKey()).resolves.toBeUndefined();
+    await expect(useAIStore.getState().loadHostedToken()).resolves.toBeUndefined();
+    expect(useAIStore.getState().apiKey).toBeNull();
+    expect(useAIStore.getState().hostedToken).toBeNull();
+  });
+
+  it("an empty keychain does not erase a key entered this session", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    useAIStore.getState().setApiKey("sk-typed");
+    invokeMock.mockResolvedValue(null);
+    await useAIStore.getState().loadApiKey();
+    expect(useAIStore.getState().apiKey).toBe("sk-typed");
+  });
+
+  it("setApiKey keeps the key for this session when the keychain refuses it", async () => {
+    invokeMock.mockRejectedValue(new Error("keychain locked"));
+    useAIStore.getState().setApiKey("sk-session");
+    await Promise.resolve();
+    expect(useAIStore.getState().apiKey).toBe("sk-session");
+  });
+
+  it("setHostedToken stores and removes the token under its own keychain account", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    useAIStore.getState().setHostedToken("tok-1");
+    expect(useAIStore.getState().hostedToken).toBe("tok-1");
+    expect(invokeMock).toHaveBeenCalledWith("set_ai_key", {
+      account: "hosted",
+      key: "tok-1",
+    });
+    useAIStore.getState().setHostedToken(null);
+    expect(useAIStore.getState().hostedToken).toBeNull();
+    expect(invokeMock).toHaveBeenLastCalledWith("delete_ai_key", { account: "hosted" });
+
+    // A refusing keychain is not an unhandled rejection.
+    invokeMock.mockRejectedValue(new Error("keychain locked"));
+    useAIStore.getState().setHostedToken("tok-2");
+    useAIStore.getState().setHostedToken(null);
+    await Promise.resolve();
+    expect(useAIStore.getState().hostedToken).toBeNull();
+  });
+
+  it("neither secret is ever written to localStorage", () => {
+    invokeMock.mockResolvedValue(undefined);
+    useAIStore.getState().setApiKey("sk-secret-key");
+    useAIStore.getState().setHostedToken("tok-secret");
+    useAIStore.getState().setPreferredTier(3);
+    useAIStore.getState().setLibraryScope(true);
+    const raw = localStorage.getItem("mdopener-ai") ?? "";
+    expect(raw).not.toContain("sk-secret-key");
+    expect(raw).not.toContain("tok-secret");
+    // The preferences are what is kept.
+    expect(getStoredState("mdopener-ai")?.state).toEqual({
+      preferredTier: 3,
+      libraryScope: true,
+    });
+  });
+
+  // ── A generation that fails, is stopped, or is retried ─────────────────
+
+  it("a delta with no reply in progress starts one", () => {
+    useAIStore.getState().pushMessage({ role: "user", content: "q" });
+    useAIStore.getState().pushMessage({ role: "assistant", content: "old" });
+    useAIStore.getState().updateLastAssistantMessage("new");
+    const msgs = useAIStore.getState().messages;
+    expect(msgs.map((m) => m.content)).toEqual(["q", "old", "new"]);
+    expect(msgs[2]).toMatchObject({ role: "assistant", streaming: true });
+    expect(msgs[2].id).not.toBe(msgs[1].id);
+  });
+
+  it("a failure is attached to the reply in progress, apart from its text", () => {
+    const store = useAIStore.getState();
+    store.pushMessage({ role: "assistant", content: "earlier answer" });
+    store.pushMessage({ role: "user", content: "q" });
+    store.pushMessage({ role: "assistant", content: "partial", streaming: true });
+    const error = { message: "The model is not reachable.", detail: "ECONNREFUSED" };
+    store.failLastAssistantMessage(error as never);
+    const msgs = useAIStore.getState().messages;
+    expect(msgs[2].error).toEqual(error);
+    // The text sent back to the model on the next turn is untouched.
+    expect(msgs[2].content).toBe("partial");
+    expect(msgs[0].error).toBeUndefined();
+  });
+
+  it("Stop marks the reply in progress and no finished one", () => {
+    const store = useAIStore.getState();
+    store.pushMessage({ role: "assistant", content: "finished" });
+    store.pushMessage({ role: "assistant", content: "half", streaming: true });
+    store.stopLastAssistantMessage();
+    const msgs = useAIStore.getState().messages;
+    expect(msgs[1].stopped).toBe(true);
+    expect(msgs[1].content).toBe("half");
+    expect(msgs[0].stopped).toBeUndefined();
+  });
+
+  it("with no reply in progress, finishing, failing and stopping change nothing", () => {
+    const store = useAIStore.getState();
+    store.pushMessage({ role: "user", content: "q" });
+    store.pushMessage({ role: "assistant", content: "a" });
+    const before = useAIStore.getState().messages;
+    store.finalizeLastAssistantMessage();
+    store.failLastAssistantMessage({ message: "x" } as never);
+    store.stopLastAssistantMessage();
+    expect(useAIStore.getState().messages).toEqual(before);
+  });
+
+  it("a retry replaces a failed reply and nothing else", () => {
+    const store = useAIStore.getState();
+    store.pushMessage({ role: "user", content: "q" });
+    store.pushMessage({ role: "assistant", content: "a" });
+    // The last message is a good answer: kept.
+    store.dropFailedAssistantMessage();
+    expect(useAIStore.getState().messages).toHaveLength(2);
+
+    store.pushMessage({ role: "user", content: "q2" });
+    // The last message is the user's: kept.
+    store.dropFailedAssistantMessage();
+    expect(useAIStore.getState().messages).toHaveLength(3);
+
+    store.pushMessage({ role: "assistant", content: "", streaming: true });
+    store.failLastAssistantMessage({ message: "Rate limited." } as never);
+    store.finalizeLastAssistantMessage();
+    store.dropFailedAssistantMessage();
+    expect(useAIStore.getState().messages.map((m) => m.content)).toEqual([
+      "q",
+      "a",
+      "q2",
+    ]);
+
+    // An empty transcript is left alone.
+    store.clearMessages();
+    store.dropFailedAssistantMessage();
+    expect(useAIStore.getState().messages).toEqual([]);
   });
 
   // ── Preferences ────────────────────────────────────────────────────────

@@ -16,6 +16,7 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ### Fixed
 
+- An Anthropic key saved by an old build (in plain text, before keys moved to the system keychain) is kept until the keychain has it. The first change to an AI preference, or the migration itself, used to drop it from storage, so a keychain that refused the key lost it at the next launch. Setting or removing the key in Preferences replaces it.
 - The first highlighted code block in a session shows its colors sooner. Each language grammar loads when a code block names it; eleven used to load with the highlighter (about 1 MB of JavaScript where a `bash` block needs 41 kB). Fenced code inside a `markdown` block is highlighted in any language Shiki has, where it was only in those eleven.
 - In Preferences, the "Default (no template)" choice sits inside the export-template listbox with the other templates; it was rendered outside it, so assistive tech announced a stray option that belonged to no list.
 - A finding in the review summary card scrolls to that finding. Each entry linked to an id no heading has (the title without its severity tag), so a click did nothing, or went to another heading with the same title; findings written as list items or bold leads had no target at all.
