@@ -29,7 +29,8 @@ pub fn install_cli(app: tauri::AppHandle) -> Result<String, String> {
 
     let mut refused = Vec::new();
     for &dir_str in install_dirs(cfg!(windows)) {
-        let dir = expand_tilde(dir_str);
+        // A leading `~` is the home directory (shared with mdopener-mcp).
+        let dir = PathBuf::from(&*crate::mdopener_dir::expand_home(dir_str));
         match try_install(&sidecar_path, &dir, &file_name) {
             Ok(dest) => return Ok(dest.to_string_lossy().into_owned()),
             Err(e) => refused.push(format!("{}: {e}", dir.display())),
@@ -95,12 +96,6 @@ fn try_install(src: &Path, dir: &Path, file_name: &str) -> Result<PathBuf, std::
     }
 
     Ok(dest)
-}
-
-/// Expand a leading `~` to the user's home directory (the shared
-/// `crate::mdopener_dir::expand_home`, which mdopener-mcp uses the same way).
-fn expand_tilde(s: &str) -> PathBuf {
-    PathBuf::from(&*crate::mdopener_dir::expand_home(s))
 }
 
 #[cfg(test)]

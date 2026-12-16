@@ -140,7 +140,9 @@ pub fn save(dir: &Path, review: &SavedReview) -> std::io::Result<bool> {
     create_private_dir(dir)?;
     let file = review_file(dir, &review.path);
     let tmp = file.with_extension(format!("json.{}.tmp", std::process::id()));
-    write_private(&tmp, &bytes)?;
+    // Owner-only (`0600` on Unix) from creation; `create_new` also refuses to
+    // clobber a racing write.
+    crate::private_fs::create_private_file(&tmp, &bytes)?;
     std::fs::rename(&tmp, &file).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })?;
@@ -151,13 +153,6 @@ pub fn save(dir: &Path, review: &SavedReview) -> std::io::Result<bool> {
 /// (`crate::private_fs`), which keeps the sessions directory the same way.
 fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     crate::private_fs::create_private_dir(dir).map_err(|e| e.into_io())
-}
-
-/// Write `bytes` to a fresh file at `path` that only its owner can read
-/// (`0600` on Unix — the mode is set by the create, so the file is never
-/// world-readable). `create_new` also refuses to clobber a racing write.
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    crate::private_fs::create_private_file(path, bytes)
 }
 
 /// Whether `saved` describes the file as it is now: false (stale) when the

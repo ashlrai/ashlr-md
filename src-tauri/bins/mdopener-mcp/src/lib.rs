@@ -2358,16 +2358,9 @@ fn cannot_read(what: &str, path: &str, e: &std::io::Error) -> String {
     }
 }
 
-/// `raw` with a leading `~` (alone, or followed by `/`, or `\` on Windows)
-/// replaced by the home directory, as a shell would have done. Agents write
-/// `~/notes/plan.md` as freely as people do, and no shell expands it inside a
-/// JSON argument, so it used to be resolved as a folder named `~` in this
-/// server's working directory ("'/repo/~/notes/plan.md': the file does not
-/// exist"). `~user` and a `~` later in the path are kept as given, and so is
-/// everything when there is no home directory.
-pub fn expand_home(raw: &str) -> std::borrow::Cow<'_, str> {
-    mdopener_dir::expand_home(raw)
-}
+/// Agents write `~/notes/plan.md` as freely as people do and no shell expands
+/// it inside a JSON argument, so every path argument goes through this.
+pub use mdopener_dir::expand_home;
 
 pub fn agent_path(raw: &str) -> String {
     let raw = &*expand_home(raw);
