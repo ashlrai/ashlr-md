@@ -328,6 +328,13 @@ export interface OpenOptions {
    * error, until another tab was chosen.
    */
   keepViewOnError?: boolean;
+  /**
+   * Add the tab without showing it: the active tab, the top-level mirror
+   * and the file watcher stay as they were, and `viewMode` is the tab's own.
+   * A session restore opens its tabs this way and shows one at the end, so
+   * the window renders one document, not every tab in turn.
+   */
+  background?: { viewMode: ViewMode };
 }
 
 export interface SaveOptions {
@@ -609,7 +616,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     // If this path is already open, just switch to it — no reload.
     const existing = get().tabs.find((t) => t.path === path);
     if (existing) {
-      get().switchTab(existing.id);
+      if (!opts?.background) get().switchTab(existing.id);
       return null;
     }
 
@@ -631,7 +638,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
               : t,
           ),
         }));
-        get().switchTab(same.id);
+        if (!opts?.background) get().switchTab(same.id);
         return null;
       }
       const id = newTabId();
@@ -643,7 +650,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         content: file.content,
         diskContent: file.content,
         size: file.size,
-        viewMode: get().viewMode,
+        viewMode: opts?.background?.viewMode ?? get().viewMode,
         isDirty: false,
         externalChange: false,
         pendingDisk: null,
@@ -655,6 +662,14 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         splitView: false,
       };
       tab.aliases = addAliases(tab, [file.canonical_path]);
+      if (opts?.background) {
+        // Still loading: the restore ends by showing a tab (or the error).
+        set((s) => ({ tabs: [...s.tabs, tab] }));
+        if (opts.addRecent !== false) {
+          useRecentStore.getState().add(file.path, file.file_name, Date.now());
+        }
+        return null;
+      }
       set((s) => ({
         // Mirror the new tab into the top-level active fields.
         ...tabFieldsToTop(tab),
