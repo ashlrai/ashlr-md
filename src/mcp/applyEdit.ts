@@ -19,6 +19,8 @@
  * handler — preview-before-apply, multi-match ranking, and unified diff generation.
  */
 
+import { escapeRegExp } from "../lib/regex";
+
 export interface EditOutcome {
   ok: boolean;
   /** Replacements made: 1 on success, 0 on any failure. */
@@ -61,7 +63,7 @@ export function findMatches(content: string, find: string): FindMatch[] {
   }
   const pattern = find
     .split(/\r?\n/)
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .map((part) => escapeRegExp(part))
     .join("\\r?\\n");
   for (const m of content.matchAll(new RegExp(pattern, "g"))) {
     out.push({ start: m.index, end: m.index + m[0].length });

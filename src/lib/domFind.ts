@@ -7,6 +7,7 @@
  */
 
 import { smoothScrollBehavior } from "./motion";
+import { escapeRegExp } from "./regex";
 
 const HIT = "find-hit";
 const ACTIVE = "find-hit--active";
@@ -64,7 +65,7 @@ export function highlight(query: string): number {
   // lowercased text and marked at those offsets in the original, and
   // lowercasing `İ` gives two characters, so in Turkish text every hit after
   // one was marked off by one (`stan` in `İstanbul` marked `tanb`).
-  const source = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const source = escapeRegExp(query);
   const has = new RegExp(source, "iu");
   const all = new RegExp(source, "giu");
 

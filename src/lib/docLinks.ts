@@ -22,6 +22,7 @@
 
 import GithubSlugger from "github-slugger";
 import { smoothScrollBehavior } from "./motion";
+import { baseName } from "./path";
 import { resolveWikilink } from "./wikilink";
 
 /** Extensions of documents a link may open in a tab. */
@@ -206,7 +207,7 @@ export async function resolveLinkTarget(
  * there, say). The document holding the link stays in view.
  */
 export function linkOpenError(path: string, error: string): string {
-  const name = path.split(/[\\/]/).pop() || path;
+  const name = baseName(path);
   return `Could not open the link to ${name}: ${error}`;
 }
 
