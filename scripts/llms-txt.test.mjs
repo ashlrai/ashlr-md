@@ -10,18 +10,9 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { headingSlugs, linkTargets, maskCode } from './check-doc-links.mjs';
+import { SCHEME, decode, headingSlugs, linkTargets, maskCode } from './check-doc-links.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
-
-function decode(s) {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
-}
 
 /**
  * Structural and link problems in an llms.txt body, relative to `root`.

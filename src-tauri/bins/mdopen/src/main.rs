@@ -30,6 +30,8 @@ use std::time::Duration;
 
 mod ipc;
 // Shared with mdopener-mcp from src-tauri/src (like mdopener_dir.rs there).
+#[path = "../../../src/closest.rs"]
+mod closest;
 #[path = "../../../src/launch.rs"]
 mod launch;
 #[path = "../../../src/cli_output.rs"]
@@ -298,12 +300,7 @@ const LONG_FLAGS: [&str; 5] = ["--edit", "--read", "--hook", "--help", "--versio
 fn unknown_flag(flag: &str) -> String {
     let name = flag.split_once('=').map_or(flag, |(name, _)| name);
     let norm = format!("--{}", name.trim_start_matches('-').to_ascii_lowercase());
-    let near = LONG_FLAGS
-        .iter()
-        .map(|f| (edit_distance(&norm, f), *f))
-        .filter(|(d, _)| *d <= 2)
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, f)| f);
+    let near = closest::closest(&norm, &LONG_FLAGS, str::to_string);
     match near {
         Some(f) => format!("unknown flag: {flag} (did you mean {f}?)"),
         None if flag.contains(['.', '/', '\\']) => format!(
@@ -312,21 +309,6 @@ fn unknown_flag(flag: &str) -> String {
         ),
         None => format!("unknown flag: {flag}"),
     }
-}
-
-/// Levenshtein distance between two short strings.
-fn edit_distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut cur = vec![i + 1; b.len() + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != *cb);
-            cur[j + 1] = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
-        }
-        prev = cur;
-    }
-    prev[b.len()]
 }
 
 /// Record a `--edit`/`--read` flag. Both on one command line used to open
