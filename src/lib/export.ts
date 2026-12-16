@@ -29,6 +29,7 @@ import { READ_VIEW_REQUIRED, ShownExportError } from "./exportErrors";
 import type { ExportProfileId, ExportTemplate } from "./exportTemplates";
 import { findProfile, findTemplate } from "./exportTemplates";
 import { frontmatterText } from "./frontmatter";
+import { baseName } from "./path";
 import { slackMrkdwn } from "./slackText";
 
 // ─── EPUB theme CSS ──────────────────────────────────────────────────────────
@@ -1422,12 +1423,6 @@ export async function writeExportBytes(
 /** Normalise an unknown error into a user-readable string. */
 function errMsg(e: unknown): string {
   return typeof e === "string" ? e : ((e as Error)?.message ?? String(e));
-}
-
-/** Basename of a saved path for the "Exported to …" toast. */
-function baseName(p: string): string {
-  const idx = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
-  return idx === -1 ? p : p.slice(idx + 1);
 }
 
 /** Names Windows reserves for devices, whatever the extension. */

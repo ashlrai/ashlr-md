@@ -15,6 +15,7 @@ import {
 } from "../lib/activity";
 import { formatShortcut } from "../lib/keymap";
 import { listArrowFocus } from "../lib/listArrowFocus";
+import { baseName } from "../lib/path";
 import { useFocusOnOpen, useReturnFocus } from "../lib/useReturnFocus";
 import { MAX_FILES, useActivityStore } from "../store/activityStore";
 import { pathNamesFile, tabHoldsPath, useDocumentStore } from "../store/documentStore";
@@ -25,13 +26,6 @@ import { useUiStore } from "../store/uiStore";
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Basename of an absolute path, handling both "/" and "\" separators. */
-function basename(p: string): string {
-  const trimmed = p.replace(/[/\\]+$/, "");
-  const idx = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-  return idx === -1 ? trimmed : trimmed.slice(idx + 1);
-}
 
 /**
  * Compact relative time, e.g. "just now", "2m ago", "3h ago", "5d ago".
@@ -265,7 +259,7 @@ export function ActivityDrawer() {
             >
               <FolderIcon />
               <span className="activity-drawer__folder-name">
-                {basename(watchedDir)}
+                {baseName(watchedDir, true)}
               </span>
             </button>
           )}
@@ -309,8 +303,8 @@ export function ActivityDrawer() {
           <p className="activity-empty__title">Watching for activity</p>
           <p className="activity-empty__body">
             No Markdown yet in{" "}
-            <span className="activity-empty__dir">{basename(watchedDir)}</span>. New
-            files your agent writes will appear here the moment they land. Check the
+            <span className="activity-empty__dir">{baseName(watchedDir, true)}</span>.
+            New files your agent writes will appear here the moment they land. Check the
             folder or choose another if you expected recent changes.
           </p>
           <button type="button" className="activity-empty__cta" onClick={pickFolder}>
@@ -365,7 +359,9 @@ export function ActivityDrawer() {
                     <span className="activity-item__body">
                       <span className="activity-item__name">{file.name}</span>
                       <span className="activity-item__meta">
-                        <span className="activity-item__dir">{basename(file.dir)}</span>
+                        <span className="activity-item__dir">
+                          {baseName(file.dir, true)}
+                        </span>
                         <span className="activity-item__sep">·</span>
                         <span className="activity-item__time">
                           {relativeTime(file.mtimeMs, now)}

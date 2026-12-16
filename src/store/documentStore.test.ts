@@ -38,7 +38,6 @@ import {
   CLOSE_MISSING_SAVE_AS,
   tabHoldsPath,
   useDocumentStore,
-  withoutVerbatimPrefix,
 } from "./documentStore";
 import { useToastStore } from "./toastStore";
 
@@ -1529,13 +1528,7 @@ describe("documentStore — one file opened by two paths is one tab", () => {
     expect(tabHoldsPath(tab, "/v/old.md")).toBe(false);
   });
 
-  it("names a Windows canonical path without its verbatim prefix", () => {
-    expect(withoutVerbatimPrefix("\\\\?\\C:\\v\\a.md")).toBe("C:\\v\\a.md");
-    expect(withoutVerbatimPrefix("\\\\?\\UNC\\host\\share\\a.md")).toBe(
-      "\\\\host\\share\\a.md",
-    );
-    expect(withoutVerbatimPrefix("/v/a.md")).toBe("/v/a.md");
-    // A tab holding the bare spelling holds the prefixed one too.
+  it("a tab holding the bare spelling also holds the prefixed one", () => {
     const tab = { path: "C:\\v\\a.md", key: "c:\\v\\a.md", aliases: ["D:\\r\\a.md"] };
     expect(tabHoldsPath(tab, "\\\\?\\D:\\r\\a.md")).toBe(true);
   });

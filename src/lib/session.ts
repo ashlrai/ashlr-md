@@ -10,6 +10,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { tabHoldsPath, useDocumentStore, type ViewMode } from "../store/documentStore";
 import { type SavedTab, useSessionStore } from "../store/sessionStore";
+import { baseName } from "./path";
 
 const VIEW_MODES: readonly ViewMode[] = ["read", "edit", "source"];
 
@@ -66,8 +67,6 @@ export function capRestoredTabs(
   }
   return kept;
 }
-
-const baseName = (path: string) => path.split(/[\\/]/).pop() || path;
 
 /** The one message about a restore, or null when there is nothing to say. */
 export function sessionRestoreMessage(r: SessionRestore): string | null {

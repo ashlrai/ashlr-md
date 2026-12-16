@@ -12,6 +12,7 @@ import {
   resolveConflict,
   transformCursor,
 } from "../lib/ot";
+import { baseName, withoutVerbatimPrefix } from "../lib/path";
 import { flushPendingEdits } from "../lib/pendingEdits";
 import { useOtLogStore } from "./memoryStore";
 import { isMissingFileError, useRecentStore } from "./recentStore";
@@ -47,17 +48,6 @@ export function fileKey(file: MarkdownFile): string {
   if (file.normalization_insensitive) key = key.normalize("NFC");
   if (file.case_insensitive) key = key.toLowerCase();
   return key;
-}
-
-/**
- * A Windows canonical path as other paths spell it: `canonicalize` adds a
- * verbatim prefix (`\\?\` before a drive, `\\?\UNC\` before a share), which no
- * Activity entry or dialog path has. Other paths are returned unchanged.
- */
-export function withoutVerbatimPrefix(path: string): string {
-  if (path.startsWith("\\\\?\\UNC\\")) return `\\\\${path.slice(8)}`;
-  if (path.startsWith("\\\\?\\")) return path.slice(4);
-  return path;
 }
 
 /**
@@ -587,11 +577,6 @@ async function confirmCloseMissing(
   } catch {
     return "cancel";
   }
-}
-
-/** The last path component, for a tab title. */
-function baseName(path: string): string {
-  return path.split(/[\\/]/).pop() || path;
 }
 
 export const useDocumentStore = create<DocumentState>((set, get) => ({
