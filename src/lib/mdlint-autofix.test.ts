@@ -6802,6 +6802,23 @@ describe("rule:invalid-link-target", () => {
     expect(lintDocument(fixed, { rules: [ruleInvalidLinkTarget] })).toEqual([]);
   });
 
+  it("fixes the middle line and preserves matching link examples on both neighboring lines", () => {
+    const before = "Café setup uses `[draft](#)` as an example.\r\n";
+    const after = "\nKeep `[draft](#)` in the notes, too.";
+    const doc = `${before}Open [draft](#) now.${after}`;
+    const expected = `${before}Open [draft](TODO) now.${after}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId, range }) => [ruleId, range?.from.line])).toEqual([
+      ["invalid-link-target", 2],
+    ]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("fixes two invalid hrefs on separate lines around a valid link and leaves all surrounding text unchanged", () => {
     const doc =
       "# Notes\n\nFirst, read [alpha]() before *anything* else.\n\nThen [kept](./kept.md) stays.\n\nLast, open [beta](   ) and `code` too.\n";
