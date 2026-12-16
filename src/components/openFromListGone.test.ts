@@ -81,7 +81,7 @@ describe("opening a listed file that is gone", () => {
     expect(s.path).toBe("/n/here.md");
     expect(s.content).toBe("# Here\n");
     expect(useToastStore.getState().toasts[0].message).toBe(
-      `Could not open gone.md: ${MISSING}`,
+      "Could not open gone.md: it is not there (moved, renamed or deleted). Check where it is now, then try again.",
     );
   }
 

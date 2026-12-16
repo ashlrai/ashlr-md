@@ -344,6 +344,18 @@ describe("handleImagePaste", () => {
     expect(call).toContain("permission denied");
   });
 
+  it("says a full disk in plain words, with the next step", async () => {
+    // It used to read "Could not save the image: No space left on device
+    // (os error 28)".
+    invokeMock.mockRejectedValue(
+      "Could not save the image: No space left on device (os error 28)",
+    );
+    await handleImagePaste(makeDataTransfer(makeItem("image/png")));
+    expect(toastErrorMock).toHaveBeenCalledWith(
+      "Could not save pasted image: Could not save the image: the disk is full. Free some space, then try again.",
+    );
+  });
+
   it("shows an error toast when invoke rejects with a non-Error object", async () => {
     invokeMock.mockRejectedValue("write failed");
     const dt = makeDataTransfer(makeItem("image/png"));

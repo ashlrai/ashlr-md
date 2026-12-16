@@ -16,10 +16,3 @@ export class ShownExportError extends Error {
     this.name = "ShownExportError";
   }
 }
-
-/** A thrown export failure as text to show. */
-export function exportErrorText(e: unknown): string {
-  if (typeof e === "string") return e;
-  if (e instanceof Error && e.message) return e.message;
-  return String(e);
-}

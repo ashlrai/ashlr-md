@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DefaultHandlerStatus } from "../../../lib/defaultHandler";
+import { errorText } from "../../../lib/errorText";
 import { SpinnerIcon } from "../icons";
 import type { InstallStatus } from "../types";
 
@@ -38,8 +39,7 @@ export function DefaultHandlerSection() {
       setHandler(await defaultHandlerStatus());
       setStatus({ kind: "ok", path: "" });
     } catch (e) {
-      const msg = typeof e === "string" ? e : ((e as Error)?.message ?? String(e));
-      setStatus({ kind: "error", message: msg });
+      setStatus({ kind: "error", message: errorText(e) });
     }
   }
 

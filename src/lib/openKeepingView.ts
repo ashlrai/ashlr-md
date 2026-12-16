@@ -10,6 +10,7 @@
 
 import { useDocumentStore } from "../store/documentStore";
 import { toast } from "../store/toastStore";
+import { readErrorReason } from "./errorText";
 import { baseName } from "./path";
 
 /**
@@ -22,7 +23,7 @@ export async function openKeepingView(path: string): Promise<string | null> {
     .openPath(path, { keepViewOnError: true });
   if (error !== null) {
     const name = baseName(path);
-    toast.error(`Could not open ${name}: ${error}`);
+    toast.error(`Could not open ${name}: ${readErrorReason(path, error)}`);
   }
   return error;
 }

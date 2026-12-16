@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import { errorText } from "../../../lib/errorText";
 import { CheckIcon, CopyIcon, SpinnerIcon } from "../icons";
 
 /** Tracks whether the "Copy" button for the MCP command has been clicked. */
@@ -65,8 +66,7 @@ export function McpSection() {
       const msg = await invoke<string>(cmd);
       set({ kind: "ok", message: msg });
     } catch (e) {
-      const msg = typeof e === "string" ? e : ((e as Error)?.message ?? String(e));
-      set({ kind: "error", message: msg });
+      set({ kind: "error", message: errorText(e) });
     }
   }
 

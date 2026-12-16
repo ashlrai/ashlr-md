@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
+import { errorText } from "../../lib/errorText";
 import "../../styles/ai.css";
 import "../../styles/split.css";
 import { linkScroll } from "../../lib/syncScroll";
@@ -188,7 +189,7 @@ export function Shell({ dragOver }: ShellProps) {
         aria-labelledby={hasTabs && activeId ? tabElementId(activeId) : undefined}
       >
         {error ? (
-          <div className="error-state">{error}</div>
+          <div className="error-state">{errorText(error)}</div>
         ) : isLoading ? (
           <div className="loading-state">Opening…</div>
         ) : path && isCanvas ? (
