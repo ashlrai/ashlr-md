@@ -30940,7 +30940,7 @@ describe("Original PR 1115: rule:invalid-link-target: link glued to punctuation 
     ["ellipsis", "wait…[a]()…done", "wait…[a](TODO)…done"],
     ["slash and colon", "a/[b](#):c", "a/[b](TODO):c"],
     ["two links split by a period", "[a]().[b]()", "[a](TODO).[b](TODO)"],
-  ])("replaces the href and keeps the punctuation touching the link (%s)", (_name, line, expectedLine) => {
+  ])("replaces the href once and preserves adjacent punctuation (%s)", (_name, line, expectedLine) => {
     const doc = `${line}\n`;
     const rules = [ruleInvalidLinkTarget];
     const violations = lintDocument(doc, { rules });
@@ -30948,7 +30948,9 @@ describe("Original PR 1115: rule:invalid-link-target: link glued to punctuation 
     expect(violations.length).toBeGreaterThan(0);
     const fixed = applyAllFixes(doc, violations);
     expect(fixed).toBe(`${expectedLine}\n`);
-    expect(lintDocument(fixed, { rules })).toEqual([]);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(fixed);
   });
 });
 
