@@ -25180,14 +25180,16 @@ describe("autofix: empty alt text with alternate title quoting and non-image con
       "![TODO: describe image](a.png (Chart))\n",
     ],
     ["heading", "# ![](a.png) Title\n", "# ![TODO: describe image](a.png) Title\n"],
-  ])("sets the alt text to the placeholder and keeps the rest of the source (%s)", (_name, doc, expected) => {
+  ])("inserts the placeholder once and preserves the rest of the source (%s)", (_name, doc, expected) => {
     const rules = [ruleMissingAltText];
     const violations = lintDocument(doc, { rules });
 
     expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
     const fixed = applyAllFixes(doc, violations);
     expect(fixed).toBe(expected);
-    expect(lintDocument(fixed, { rules })).toEqual([]);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(fixed);
   });
 
   it.each([
