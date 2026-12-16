@@ -4,6 +4,7 @@ import type { ExportProfileId, ExportTemplate } from "../lib/exportTemplates";
 import { ALL_PROFILE_IDS, NO_TEMPLATE_ID, newTemplateId } from "../lib/exportTemplates";
 import type { LintRuleConfig } from "../lib/mdlint";
 import type { UserSnippet } from "../lib/snippets";
+import { clamp, isRecord } from "../lib/values";
 import { toast } from "./toastStore";
 
 export type ThemeId = "paper" | "sepia" | "midnight";
@@ -205,9 +206,6 @@ const order: ThemeId[] = THEMES.map((t) => t.id);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 const strings = (v: unknown): string[] | undefined =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined;
 
@@ -397,10 +395,9 @@ export const useSettingsStore = create<SettingsState>()(
         const i = order.indexOf(get().theme);
         set({ theme: order[(i + 1) % order.length] });
       },
-      setFontSize: (fontSize) =>
-        set({ fontSize: Math.min(24, Math.max(13, fontSize)) }),
+      setFontSize: (fontSize) => set({ fontSize: clamp(fontSize, 13, 24) }),
       setContentWidth: (contentWidth) =>
-        set({ contentWidth: Math.min(960, Math.max(600, contentWidth)) }),
+        set({ contentWidth: clamp(contentWidth, 600, 960) }),
 
       notificationsEnabled: true,
       setNotificationsEnabled: (notificationsEnabled) => set({ notificationsEnabled }),
