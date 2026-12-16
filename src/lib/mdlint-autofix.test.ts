@@ -32373,6 +32373,30 @@ describe("undescribed image wrapped in punctuation", () => {
       expect(applyAllFixes(fixed, lintDocument(fixed, { rules }))).toBe(fixed);
     }
   });
+
+  it.each([".", ")", "。", "?!"])(
+    "preserves trailing punctuation %j immediately after an empty-alt image",
+    (punctuation) => {
+      for (const nl of ["\n", "\r\n"]) {
+        const image = "![](images/chart.png)";
+        const repaired = "![TODO: describe image](images/chart.png)";
+        const doc = `Intro.${nl}${nl}See ${image}${punctuation}${nl}`;
+        const expected = `Intro.${nl}${nl}See ${repaired}${punctuation}${nl}`;
+        const rules = [ruleMissingAltText];
+        const violations = lintDocument(doc, { rules });
+
+        expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+        const { from, to } = violations[0].range!;
+        expect(doc.slice(from.offset, to.offset)).toBe(image);
+        expect(doc.slice(to.offset)).toBe(`${punctuation}${nl}`);
+        expect(applyFix(doc, violations[0])).toBe(expected);
+        const fixed = applyAllFixes(doc, violations);
+        expect(fixed).toBe(expected);
+        expect(fixed.slice(to.offset + (repaired.length - image.length))).toBe(`${punctuation}${nl}`);
+        expect(lintDocument(fixed, { rules })).toEqual([]);
+      }
+    },
+  );
 });
 
 describe("original PR 1164: invalid link in heading", () => {
