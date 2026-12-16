@@ -6,11 +6,12 @@ Generated from [mdlint-autofix.test.ts](../src/lib/mdlint-autofix.test.ts).
 Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations;
 [table] declarations run once per row. Search the test file for a name.
 
-## Link fixtures (297)
+## Link fixtures (298)
 
 `describe("rule:invalid-link-target")`
 
 ```text
+- "preserves Unicode separators in prose around an invalid link"
 - [table] "fixes a line-start href after a soft break while preserving literal href mentions in prose (%j)"
 - [table] "fixes a link in a nested blockquote without changing its markers (%j)"
 - "fixes the selected identical link in each list item without changing either marker"
