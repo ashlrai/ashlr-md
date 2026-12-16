@@ -2,6 +2,8 @@
 // Spec: https://jsoncanvas.org/spec/1.0/
 // Dependency-free and pure — no React, no Tauri.
 
+import { clamp } from "./values";
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -351,7 +353,7 @@ export function fitTransform(
   }
 
   // Clamp
-  scale = Math.max(FIT_SCALE_MIN, Math.min(FIT_SCALE_MAX, scale));
+  scale = clamp(scale, FIT_SCALE_MIN, FIT_SCALE_MAX);
 
   // Center content in viewport
   const scaledW = bounds.width * scale;

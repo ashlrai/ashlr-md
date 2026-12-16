@@ -44,6 +44,7 @@
  */
 
 import { markdownLines } from "./outline";
+import { clamp } from "./values";
 
 // ── Component types ───────────────────────────────────────────────────────────
 
@@ -579,7 +580,7 @@ export type SectionType = "frontmatter" | "code" | "prose";
 
 export function classifySection(doc: string, offset: number): SectionType {
   // Clamp offset to valid range.
-  const pos = Math.max(0, Math.min(offset, doc.length));
+  const pos = clamp(offset, 0, doc.length);
   // The line holding `pos`, read by the Outline's rule (markdownLines):
   // front matter is a first `---` line closed by `---` or `...`, and a
   // fence is closed only by the same character at least as long with
@@ -619,7 +620,7 @@ export function offsetToLineCol(
   doc: string,
   offset: number,
 ): { line: number; col: number } {
-  const clamped = Math.max(0, Math.min(offset, doc.length));
+  const clamped = clamp(offset, 0, doc.length);
   const before = doc.slice(0, clamped);
   const lines = before.split("\n");
   const line = lines.length - 1;

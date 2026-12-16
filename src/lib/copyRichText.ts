@@ -39,6 +39,7 @@ import { toast } from "../store/toastStore";
 import markdownCss from "../styles/markdown.css?raw";
 import themesCss from "../styles/themes.css?raw";
 import { errorText } from "./errorText";
+import { escapeHtml } from "./escapeHtml";
 import {
   buildStandaloneHtml,
   cloneWithoutInjectedChrome,
@@ -77,7 +78,7 @@ export function wrapRichTextBody(cleanBodyHtml: string, lang?: string): string {
   // The document's language, when given and a language tag: a paste target
   // keeps it on the pasted block, so a screen reader reads it with the right rules.
   const tag = lang === undefined ? null : languageTag(lang);
-  const langAttr = tag ? ` lang="${escapeAttr(tag)}"` : "";
+  const langAttr = tag ? ` lang="${escapeHtml(tag)}"` : "";
   return `<div${langAttr} style="${WRAPPER_STYLE}">${trimmed}</div>`;
 }
 
@@ -302,7 +303,7 @@ export function buildThemeAwareRichHtml(
     .join(";");
 
   return `<!doctype html>
-<html lang="${escapeAttr(pageLang)}" data-theme="${escapeAttr(theme)}">
+<html lang="${escapeHtml(pageLang)}" data-theme="${escapeHtml(theme)}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -311,7 +312,7 @@ export function buildThemeAwareRichHtml(
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;padding:0}
 
-/* ── Theme colour tokens (${escapeAttr(theme)}) ── */
+/* ── Theme colour tokens (${escapeHtml(theme)}) ── */
 :root{${paletteVars};--content-font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;--mono-font:ui-monospace,'SF Mono','JetBrains Mono',Menlo,Consolas,monospace;--content-font-size:15px;--content-width:720px}
 
 /* ── Full themes bundle (all theme selectors) ── */
@@ -336,13 +337,6 @@ ${trimmed}
 </article>
 </body>
 </html>`;
-}
-
-/** Minimal attribute-value escaping (no quotes, no angle brackets). */
-function escapeAttr(s: string): string {
-  return s.replace(/[&"<>]/g, (c) =>
-    c === "&" ? "&amp;" : c === '"' ? "&quot;" : c === "<" ? "&lt;" : "&gt;",
-  );
 }
 
 /**

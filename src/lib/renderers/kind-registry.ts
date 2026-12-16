@@ -1,6 +1,7 @@
 import { frontmatterText } from "../frontmatter";
 import { atxHeadings } from "../outline";
 import { taskMarks } from "../tasklist";
+import { isRecord } from "../values";
 import { parseReview } from "./review-renderer";
 import { parseRunbook } from "./runbook-renderer";
 import { parseSpec } from "./spec-renderer";
@@ -20,17 +21,14 @@ interface KindDefinition {
   sections: Record<string, string>;
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function text(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "" && !/[\r\n]/.test(value);
 }
 
 function textMap(value: unknown): value is Record<string, string> {
   return (
-    record(value) && Object.entries(value).every(([key, val]) => text(key) && text(val))
+    isRecord(value) &&
+    Object.entries(value).every(([key, val]) => text(key) && text(val))
   );
 }
 
@@ -50,7 +48,7 @@ export function loadKindRegistry(json: string) {
     if (!Array.isArray(entries)) throw new Error("Expected an array");
     for (const entry of entries) {
       if (
-        !record(entry) ||
+        !isRecord(entry) ||
         Object.keys(entry).length !== 4 ||
         !text(entry.name) ||
         names.has(entry.name) ||
