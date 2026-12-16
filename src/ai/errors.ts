@@ -111,7 +111,10 @@ function anthropicReason(raw: string): string | null {
   try {
     const msg = (JSON.parse(raw.slice(idx)) as { error?: { message?: unknown } }).error
       ?.message;
-    return typeof msg === "string" && msg.trim() ? msg.trim() : null;
+    // Without its closing period: the reason is quoted mid-sentence, and
+    // "...for this model.. Change what it names" read as a typo.
+    const reason = typeof msg === "string" ? msg.replace(/[.\s]+$/, "").trim() : "";
+    return reason || null;
   } catch {
     return null;
   }
@@ -220,6 +223,17 @@ export function describeAIError(err: unknown): AIErrorInfo {
           "No Anthropic API key is saved. Add one in Preferences, Anthropic API key.",
         detail,
         setup: "key",
+      };
+    }
+    // The HTTP client could not be built (a bad proxy or TLS setting), so
+    // nothing was sent and a retry fails the same way. This used to fall
+    // through to "The AI request failed. Wait a moment, then retry."
+    if (/^Anthropic client setup failed/i.test(raw)) {
+      return {
+        message:
+          "Ashlr MD could not set up its connection to Anthropic, so nothing was sent. Check ANTHROPIC_BASE_URL and your proxy settings, then send again.",
+        detail,
+        setup: "config",
       };
     }
     if (

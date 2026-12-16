@@ -12,6 +12,7 @@ import {
   ANTHROPIC_BILLING_URL,
   aiErrorLine,
   describeAIError,
+  isAbortError,
   NO_PROVIDER_MESSAGE,
 } from "../../ai/errors";
 import { INLINE_RETRY_DELAY_MS, NoProviderError } from "../../ai/inline";
@@ -71,7 +72,7 @@ export function inlineFailurePhase(
   e: unknown,
   retry: (() => void) | null,
 ): InlinePhase | "dismiss" {
-  if (e instanceof DOMException && e.name === "AbortError") return "dismiss";
+  if (isAbortError(e)) return "dismiss";
   if (e instanceof NoProviderError) {
     return {
       kind: "error",
