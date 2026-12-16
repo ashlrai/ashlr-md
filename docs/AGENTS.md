@@ -990,8 +990,14 @@ percent-decoded once. `mode` is `read` or `edit` and switches the document
 to that view once it is open, also when the link starts the app (so does
 `mdopen --edit` with the app closed); a link with any other `mode` is
 ignored, as `open_file` refuses one. `mode` used to be dropped, so the file
-opened in whatever view it was. Other parameters are ignored, by open and
-export links alike, and of a parameter given twice the first counts.
+opened in whatever view it was. `heading=<slug>` scrolls to that heading
+once the document opens: it is the link a heading's "copy link" button
+makes, and it used to be ignored, so the link opened at the top. A
+`heading` that is empty, longer than 512 bytes or holds a control character
+is dropped, and a link without a usable `heading` drops one an earlier link
+left, as for `mode`. `export` ignores `heading` as an unknown parameter.
+Other parameters are ignored, by open and export links alike, and of a
+parameter given twice the first counts.
 
 `mdopener://export?path=<path>&format=pdf|docx|html|epub` opens the file and,
 once it has loaded (also when the link starts the app), the export dialog
