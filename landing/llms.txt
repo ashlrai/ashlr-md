@@ -12,16 +12,15 @@ The install command, from a checkout on macOS or Linux:
 SKIP_APP_BUILD=1 bash scripts/install.sh
 ```
 
-Then:
+If the installer used `~/.local/bin`, add it to `PATH`. Then run:
 
 ```bash
 mdopener-mcp doctor --json
 mdopener-mcp setup --local --json
 mdopener-mcp --ashlr-handshake --json
-claude mcp add --scope user ashlr-md "$(command -v mdopener-mcp)"
-codex mcp add ashlr-md -- "$(command -v mdopener-mcp)"
-python3 scripts/connect-cursor.py
 ```
+
+For client registration commands, see the copy-paste examples below.
 
 Repository links below are relative to https://github.com/ashlrai/ashlr-md/blob/main/, including in the copy served at md.ashlr.ai.
 

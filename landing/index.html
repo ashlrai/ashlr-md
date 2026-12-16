@@ -1651,7 +1651,7 @@
           <div class="cmd"><code id="cmd-json">mdopener-mcp doctor --json</code><button type="button" data-copy="cmd-json">Copy</button></div>
         </div>
         <div class="step-panel" data-step-panel="connect" hidden>
-          <p style="margin:0">Each command uses the <code style="font-family: var(--mono)">mdopener-mcp</code> that is on PATH.</p>
+          <p style="margin:0">Use the command for your client. For Claude Code, run <code style="font-family: var(--mono)">claude mcp list</code> first and add the server only if the list has no <code style="font-family: var(--mono)">ashlr-md</code> entry.</p>
           <div class="cmd"><code id="cmd-claude">claude mcp add --scope user ashlr-md "$(command -v mdopener-mcp)"</code><button type="button" data-copy="cmd-claude">Copy</button></div>
           <div class="cmd"><code id="cmd-codex">codex mcp add ashlr-md -- "$(command -v mdopener-mcp)"</code><button type="button" data-copy="cmd-codex">Copy</button></div>
           <div class="cmd"><code id="cmd-cursor">python3 scripts/connect-cursor.py</code><button type="button" data-copy="cmd-cursor">Copy</button></div>
