@@ -43,8 +43,10 @@ for undo (at most 4096 source characters each), using Lezer's incremental tree
 fragments to find CommonMark/GFM block boundaries. Unchanged chunks reuse
 sanitized trees and React elements. Plain word edits map existing boundaries
 without rescanning the grammar and preserve React keys. Document-kind and review
-analysis deliberately retain the current renderer's registry-aware behavior on
-each content or registry change; they are not cached by this reconciliation. Task handlers check the
+analysis keep the renderer's registry-aware behavior, and are reused verbatim
+when the diff shows a word-level edit could not move a heading, task mark,
+fence, frontmatter line or findings signal; any other change recomputes them.
+Task handlers check the
 committed source at click time instead of subscribing every checkbox to prose
 edits. Structural edits retain the full incremental grammar path. Heading slugs are assigned in document
 order, including duplicate-heading collisions, and source/task line attributes

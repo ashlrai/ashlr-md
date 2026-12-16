@@ -14,7 +14,7 @@ import {
   useState,
 } from "react";
 import type { Components } from "react-markdown";
-import { type DocKind, detectDocKind } from "../../lib/agent-detect";
+import { type DocInfo, type DocKind, detectDocKind } from "../../lib/agent-detect";
 import {
   anchorElement,
   imageSource,
@@ -32,7 +32,7 @@ import {
   type KindRegistry,
 } from "../../lib/renderers/kind-registry";
 import { PlanStatusRenderer } from "../../lib/renderers/plan-status-renderer";
-import { detectReviewDoc } from "../../lib/reviewDoc";
+import { detectReviewDoc, type ReviewSummary } from "../../lib/reviewDoc";
 import { IncrementalMarkdown } from "../../render/incremental";
 import { useDocumentStore } from "../../store/documentStore";
 import {
@@ -463,6 +463,19 @@ const components: Components = {
   },
 };
 
+/**
+ * The document-kind analysis the badge needs: detectDocKind's heuristics, then
+ * a kind registry's frontmatter match (custom registry, else the built-in
+ * `kind: plan`), whose renderer name wins over the detected kind.
+ */
+function docInfo(content: string, kindRegistry: KindRegistry | undefined): DocInfo {
+  const detected = detectDocKind(content);
+  if (!kindRegistry && builtInKindRegistry.render(content).renderer === "plain")
+    return detected;
+  const { renderer } = (kindRegistry ?? builtInKindRegistry).render(content);
+  return { ...detected, kind: renderer === "plain" ? null : renderer };
+}
+
 const KIND_LABEL: Record<NonNullable<DocKind>, string> = {
   plan: "Plan",
   diff: "Diff",
@@ -536,19 +549,30 @@ export const Renderer = memo(function Renderer({
     () => markdown.render(content),
     [markdown, content, mathReady],
   );
-  const info = useMemo(() => {
-    const detected = detectDocKind(content);
-    if (!kindRegistry && builtInKindRegistry.render(content).renderer === "plain")
-      return detected;
-    const { renderer } = (kindRegistry ?? builtInKindRegistry).render(content);
-    return { ...detected, kind: renderer === "plain" ? null : renderer };
-  }, [content, kindRegistry]);
-  // Bespoke summary for agent review / findings docs. null for ordinary docs,
-  // so this is entirely non-invasive — nothing below changes when it's null.
-  const review = useMemo(
-    () => (kindRegistry && info.kind !== "review" ? null : detectReviewDoc(content)),
-    [content, kindRegistry, info.kind],
-  );
+  // Document analysis (kind badge + review summary) scans the whole document,
+  // which is most of the per-edit cost on a long one. The render above just
+  // diffed it: when the edit could not move a heading, task mark, fence,
+  // frontmatter or findings signal, the previous result is reused verbatim
+  // instead of scanning again on every keystroke.
+  const analysis = useRef<{
+    content: string;
+    kindRegistry: KindRegistry | undefined;
+    info: DocInfo;
+    review: ReviewSummary | null;
+  } | null>(null);
+  const cached = analysis.current;
+  const reusable = cached !== null && cached.kindRegistry === kindRegistry;
+  const info =
+    reusable && (cached.content === content || markdown.stats.blockStructureUnchanged)
+      ? cached.info
+      : docInfo(content, kindRegistry);
+  const review =
+    reusable && (cached.content === content || markdown.stats.reviewSignalsUnchanged)
+      ? cached.review
+      : kindRegistry && info.kind !== "review"
+        ? null
+        : detectReviewDoc(content);
+  analysis.current = { content, kindRegistry, info, review };
 
   // Classified semantic doc type (PLAN/REVIEW/SPEC/RUNBOOK/GENERIC).
   // Used to auto-select the best renderer and apply CSS hints.
