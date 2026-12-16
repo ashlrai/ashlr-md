@@ -1,9 +1,9 @@
 /**
- * diff.test.ts — vitest unit tests for parseDiffHunks / countHunks / applyHunkToContent.
+ * diff.test.ts — vitest unit tests for parseDiffHunks / inLineBreaksOf.
  */
 import { describe, expect, it } from "vitest";
 import { diffLines, splitLines } from "../editor/lineDiff";
-import { applyHunkToContent, countHunks, parseDiffHunks } from "./diff";
+import { inLineBreaksOf, parseDiffHunks } from "./diff";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -183,24 +183,6 @@ describe("parseDiffHunks", () => {
     const [hunk] = parseDiffHunks(SINGLE_HUNK);
     const result = original.replace(hunk.find, hunk.replace);
     expect(result).toBe(expected);
-  });
-});
-
-describe("countHunks", () => {
-  it("counts single hunk", () => {
-    expect(countHunks(SINGLE_HUNK)).toBe(1);
-  });
-
-  it("counts multiple hunks", () => {
-    expect(countHunks(MULTI_HUNK)).toBe(2);
-  });
-
-  it("returns 0 for empty string", () => {
-    expect(countHunks("")).toBe(0);
-  });
-
-  it("returns 0 for non-diff text", () => {
-    expect(countHunks("no hunks here")).toBe(0);
   });
 });
 
@@ -384,13 +366,12 @@ describe("parseDiffHunks — edge cases", () => {
 });
 
 // ---------------------------------------------------------------------------
-// applyHunkToContent tests
+// inLineBreaksOf tests
 // ---------------------------------------------------------------------------
 
-describe("applyHunkToContent", () => {
-  it("applies an addition to empty content", () => {
-    const hunks = parseDiffHunks(DEV_NULL_SRC);
-    expect(hunks).toEqual([
+describe("parseDiffHunks for a new file", () => {
+  it("parses an addition to an empty file", () => {
+    expect(parseDiffHunks(DEV_NULL_SRC)).toEqual([
       {
         targetFile: "newfile.ts",
         header: "@@ -0,0 +1,2 @@",
@@ -398,91 +379,32 @@ describe("applyHunkToContent", () => {
         replace: "line one\nline two",
       },
     ]);
-    expect(applyHunkToContent("", hunks[0])).toEqual({
-      ok: true,
-      newContent: "line one\nline two",
-    });
-  });
-
-  it("applies a hunk successfully when anchor is found exactly once", () => {
-    const content = `import { bar } from "./bar";\nconst x = 1;\nexport { x };`;
-    const [hunk] = parseDiffHunks(SINGLE_HUNK);
-    const result = applyHunkToContent(content, hunk);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.newContent).toContain("const x = 2;");
-      expect(result.newContent).not.toContain("const x = 1;");
-    }
-  });
-
-  it("returns error when anchor is not found", () => {
-    const content = "completely unrelated content";
-    const [hunk] = parseDiffHunks(SINGLE_HUNK);
-    const result = applyHunkToContent(content, hunk);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error).toMatch(/not found/i);
-    }
-  });
-
-  it("returns error when anchor is ambiguous (appears more than once)", () => {
-    const content = `import { bar } from "./bar";\nconst x = 1;\nexport { x };\nimport { bar } from "./bar";\nconst x = 1;\nexport { x };`;
-    const [hunk] = parseDiffHunks(SINGLE_HUNK);
-    const result = applyHunkToContent(content, hunk);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error).toMatch(/ambiguous/i);
-    }
-  });
-
-  it("treats a no-op hunk (find === replace) as successful", () => {
-    // An add-only diff produces a find with no removed lines.
-    // Manually craft a no-op to directly test the branch.
-    const [hunk] = parseDiffHunks(SINGLE_HUNK);
-    const noopHunk = { ...hunk, replace: hunk.find };
-    const content = "some content";
-    const result = applyHunkToContent(content, noopHunk);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.newContent).toBe(content);
-    }
-  });
-
-  it("apply round-trip for remove-only hunk", () => {
-    const original = `# Title\nRemoved line.\nExisting text.`;
-    const expected = `# Title\nExisting text.`;
-    const [hunk] = parseDiffHunks(REMOVE_ONLY);
-    const result = applyHunkToContent(original, hunk);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.newContent).toBe(expected);
-    }
-  });
-
-  it("apply round-trip for add-only hunk", () => {
-    const original = `# Title\nExisting text.`;
-    const [hunk] = parseDiffHunks(ADD_ONLY);
-    const result = applyHunkToContent(original, hunk);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.newContent).toContain("New paragraph.");
-    }
   });
 });
 
-describe("applyHunkToContent keeps the replacement as written", () => {
-  it("does not read `$` patterns and keeps CRLF", () => {
-    // String.replace read `$$` in the replacement as `$`, and `$&` as the
-    // text found.
-    const hunk = { targetFile: null, header: "", find: "x", replace: "$$a$$ $& $'" };
-    expect(applyHunkToContent("1 x 2", hunk)).toEqual({
-      ok: true,
-      newContent: "1 $$a$$ $& $' 2",
+describe("inLineBreaksOf", () => {
+  it("gives a hunk CRLF line breaks in a CRLF document", () => {
+    expect(inLineBreaksOf("a\r\nb\r\n", "a\nb", "a\nc")).toEqual({
+      find: "a\r\nb",
+      replace: "a\r\nc",
     });
-    const crlf = { targetFile: null, header: "", find: "a\nb", replace: "a\nc" };
-    expect(applyHunkToContent("a\r\nb\r\n", crlf)).toEqual({
-      ok: true,
-      newContent: "a\r\nc\r\n",
+  });
+
+  it("leaves a hunk alone in an LF or mixed document", () => {
+    expect(inLineBreaksOf("a\nb\n", "a\nb", "a\nc")).toEqual({
+      find: "a\nb",
+      replace: "a\nc",
+    });
+    expect(inLineBreaksOf("a\r\nb\n", "a\nb", "a\nc")).toEqual({
+      find: "a\nb",
+      replace: "a\nc",
+    });
+  });
+
+  it("leaves a hunk that already has carriage returns alone", () => {
+    expect(inLineBreaksOf("a\r\nb\r\n", "a\r\nb", "a\nc")).toEqual({
+      find: "a\r\nb",
+      replace: "a\nc",
     });
   });
 });

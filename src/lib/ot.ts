@@ -532,11 +532,6 @@ export function makeDelete(
 
 // ── Vector clock utilities ────────────────────────────────────────────────────
 
-/** Increment an agent's entry in the clock. */
-export function tickClock(clock: VectorClock, agentId: string): VectorClock {
-  return { ...clock, [agentId]: (clock[agentId] ?? 0) + 1 };
-}
-
 /**
  * Returns true if `a` happened-before `b` (all entries of `a` ≤ `b`'s entries).
  */

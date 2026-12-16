@@ -19,7 +19,6 @@ import { useDocumentStore } from "../store/documentStore";
 import type { PasteImageTarget } from "../store/settingsStore";
 import { toast } from "../store/toastStore";
 import { errorText } from "./errorText";
-import { randomBase36 } from "./uniqueId";
 
 /** MIME → file extension for the image types the backend allowlist accepts. */
 const MIME_TO_EXT: Record<string, string> = {
@@ -129,39 +128,4 @@ export function imageMarkdown(dest: string): string {
 /** True if the clipboard carries at least one supported image file. */
 export function clipboardHasImage(clipboard: DataTransfer | null): boolean {
   return firstImageItem(clipboard?.items ?? null) !== null;
-}
-
-/**
- * Derive the expected save path for a pasted image given the target mode.
- * Pure helper — useful for tests and preview UIs.
- *
- * @param docPath   Absolute path of the open document (only relevant for
- *                  `"doc-relative"` mode; ignored for `"downloads"`).
- * @param filename  The intended filename (e.g. `"image-abc.png"`).
- * @param target    Where to save.
- * @returns         The expected save path string (relative for doc-relative,
- *                  absolute-like for downloads).
- */
-export function expectedSavePath(
-  docPath: string | null,
-  filename: string,
-  target: PasteImageTarget,
-): string {
-  if (target === "downloads") {
-    return `~/Downloads/mdopener-paste/${filename}`;
-  }
-  if (!docPath) return `assets/${filename}`;
-  // Strip the filename portion of the doc path to get the directory.
-  const dir = docPath.replace(/\/[^/]+$/, "");
-  return `${dir}/assets/${filename}`;
-}
-
-/**
- * Generate a consistent pasted-image filename from an extension and an opaque
- * token (timestamp + random suffix by default).  Pure function — deterministic
- * when `token` is supplied, which is useful in tests.
- */
-export function pasteImageFilename(ext: string, token?: string): string {
-  const t = token ?? `${Date.now()}-${randomBase36(4).toUpperCase()}`;
-  return `image-${t}.${ext}`;
 }

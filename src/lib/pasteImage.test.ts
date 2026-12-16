@@ -408,11 +408,7 @@ describe("handleImagePaste", () => {
 
 // ── handleImagePasteWithSettings ──────────────────────────────────────────────
 
-import {
-  expectedSavePath,
-  handleImagePasteWithSettings,
-  pasteImageFilename,
-} from "./pasteImage";
+import { handleImagePasteWithSettings } from "./pasteImage";
 
 describe("handleImagePasteWithSettings — doc-relative mode", () => {
   beforeEach(() => {
@@ -541,65 +537,5 @@ describe("handleImagePasteWithSettings — downloads mode", () => {
   it("returns null when no image is in clipboard regardless of mode", async () => {
     const dt = makeDataTransfer(makeItem("text/plain", "string"));
     expect(await handleImagePasteWithSettings(dt, "downloads")).toBeNull();
-  });
-});
-
-// ── expectedSavePath ──────────────────────────────────────────────────────────
-
-describe("expectedSavePath", () => {
-  it("returns a downloads path when target is 'downloads'", () => {
-    const p = expectedSavePath("/vault/notes/doc.md", "img.png", "downloads");
-    expect(p).toBe("~/Downloads/mdopener-paste/img.png");
-  });
-
-  it("downloads path is independent of docPath", () => {
-    const p1 = expectedSavePath("/a/b/doc.md", "x.jpg", "downloads");
-    const p2 = expectedSavePath(null, "x.jpg", "downloads");
-    expect(p1).toBe(p2);
-  });
-
-  it("doc-relative path includes the doc's directory and assets/ subfolder", () => {
-    const p = expectedSavePath("/vault/notes/doc.md", "img.png", "doc-relative");
-    expect(p).toBe("/vault/notes/assets/img.png");
-  });
-
-  it("doc-relative path with nested doc directory", () => {
-    const p = expectedSavePath(
-      "/vault/projects/2024/notes.md",
-      "shot.webp",
-      "doc-relative",
-    );
-    expect(p).toBe("/vault/projects/2024/assets/shot.webp");
-  });
-
-  it("doc-relative fallback when docPath is null", () => {
-    const p = expectedSavePath(null, "img.png", "doc-relative");
-    expect(p).toBe("assets/img.png");
-  });
-});
-
-// ── pasteImageFilename ────────────────────────────────────────────────────────
-
-describe("pasteImageFilename", () => {
-  it("generates a filename with the correct extension", () => {
-    const name = pasteImageFilename("png", "TOKEN");
-    expect(name).toBe("image-TOKEN.png");
-  });
-
-  it("uses the supplied token verbatim", () => {
-    expect(pasteImageFilename("jpg", "ABCD1234")).toBe("image-ABCD1234.jpg");
-  });
-
-  it("generates a filename without a token (non-deterministic, sanity check)", () => {
-    const name = pasteImageFilename("webp");
-    expect(name).toMatch(/^image-.+\.webp$/);
-  });
-
-  it("two auto-generated filenames with no token are different", () => {
-    // The random suffix should prevent collisions in practice.
-    const a = pasteImageFilename("gif");
-    const b = pasteImageFilename("gif");
-    // Very unlikely to collide; if this flakes, the random suffix logic is broken.
-    expect(a).not.toBe(b);
   });
 });
