@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
-import { useAgentEditStore } from "../editor/agentEditMode";
 import { errorText } from "../lib/errorText";
 import { apply, type OtOperation } from "../lib/ot";
 import { baseName, withoutVerbatimPrefix } from "../lib/path";
@@ -839,17 +838,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         content,
       });
       const version = typeof written === "string" ? written : null;
-      // Save As establishes a new file identity, unlike following a rename.
-      // Do not transfer earlier consent/history to that new document. Read the
-      // live tab by id so a closed/reopened old path is not accidentally reset.
-      const savedTab = get().tabs.find((tab) => tab.id === activeId);
-      if (!savedTab || savedTab.path !== dest) {
-        if (savedTab) useAgentEditStore.getState().forgetDoc(savedTab.path);
-        useAgentEditStore.getState().forgetDoc(dest);
-      }
-      // An alias can name an open destination under a different path. Its
-      // contents were just overwritten, even if the source tab has closed.
-      for (const tab of open) useAgentEditStore.getState().forgetDoc(tab.path);
       const fileName = baseName(dest);
       set((s) => {
         const saved = {
@@ -885,7 +873,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       // The other tabs on this file held the text just replaced: closed,
       // so one tab holds it (unless the user switched to one meanwhile).
       const replacedTabs = [...open, ...others(key)];
-      for (const tab of replacedTabs) useAgentEditStore.getState().forgetDoc(tab.path);
       const stale = new Set(replacedTabs.map((t) => t.id));
       // The old file's spellings go; the new one's canonical spelling, as
       // it is on disk, stays (the key is lower-cased where case is ignored).
@@ -959,9 +946,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     if (s.tabs.some((t) => t.id !== s.activeId && tabHoldsPath(t, to))) return;
     const oldName = s.fileName;
     const fileName = baseName(to);
-    // This tab follows the same document, not any old occupant of `to`.
-    useAgentEditStore.getState().forgetDoc(to);
-    useAgentEditStore.getState().renameDoc(from, to);
     const next = { ...s, path: to, fileName };
     set({
       path: to,
@@ -1088,8 +1072,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       });
     } else {
       // No local edits — adopt the new content and remount editors.
-      // Prior proposals and undo entries describe the replaced document state.
-      if (s.path) useAgentEditStore.getState().forgetDoc(s.path);
       const next = {
         ...s,
         content: disk,
@@ -1116,7 +1098,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       set({ externalChange: false, tabs: syncActiveTab(next) });
       return;
     }
-    if (s.path) useAgentEditStore.getState().forgetDoc(s.path);
     const next = {
       ...s,
       content: s.pendingDisk,
@@ -1175,8 +1156,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     if (activeId != null) {
       get().closeTab(activeId);
     } else {
-      const path = get().path;
-      if (path) useAgentEditStore.getState().forgetDoc(path);
       set({ ...EMPTY_TOP, reloadNonce: get().reloadNonce });
     }
   },
@@ -1238,9 +1217,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       const cur = get();
       const i = cur.tabs.findIndex((t) => t.id === id);
       if (i === -1) return;
-      // Only a completed close invalidates consent/history. Use the live
-      // tab path: it may have been renamed while the confirmation was open.
-      useAgentEditStore.getState().forgetDoc(cur.tabs[i].path);
       const remaining = cur.tabs.filter((t) => t.id !== id);
 
       if (remaining.length === 0) {
