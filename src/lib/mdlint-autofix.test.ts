@@ -47,6 +47,18 @@ describe("missing image alt text in a nested list", () => {
     expect(applyAllFixes(doc, violations)).toBe(expected);
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
+
+  it("keeps tabs around an ordered marker when fixing the final nested item", () => {
+    const doc = "- Figures\n\t1)\t![Overview](chart.png)\n\t2)\t![](chart.png)";
+    const expected =
+      "- Figures\n\t1)\t![Overview](chart.png)\n\t2)\t![TODO: describe image](chart.png)";
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+  });
 });
 
 describe("missing image alt text on a later line", () => {
