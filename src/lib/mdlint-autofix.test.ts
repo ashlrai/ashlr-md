@@ -29682,6 +29682,23 @@ describe("autofix: undescribed image on its own line between two unaffected line
     expect(fixed.split(newline)[2]).toBe(after);
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
+
+  it("preserves described images on both neighboring lines with mixed line endings", () => {
+    const before = "![Overview](chart.png)  \r\n";
+    const after = "\n![Detail](chart.png)";
+    const doc = `${before}![](chart.png)${after}`;
+    const expected = `${before}![TODO: describe image](chart.png)${after}`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId, range }) => [ruleId, range?.from.line])).toEqual([
+      ["missing-alt-text", 2],
+    ]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
 });
 describe("autofix: undescribed image inside a blockquote", () => {
   const rules = [ruleMissingAltText];
