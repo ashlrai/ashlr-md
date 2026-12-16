@@ -723,6 +723,28 @@ describe("exportDocx", () => {
     expect(call![1]).toBeInstanceOf(Uint8Array);
   });
 
+  it("keeps the captured document's metadata while choosing a Word destination", async () => {
+    const convert = vi.fn().mockResolvedValue(new Blob(["DOCX"]));
+    vi.doMock("html-to-docx", () => ({ default: convert }));
+    let content = "---\ntitle: First\nauthor: Ada\nlang: fr\n---\n";
+    saveMock.mockImplementationOnce(async () => {
+      content = "# Another document";
+      return "/out/first.docx";
+    });
+    await mockDocGetState.withImplementation(
+      () => ({ path: null, fileName: null, content }),
+      async () => {
+        const { exportDocx } = await import("./export");
+        await exportDocx("First draft");
+      },
+    );
+    expect(convert.mock.calls[0][2]).toMatchObject({
+      title: "First",
+      creator: "Ada",
+      lang: "fr",
+    });
+  });
+
   it("sends any file name as an ASCII header the backend decodes", async () => {
     vi.doMock("html-to-docx", () => ({
       default: vi.fn().mockResolvedValue(new Blob(["x"])),
@@ -2090,6 +2112,57 @@ describe("exportEpub", () => {
     }
   });
 
+  it.each([
+    false,
+    true,
+  ])("isolates overlapping books' images (first export fails: %s)", async (failFirst) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const realFetch = globalThis.fetch;
+    const offline = Object.assign(
+      vi.fn<typeof fetch>().mockRejectedValue(new Error("offline")),
+      realFetch,
+    );
+    const gen = vi.fn(async ({ title }: { title: string }, chapters: EpubChapter[]) => {
+      await gate;
+      const page = new DOMParser().parseFromString(chapters[0].content, "text/html");
+      const url = page.querySelector("img")!.getAttribute("src")!;
+      const image = await (await fetch(url)).blob();
+      expect(await image.text()).toBe(title);
+      if (failFirst && title === "First") throw new Error("generation failed");
+      return new Blob(["EPUB"]);
+    });
+    vi.doMock("epub-gen-memory", () => ({ default: gen }));
+    globalThis.fetch = offline;
+    try {
+      const { exportEpub: fresh } = await import("./export");
+      const start = (name: string) => {
+        document.body.innerHTML = "";
+        setupEpubDom(`<img src="data:image/png,${name}">`);
+        return fresh(name);
+      };
+      const first = start("First");
+      await vi.waitFor(() => expect(gen).toHaveBeenCalledTimes(1));
+      const second = start("Second");
+      await vi.waitFor(() => expect(saveMock).toHaveBeenCalledTimes(2));
+      release();
+      const results = await Promise.allSettled([first, second]);
+      expect(results[0]).toEqual(
+        failFirst
+          ? { status: "rejected", reason: new Error("generation failed") }
+          : { status: "fulfilled", value: true },
+      );
+      expect(results[1]).toEqual({ status: "fulfilled", value: true });
+      expect(offline).not.toHaveBeenCalled();
+      expect(globalThis.fetch).toBe(offline);
+    } finally {
+      release();
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it("throws when epub-gen-memory is not installed", async () => {
     vi.doMock("epub-gen-memory", () => {
       throw new Error("module not found");
@@ -2255,6 +2328,14 @@ describe("exportEpub", () => {
     });
     try {
       const { exportEpub: fresh } = await import("./export");
+      saveMock.mockImplementationOnce(async () => {
+        mockDocGetState.mockReturnValue({
+          path: "/other.md",
+          fileName: "other.md",
+          content: "# Other",
+        });
+        return "/out/my-doc.epub";
+      });
       await fresh("my-doc");
       expect(epubFn.mock.calls[0][0]).toMatchObject({
         title: "Field Notes",
