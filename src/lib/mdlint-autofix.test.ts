@@ -2123,6 +2123,20 @@ describe("invalid link inside a fenced code block", () => {
 });
 
 describe("invalid link surrounded by Unicode prose", () => {
+  it("fixes only the visible link after Unicode prose and inline math", () => {
+    const before = "日本語 🧭 cafe\u0301 $é + [guide](#)$ → ";
+    const doc = `${before}[guide](#) مرحبًا\r\n`;
+    const expected = `${before}[guide](TODO) مرحبًا\r\n`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range?.from.offset).toBe(before.length);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"].flatMap((nl) => ["#", "?"].map((href) => [nl, href])))(
     "preserves adjacent Unicode graphemes with line ending %j and destination %j",
     (nl, href) => {
