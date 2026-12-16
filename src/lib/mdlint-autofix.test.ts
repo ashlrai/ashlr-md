@@ -3883,6 +3883,28 @@ describe("autofix: undescribed image in a document without a final newline", () 
 });
 
 describe("autofix: image example in a fenced code block", () => {
+  it.each([
+    ["```", "~~~", "\n"],
+    ["~~~", "```", "\r\n"],
+  ])("preserves the image after a different fence marker inside a %s block", (marker, otherMarker, nl) => {
+    const image = "![](chart.png)";
+    const fence = [
+      `${marker}md`,
+      otherMarker,
+      `${image}\t`,
+      `${marker}${marker[0]}`,
+    ].join(nl);
+    const doc = `${fence}${nl}${nl}${image}`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(violations[0].range?.from.offset).toBe(doc.lastIndexOf(image));
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(`${fence}${nl}${nl}![TODO: describe image](chart.png)`);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"])("preserves the fenced example while fixing the same image outside it (%j)", (nl) => {
     const fence = ["```md", "![](chart.png)", "```"].join(nl);
     const doc = `${fence}${nl}${nl}![](chart.png)${nl}`;
