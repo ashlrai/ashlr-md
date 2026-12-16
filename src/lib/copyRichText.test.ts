@@ -32,8 +32,8 @@ vi.mock("./waitForElement", () => ({
 
 vi.mock("./export", async (importOriginal) => ({
   // The real wait: it watches the DOM, as the exports do.
-  waitForRenderedImages: (await importOriginal<typeof import("./export")>())
-    .waitForRenderedImages,
+  waitForRenderedContent: (await importOriginal<typeof import("./export")>())
+    .waitForRenderedContent,
   // The real language rules, as the exports apply them.
   DEFAULT_EXPORT_LANG: "en",
   exportLang: (await importOriginal<typeof import("./export")>()).exportLang,
@@ -565,7 +565,7 @@ describe("buildRichTextHtml", () => {
 // Images still loading
 // ═══════════════════════════════════════════════════════════════════════════════
 
-describe("rich copies wait for images still loading", () => {
+describe("rich copies wait for the read view", () => {
   /** A read view showing an image that is still loading, done after `ms`. */
   function loadingImage(ms: number) {
     const body = document.querySelector(".markdown-body") as HTMLElement;
@@ -585,6 +585,22 @@ describe("rich copies wait for images still loading", () => {
     const item = items[0] as unknown as { data: Record<string, Blob> };
     return item.data["text/html"].text();
   };
+
+  it.each([
+    ["document", copyDocumentAsRichText],
+    ["theme-aware", copyAsRichText],
+  ] as const)("%s copy captures the rendered formula on first open", async (_, copy) => {
+    const body = document.querySelector(".markdown-body") as HTMLElement;
+    body.innerHTML = '<p>Area: <code class="language-math">x^2</code></p>';
+    vi.spyOn(await import("./math"), "mathSettled").mockImplementationOnce(async () => {
+      await new Promise((done) => setTimeout(done, 0));
+      body.innerHTML = '<p>Area: <span class="katex">x²</span></p>';
+    });
+    await copy();
+    const html = await copiedHtml();
+    expect(html).toContain('<span class="katex">x²</span>');
+    expect(html).not.toContain("x^2");
+  });
 
   it("copyDocumentAsRichText copies the image, not its name", async () => {
     loadingImage(30);
