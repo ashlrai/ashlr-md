@@ -62,11 +62,6 @@ pub struct OfflineCheck {
     pub summary: String,
 }
 
-/// [`offline_verdict`] from a probe result.
-pub fn offline_check(offline: bool, p: &ProbeResult) -> OfflineCheck {
-    offline_verdict(offline, p.status, p.provider.as_deref(), p.loopback)
-}
-
 /// Decide the `offline` check from the config flag and the probe's status,
 /// provider and loopback flag. "No remote endpoint is used" holds because the
 /// gate forces `allowRemote` off when `offline` is on (a remote base URL is
@@ -634,7 +629,7 @@ mod tests {
             assert!(v.summary.contains("cloud AI is disabled"), "{status}");
             assert!(v.summary.contains("setup --local"), "{status}");
         }
-        let v = offline_check(true, &probe_result("unreachable", Some("ollama"), true));
+        let v = offline_verdict(true, "unreachable", Some("ollama"), true);
         assert!(v.summary.contains("ollama did not answer on loopback"));
     }
 

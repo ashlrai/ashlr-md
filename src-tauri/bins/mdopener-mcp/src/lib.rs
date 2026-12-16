@@ -4799,12 +4799,6 @@ pub fn unknown_resource_msg(uri: &str) -> String {
     format!("{shown}{hint} Call resources/list for the resources this server provides.")
 }
 
-/// True if `path` is one of the files the app currently advertises as part of
-/// the vault or recents (queried live). Used to scope `resources/read`.
-pub fn is_advertised_path(path: &str, ipc: &dyn IpcClient) -> bool {
-    ipc.get("/vault").is_ok_and(|v| lists_path(&v, path))
-}
-
 /// True if the app's `/vault` reply `v` lists `path` among its files or
 /// recents.
 fn lists_path(v: &Value, path: &str) -> bool {
@@ -5017,12 +5011,6 @@ fn ollama_base() -> Result<String, String> {
         local_inference_probe::gate::read_config_value().as_ref(),
     );
     ollama_base_gated(std::env::var("OLLAMA_HOST").ok().as_deref(), allow_remote)
-}
-
-/// `allowRemote` as the shared gate sees it: forced false when
-/// `localInference.offline` is set (or not a boolean: fails closed).
-pub fn local_inference_offline_allow_remote(root: Option<&Value>) -> bool {
-    local_inference_probe::gate::effective_allow_remote(root)
 }
 
 /// [`ollama_base_from`] plus the shared `localInference` gate (same rules as
@@ -5772,10 +5760,6 @@ impl UnreadDocuments {
             if n == 1 { "it" } else { "they" }
         ))
     }
-}
-
-pub fn grep_vault(query: &str, limit: u64, ipc: &dyn IpcClient) -> Result<Vec<Value>, String> {
-    Ok(grep_paths(query, limit, &vault_file_paths(ipc)?))
 }
 
 /// Grep `paths` on disk for `query` (case-insensitive), best match ratio first.
