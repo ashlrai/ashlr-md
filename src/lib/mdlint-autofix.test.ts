@@ -31079,6 +31079,19 @@ describe("autofix: invalid link with punctuation around it", () => {
     const [violation] = lintDocument(doc, { rules });
     expect(applyFix(doc, violation)).toBe("Hello, ([docs](TODO)), world!\n");
   });
+
+  it("preserves an escaped closing parenthesis and period after the link", () => {
+    const doc = "See \\([docs](#)\\).";
+    const expected = "See \\([docs](TODO)\\).";
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect(doc.slice(from.offset, to.offset)).toBe("[docs](#)");
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
 });
 
 });
