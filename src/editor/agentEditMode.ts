@@ -12,8 +12,7 @@
  * The store holds at most one proposal per document (a newer one from any
  * agent replaces it) and knows documents only by key (their path). It
  * never reads or writes a document: callers pass the document's text in
- * and write the text it answers (`documentAgentEdit.ts` does that for the
- * open document).
+ * and write the text it answers.
  */
 
 import { create } from "zustand";
