@@ -5418,8 +5418,9 @@ describe("rule:invalid-link-target", () => {
     "?!",
     "—",
     "。",
+    "？",
   ])("invalid link followed by punctuation %j: destination becomes TODO and the punctuation is unchanged", (punct) => {
-    for (const target of ["", "  ", "#"]) {
+    for (const target of ["", "  ", "#", "?"]) {
       for (const nl of ["\n", "\r\n"]) {
         const link = `[broken](${target})`;
         const doc = `See ${link}${punct} Next line.${nl}`;
