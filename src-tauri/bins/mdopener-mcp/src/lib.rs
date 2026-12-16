@@ -5262,18 +5262,33 @@ pub fn ollama_embed(text: &str) -> Result<Vec<f64>, String> {
     let base = ollama_base()?;
     match ollama_post_json(&format!("{base}/api/embeddings"), &body, IPC_READ_TIMEOUT) {
         Ok(v) => {
-            let emb = v["embedding"]
-                .as_array()
-                .ok_or("Ollama response missing 'embedding' field")?;
+            let emb = v["embedding"].as_array().ok_or(EMBED_NOT_EMBEDDINGS)?;
             let vec: Vec<f64> = emb.iter().filter_map(|x| x.as_f64()).collect();
             if vec.is_empty() {
-                Err("Ollama returned an empty embedding vector".to_string())
+                Err(EMBED_NOT_EMBEDDINGS.to_string())
             } else {
                 Ok(vec)
             }
         }
-        Err(e) => Err(format!("Ollama embed request failed: {e}")),
+        Err(e) => Err(embed_failure(&e)),
     }
+}
+
+/// Why an Ollama answer carried no embedding: the model name is not an
+/// embedding model, or the host is not Ollama.
+const EMBED_NOT_EMBEDDINGS: &str = "Ollama answered without an embedding, so semantic search \
+    cannot use it. Check that `nomic-embed-text` is an embedding model here (`ollama pull \
+    nomic-embed-text`, then `ollama list`) and that OLLAMA_HOST points at Ollama.";
+
+/// The `Ollama embed request failed` message for `cause`, with the command
+/// that installs the model when Ollama says it is missing (HTTP 404).
+fn embed_failure(cause: &str) -> String {
+    let fix = if cause.contains("HTTP 404") {
+        " Install the model with `ollama pull nomic-embed-text`."
+    } else {
+        ""
+    };
+    format!("Ollama embed request failed: {cause}{fix}")
 }
 
 /// Cosine similarity between two equal-length vectors.  Returns 0.0 if
@@ -10583,6 +10598,18 @@ mod errmsg_tests {
         assert!(e.contains("`ollama pull <model>`"), "{e}");
         assert!(ollama_err(b"HTTP/1.0 503 x\r\n\r\n").contains("ollama serve"));
         assert!(ollama_err(b"HTTP/1.0 401 x\r\n\r\n").contains("OLLAMA_HOST"));
+    }
+
+    #[test]
+    fn embed_failures_name_the_model_to_install() {
+        let e = embed_failure("Ollama returned HTTP 404. The model is not installed");
+        assert!(e.starts_with("Ollama embed request failed: "), "{e}");
+        assert!(e.ends_with("`ollama pull nomic-embed-text`."), "{e}");
+        // Other causes keep their own advice and add no model hint.
+        let e = embed_failure("Ollama returned HTTP 500");
+        assert_eq!(e, "Ollama embed request failed: Ollama returned HTTP 500");
+        assert!(EMBED_NOT_EMBEDDINGS.contains("ollama pull nomic-embed-text"));
+        assert!(EMBED_NOT_EMBEDDINGS.contains("OLLAMA_HOST"));
     }
 
     #[test]
