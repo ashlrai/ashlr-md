@@ -22,10 +22,39 @@ function bash(script, env) {
   });
 }
 
-test('setup and install scripts parse', () => {
-  for (const file of ['scripts/setup.sh', 'scripts/install.sh', 'scripts/rustc-version.sh']) {
+test('setup, install and contributor scripts parse', () => {
+  for (const file of [
+    'scripts/setup.sh',
+    'scripts/install.sh',
+    'scripts/rustc-version.sh',
+    'scripts/ci-local.sh',
+    'scripts/fast-check.sh',
+  ]) {
     const result = spawnSync('bash', ['-n', file], { cwd: root, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
+  }
+});
+
+test('LICENSE and all JS and Rust manifests declare MIT consistently', () => {
+  const license = readFileSync(join(root, 'LICENSE'), 'utf8');
+  assert.match(license, /^MIT License\r?\n/);
+  for (const rel of [
+    'package.json',
+    'integrations/obsidian/package.json',
+    'integrations/raycast/package.json',
+    'integrations/vscode/package.json',
+  ]) {
+    const pkg = JSON.parse(readFileSync(join(root, rel), 'utf8'));
+    assert.equal(pkg.license, 'MIT', `${rel} must declare "license": "MIT"`);
+  }
+  for (const rel of [
+    'src-tauri/Cargo.toml',
+    'src-tauri/bins/mdopen/Cargo.toml',
+    'src-tauri/bins/mdopener-mcp/Cargo.toml',
+    'scripts/release-signature-check/Cargo.toml',
+  ]) {
+    const toml = readFileSync(join(root, rel), 'utf8');
+    assert.match(toml, /^\s*license\s*=\s*"MIT"\s*$/m, `${rel} must declare license = "MIT"`);
   }
 });
 

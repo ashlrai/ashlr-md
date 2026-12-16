@@ -10,8 +10,8 @@
 // Links and headings inside fenced code, inline code spans, HTML comments and a
 // leading front matter block are skipped; indented code is not tracked.
 // `node_modules`, `target`, `dist` and `__fixtures__` directories and
-// dot-directories are not scanned (test fixtures are renderer input, not docs,
-// and may contain intentionally broken links). Pass directories as arguments
+// dot-directories other than `.github` are not scanned (test fixtures are
+// renderer input, not docs, and may contain intentionally broken links). Pass directories as arguments
 // to narrow the scan (default: the whole repository, `.`); pass `--external`
 // to also check remote http(s) targets with a HEAD request (GET fallback) —
 // remote checking is opt-in because it needs the network.
@@ -319,7 +319,7 @@ export function docFiles(root, dirs) {
       const p = join(dir, name);
       const st = statSync(p);
       if (st.isDirectory()) {
-        if (!name.startsWith('.') && name !== 'node_modules' && name !== 'target' && name !== 'dist' && name !== '__fixtures__') walk(p);
+        if ((!name.startsWith('.') || name === '.github') && name !== 'node_modules' && name !== 'target' && name !== 'dist' && name !== '__fixtures__') walk(p);
         continue;
       }
       if (MARKDOWN.test(name)) out.push(p);

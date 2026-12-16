@@ -30,9 +30,10 @@ yarn.lock
 # Vercel
 .vercel
 
-# Merge-queue Codecov output
+# Merge-queue Codecov and Vitest report output
 coverage/
 junit.xml
+vitest-results.json
 
 # Private local release-assembly output
 /.release-staging/

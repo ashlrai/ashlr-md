@@ -222,6 +222,7 @@ test('generated dependency, build and fixture directories are not scanned', () =
   const root = fixture({
     'README.md': '# R\n[ok](./docs/a.md)\n',
     'docs/a.md': '# A\n',
+    '.github/copilot-instructions.md': '[ok](../README.md)\n',
     'node_modules/pkg/README.md': '[x](./gone.md)\n',
     'target/doc/README.md': '[x](./gone.md)\n',
     'dist/assets/README.md': '[x](./gone.md)\n',
@@ -230,7 +231,20 @@ test('generated dependency, build and fixture directories are not scanned', () =
   });
   const r = scan(root, { dirs: ['.'] });
   assert.deepEqual(r.broken, []);
-  assert.equal(r.files, 2); // README.md and docs/a.md only
+  assert.equal(r.files, 3); // README.md, docs/a.md and .github/copilot-instructions.md only
+  rmSync(root, { recursive: true });
+});
+
+test('broken relative links under .github are reported', () => {
+  const root = fixture({
+    'AGENTS.md': '# Agents\n',
+    '.github/copilot-instructions.md': 'Read [AGENTS.md](AGENTS.md).\n',
+  });
+  const r = scan(root, { dirs: ['.'] });
+  assert.deepEqual(
+    r.broken.map((b) => [b.file, b.dest]),
+    [['.github/copilot-instructions.md', 'AGENTS.md']],
+  );
   rmSync(root, { recursive: true });
 });
 

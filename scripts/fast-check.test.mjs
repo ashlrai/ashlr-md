@@ -11,12 +11,38 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'md-fast-check-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  // Archive only tracked files, so the fixture is independent of local edits.
+  // Archive only tracked files needed by typecheck, lint and workflow-bash,
+  // so the fixture is independent of local edits.
   const archive = join(dir, 'fixture.tar');
-  execFileSync('git', ['archive', '--output', archive, 'origin/main', 'src', 'package.json', 'tsconfig.json', 'tsconfig.node.json', 'biome.json'], { cwd: root });
+  execFileSync(
+    'git',
+    [
+      'archive',
+      '--output',
+      archive,
+      'origin/main',
+      'src',
+      'package.json',
+      'tsconfig.json',
+      'tsconfig.node.json',
+      'biome.json',
+      'vitest.config.ts',
+      'vitest.workspace.ts',
+      '.github/workflows',
+      'scripts/check-crypto.d.mts',
+      'scripts/check-crypto.mjs',
+      'scripts/ci/build-test-cli.ts',
+      'scripts/ci/workflow-bash.mjs',
+      'scripts/ci/workflow-bash.test.mjs',
+      'scripts/docs-fixtures.ts',
+      'scripts/tool-path.d.mts',
+      'scripts/tool-path.mjs',
+    ],
+    { cwd: root },
+  );
   execFileSync('tar', ['-xf', archive, '-C', dir]);
   rmSync(archive);
-  mkdirSync(join(dir, 'scripts'));
+  mkdirSync(join(dir, 'scripts'), { recursive: true });
   cpSync(join(root, 'scripts/fast-check.sh'), join(dir, 'scripts/fast-check.sh'));
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir');
   execFileSync('git', ['init', '-q'], { cwd: dir });
@@ -29,15 +55,19 @@ function fixture(t) {
 }
 
 function run({ dir, home }) {
+  // Strip outer node:test context vars so fast-check's child `node --test` runs.
+  const env = { ...process.env, HOME: home };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NODE_TEST_WORKER_ID;
   return spawnSync('bash', ['scripts/fast-check.sh'], {
-    cwd: dir, env: { ...process.env, HOME: home }, encoding: 'utf8', timeout: 120_000,
+    cwd: dir, env, encoding: 'utf8', timeout: 120_000,
   });
 }
 
 test('clean tree passes all steps', (t) => {
   const result = run(fixture(t));
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.match(result.stdout, /PASS typecheck\nPASS lint\nPASS node tests\nTotal: \d+ seconds/);
+  assert.match(result.stdout, /PASS typecheck\nPASS lint\nPASS workflow bash\nPASS node tests\nTotal: \d+ seconds/);
 });
 
 test('a type error fails the check and changed Node tests run', (t) => {

@@ -1,7 +1,7 @@
 {
   "name": "obsidian-ashlr-md",
   "version": "1.0.0",
-  "description": "Obsidian plugin — open notes in Ashlr MD",
+  "description": "Obsidian plugin: open notes in Ashlr MD",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
