@@ -20,7 +20,6 @@ describe("uiStore", () => {
       searchOpen: true,
       findOpen: true,
       zenMode: true,
-      otDebugOpen: true,
       currentDocType: "PLAN",
     });
 
@@ -37,7 +36,6 @@ describe("uiStore", () => {
       searchOpen: false,
       findOpen: false,
       zenMode: false,
-      otDebugOpen: false,
       currentDocType: "GENERIC",
     });
     useUiStore.getState().openSettings();
@@ -79,7 +77,6 @@ describe("uiStore", () => {
       commandPaletteOpen: true,
       activityOpen: true,
       zenMode: true,
-      otDebugOpen: true,
       currentDocType: "PLAN",
     });
     const before = { ...useUiStore.getState() };
@@ -157,16 +154,5 @@ describe("uiStore", () => {
     expect(useUiStore.getState().commandPaletteOpen).toBe(true);
     useUiStore.getState().toggleCommandPalette();
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
-  });
-
-  it.each([
-    false,
-    true,
-  ])("toggleOtDebug twice restores its initial value (%s)", (initial) => {
-    useUiStore.setState({ otDebugOpen: initial });
-    useUiStore.getState().toggleOtDebug();
-    expect(useUiStore.getState().otDebugOpen).toBe(!initial);
-    useUiStore.getState().toggleOtDebug();
-    expect(useUiStore.getState().otDebugOpen).toBe(initial);
   });
 });

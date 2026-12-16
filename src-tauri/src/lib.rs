@@ -161,7 +161,6 @@ pub fn run() {
             embed::embed_index,
             embed::embed_search,
             embed::embed_status,
-            default_handler::is_default_md_handler,
             default_handler::default_handler_status,
             default_handler::set_default_md_handler,
             default_handler::open_default_apps_help,

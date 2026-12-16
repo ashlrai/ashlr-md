@@ -5,21 +5,15 @@ function reset() {
   useActivationStore.setState({
     firstRunAt: null,
     activatedAt: null,
-    watchStartedAt: null,
-    setDefaultAt: null,
-    firstAIUseAt: null,
-    firstEditSaveAt: null,
-    filesOpenedCount: 0,
     lastSeenAt: null,
     agentPromptDismissed: false,
-    firstSessionOnboarded: false,
   });
 }
 
 describe("activationStore", () => {
   beforeEach(reset);
 
-  it("markActivated sets activatedAt + watchStartedAt once (idempotent)", () => {
+  it("markActivated sets activatedAt once (idempotent)", () => {
     const s = useActivationStore.getState();
     s.markActivated();
     const first = useActivationStore.getState().activatedAt;
@@ -34,15 +28,6 @@ describe("activationStore", () => {
     expect(recorded).not.toBeNull();
     // Second launch sees the prior timestamp.
     expect(useActivationStore.getState().touchLastSeen()).toBe(recorded);
-  });
-
-  it("markEvent records each milestone once", () => {
-    const s = useActivationStore.getState();
-    s.markEvent("setDefault");
-    const t = useActivationStore.getState().setDefaultAt;
-    expect(t).not.toBeNull();
-    s.markEvent("setDefault");
-    expect(useActivationStore.getState().setDefaultAt).toBe(t);
   });
 
   it("dismissAgentPrompt flips the gate", () => {

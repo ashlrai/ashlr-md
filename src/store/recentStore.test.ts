@@ -171,12 +171,6 @@ describe("recentStore", () => {
     );
   });
 
-  it("clear() empties the list", () => {
-    useRecentStore.getState().add("/a.md", "a.md", 1000);
-    useRecentStore.getState().clear();
-    expect(useRecentStore.getState().recents).toHaveLength(0);
-  });
-
   // ── MAX_RECENTS cap ───────────────────────────────────────────────────────
 
   it("enforces MAX_RECENTS=12: oldest entry is dropped when limit exceeded", () => {
@@ -290,15 +284,6 @@ describe("recentStore", () => {
     expect(getStoredState<{ recents: RecentFile[] }>(STORE_KEY)?.state.recents).toEqual(
       expected,
     );
-  });
-
-  it("clear() writes empty recents to localStorage", () => {
-    useRecentStore.getState().add("/a.md", "a.md", 1000);
-    useRecentStore.getState().clear();
-    const blob = getStoredState<{ recents: RecentFile[] }>(STORE_KEY);
-    if (blob) {
-      expect(blob.state.recents).toHaveLength(0);
-    }
   });
 
   it("deserialization: simulateReload() restores recents from localStorage blob", () => {

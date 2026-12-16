@@ -50,14 +50,6 @@ interface UiState {
   closeZen: () => void;
   toggleZen: () => void;
   /**
-   * OT debug panel (⌘⇧D) — shows pending ops, remote cursor state, and the
-   * op log.  Only meaningful when a collaborative session is active.
-   */
-  otDebugOpen: boolean;
-  openOtDebug: () => void;
-  closeOtDebug: () => void;
-  toggleOtDebug: () => void;
-  /**
    * The semantic type of the currently-open document as classified by
    * docClassifier.ts.  Updated whenever the document content changes.
    * Defaults to "GENERIC" (no document open / not yet classified).
@@ -125,10 +117,6 @@ export const useUiStore = create<UiState>((set) => ({
   openZen: () => set({ zenMode: true }),
   closeZen: () => set({ zenMode: false }),
   toggleZen: () => set((s) => ({ zenMode: !s.zenMode })),
-  otDebugOpen: false,
-  openOtDebug: () => set({ otDebugOpen: true }),
-  closeOtDebug: () => set({ otDebugOpen: false }),
-  toggleOtDebug: () => set((s) => ({ otDebugOpen: !s.otDebugOpen })),
   currentDocType: "GENERIC",
   setCurrentDocType: (docType: DocType) => set({ currentDocType: docType }),
 }));
