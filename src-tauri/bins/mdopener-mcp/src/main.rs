@@ -50,6 +50,11 @@ use serde_json::Value;
 #[path = "../../../src/mdopener_dir.rs"]
 #[allow(dead_code)]
 mod mdopener_dir;
+// The panic hook and the stdout write every CLI binary shares
+// (mdopen includes the same file).
+#[path = "../../../src/cli_output.rs"]
+mod cli_output;
+use cli_output::{install_quiet_panic_hook, print_stdout};
 
 const HELP: &str = "mdopener-mcp: MCP server for Ashlr MD (stdio JSON-RPC 2.0)
 
@@ -119,34 +124,6 @@ impl CliOutput<'_> {
             "{}\n",
             serde_json::to_string(&report).expect("CLI report is JSON")
         )
-    }
-}
-
-/// A panic said in one plain line, instead of the default
-/// "thread 'main' panicked at …, src/…:LINE:COL" (and its backtrace under
-/// RUST_BACKTRACE): a crash message that names internals, not a next step.
-/// `RUST_BACKTRACE=1` keeps the default hook — the Rust `--debug` switch —
-/// so the full report with location and backtrace is still reachable.
-fn install_quiet_panic_hook() {
-    let default = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if std::env::var_os("RUST_BACKTRACE").is_some_and(|v| v != "0") {
-            default(info);
-        } else {
-            eprintln!("mdopener-mcp: internal error: {}", panic_text(info.payload()));
-        }
-    }));
-}
-
-/// The message a `panic!` carried (`panic!("boom")` → "boom"), or "panic"
-/// for a non-string payload: no location, no backtrace.
-fn panic_text(payload: &(dyn std::any::Any + Send + 'static)) -> String {
-    if let Some(s) = payload.downcast_ref::<&str>() {
-        (*s).to_string()
-    } else if let Some(s) = payload.downcast_ref::<String>() {
-        s.clone()
-    } else {
-        "panic".to_string()
     }
 }
 
@@ -244,23 +221,6 @@ fn main() {
     }
 
     serve(io::stdin().lock(), io::stdout().lock(), &RealIpcClient);
-}
-
-/// Write `text` to stdout and return the exit status. `print!` panicked
-/// when stdout could not be written (exit 101 and a backtrace): a reader
-/// that closed early (`mdopener-mcp --help | head -c1`) is not an error, so
-/// that exits 0 in silence, and any other failure (a full disk) is reported
-/// on stderr with exit 1.
-fn print_stdout(text: &str) -> i32 {
-    let mut out = io::stdout().lock();
-    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
-        Ok(()) => 0,
-        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => 0,
-        Err(e) => {
-            eprintln!("mdopener-mcp: cannot write to stdout: {e}");
-            1
-        }
-    }
 }
 
 /// Largest JSON-RPC message (one stdin line) the server reads: room for a
@@ -472,7 +432,7 @@ fn to_line(response: &Response) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{panic_text, serve, serve_bounded, startup_notes, AGENTS_GUIDE, HELP};
+    use super::{serve, serve_bounded, startup_notes, AGENTS_GUIDE, HELP};
     use mdopener_mcp::IpcClient;
     use serde_json::Value;
 
@@ -495,19 +455,6 @@ mod tests {
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect()
-    }
-
-    /// A panic is said in one line carrying its own message, without the
-    /// "thread 'main' panicked at …, src/…:LINE" location: the crash text
-    /// named internals, not a next step.
-    #[test]
-    fn a_panic_reports_its_message_not_the_location() {
-        let payload = std::panic::catch_unwind(|| panic!("a plain panic")).unwrap_err();
-        assert_eq!(panic_text(&*payload), "a plain panic");
-        let payload = std::panic::catch_unwind(|| panic!("{}", 42)).unwrap_err();
-        assert_eq!(panic_text(&*payload), "42");
-        let payload = std::panic::catch_unwind(|| std::panic::panic_any(7)).unwrap_err();
-        assert_eq!(panic_text(&*payload), "panic");
     }
 
     #[test]

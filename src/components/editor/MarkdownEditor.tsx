@@ -7,18 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
 import type { ActionId } from "../../ai/actions";
-import {
-  type AIErrorInfo,
-  ANTHROPIC_BILLING_URL,
-  aiErrorLine,
-  describeAIError,
-  NO_PROVIDER_MESSAGE,
-} from "../../ai/errors";
-import {
-  INLINE_RETRY_DELAY_MS,
-  NoProviderError,
-  runInlineTransform,
-} from "../../ai/inline";
+import { runInlineTransform } from "../../ai/inline";
 import { editorImageUrl } from "../../lib/docLinks";
 import {
   buildLinkMarkdown,
@@ -45,12 +34,17 @@ import {
 import { clipboardHasImage, handleImagePasteWithSettings } from "../../lib/pasteImage";
 import { registerPendingEdits } from "../../lib/pendingEdits";
 import { applyTableEdit, type ColAlignment } from "../../lib/tableEditor";
-import { useAIStore } from "../../store/aiStore";
 import { useDocumentStore } from "../../store/documentStore";
 import { remoteImagesAllowed } from "../../store/remoteImagesStore";
 import { useSettingsStore } from "../../store/settingsStore";
-import { useUiStore } from "../../store/uiStore";
 import "../../styles/editor.css";
+import {
+  estimateTokens,
+  InlineAiOverlay,
+  type InlineAnchor,
+  type InlinePhase,
+  inlineFailurePhase,
+} from "./inlineAi";
 
 /**
  * WYSIWYG Markdown editor (Milkdown Crepe). Frontmatter is split off before
@@ -95,37 +89,6 @@ function showBodyInEditor(
     // The store still gets the edit; the editor shows it on its next mount.
   }
 }
-
-const INLINE_ACTIONS: { id: ActionId; label: string; icon: string }[] = [
-  { id: "rewrite", label: "Rewrite", icon: "✨" },
-  { id: "fix-grammar", label: "Fix grammar", icon: "✓" },
-  { id: "concise", label: "Make concise", icon: "✂️" },
-  { id: "expand", label: "Expand", icon: "➕" },
-];
-
-interface InlineAnchor {
-  top: number;
-  left: number;
-}
-
-type InlinePhase =
-  | { kind: "menu" }
-  | { kind: "running"; label: string; inputTokens: number; outputTokens: number }
-  | {
-      kind: "error";
-      message: string;
-      /** The provider's raw error text, shown as the message's tooltip. */
-      detail?: string;
-      retryFn: (() => void) | null;
-      /** No provider: offer to open the AI sidebar's setup panel. */
-      setup?: boolean;
-      /**
-       * A refused key, an empty account or a refusing setting, which a
-       * retry cannot fix: offer Preferences or the Add credit link (for a
-       * setting, the message names the fix) instead of Retry.
-       */
-      fix?: AIErrorInfo["setup"];
-    };
 
 // ── Table wizard types ──────────────────────────────────────────────────────────
 
@@ -228,9 +191,6 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
     setPhase({ kind: "menu" });
   }, []);
 
-  // Estimate token count using the 1 token ≈ 4 chars heuristic.
-  const estimateTokens = (text: string) => Math.ceil(text.length / 4);
-
   const runTransform = useCallback(
     async (actionId: ActionId, label: string, retryCount = 0) => {
       const view = proseRef.current;
@@ -290,38 +250,17 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
         } catch {
           // View may be gone.
         }
-        const aborted = e instanceof DOMException && e.name === "AbortError";
-        if (aborted) {
+        const outcome = inlineFailurePhase(
+          e,
+          retryCount < 1
+            ? () => void runTransformRef.current(actionId, label, retryCount + 1)
+            : null,
+        );
+        if (outcome === "dismiss") {
           setAnchor(null);
           setPhase({ kind: "menu" });
-        } else if (e instanceof NoProviderError) {
-          setPhase({
-            kind: "error",
-            message: NO_PROVIDER_MESSAGE,
-            retryFn: null,
-            setup: true,
-          });
         } else {
-          const { detail, setup: fix } = describeAIError(e);
-          // Offer one Retry: the message's Retry button reruns the transform
-          // after a 500 ms pause (INLINE_RETRY_DELAY_MS). Nothing retries on
-          // its own, and a failed retry offers none (this used to say "one
-          // automatic retry with exponential back-off (500 ms -> 1 s)",
-          // which never happened, and computed a doubling delay that only
-          // ever ran with retryCount 0).
-          // A refused key, an empty account or a refusing setting fails a
-          // retry the same way, so it offers the step that fixes it instead,
-          // as the AI sidebar does.
-          const retryFn =
-            !fix && retryCount < 1
-              ? () => {
-                  setTimeout(
-                    () => void runTransformRef.current(actionId, label, retryCount + 1),
-                    INLINE_RETRY_DELAY_MS,
-                  );
-                }
-              : null;
-          setPhase({ kind: "error", message: aiErrorLine(e), detail, retryFn, fix });
+          setPhase(outcome);
         }
       } finally {
         runningRef.current = false;
@@ -1152,109 +1091,16 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
         </div>
       )}
 
-      {anchor && (
-        <div
-          className="inline-ai"
-          style={{ top: anchor.top, left: anchor.left }}
-          onMouseDown={(e) => e.preventDefault()}
-        >
-          {phase.kind === "menu" && (
-            <div
-              className="inline-ai-menu"
-              role="toolbar"
-              aria-label="AI actions for selection"
-            >
-              {INLINE_ACTIONS.map((a, i) => (
-                <span key={a.id} style={{ display: "contents" }}>
-                  {i > 0 && <span className="inline-ai-divider" aria-hidden="true" />}
-                  <button
-                    type="button"
-                    className="inline-ai-btn"
-                    title={a.label}
-                    onClick={() => void runTransform(a.id, a.label)}
-                  >
-                    <span aria-hidden="true">{a.icon}</span> {a.label}
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-          {phase.kind === "running" && (
-            <div className="inline-ai-pill" aria-live="polite">
-              <span className="inline-ai-spark" aria-hidden="true">
-                ✨
-              </span>
-              {phase.label}…
-              <span className="inline-ai-tokens" title="input and output token counts">
-                {phase.inputTokens}↓→{phase.outputTokens}
-              </span>
-              <button
-                type="button"
-                className="inline-ai-cancel"
-                title="Cancel (Esc)"
-                aria-label="Abort generation"
-                onClick={() => abortRef.current?.abort()}
-              >
-                ✕ <span className="inline-ai-cancel-hint">Esc</span>
-              </button>
-            </div>
-          )}
-          {phase.kind === "error" && (
-            <div className="inline-ai-error" role="alert">
-              <span className="inline-ai-error-msg" title={phase.detail}>
-                {phase.message}
-              </span>
-              {phase.retryFn && (
-                <button
-                  type="button"
-                  className="inline-ai-retry"
-                  onClick={() => phase.retryFn?.()}
-                >
-                  Retry
-                </button>
-              )}
-              {phase.fix === "key" && (
-                <button
-                  type="button"
-                  className="inline-ai-retry"
-                  onClick={() => {
-                    useUiStore.getState().openSettings();
-                    setAnchor(null);
-                    setPhase({ kind: "menu" });
-                  }}
-                >
-                  Open Preferences
-                </button>
-              )}
-              {phase.fix === "credit" && (
-                <a
-                  className="inline-ai-retry"
-                  href={ANTHROPIC_BILLING_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Add credit
-                </a>
-              )}
-              {/* The message says to set AI up in the sidebar, which it
-                  used to leave the user to find. */}
-              {phase.setup && (
-                <button
-                  type="button"
-                  className="inline-ai-retry"
-                  onClick={() => {
-                    useAIStore.getState().open_();
-                    setAnchor(null);
-                    setPhase({ kind: "menu" });
-                  }}
-                >
-                  Set up AI
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      <InlineAiOverlay
+        anchor={anchor}
+        phase={phase}
+        onAction={(id, label) => void runTransform(id, label)}
+        onAbort={() => abortRef.current?.abort()}
+        onClose={() => {
+          setAnchor(null);
+          setPhase({ kind: "menu" });
+        }}
+      />
     </>
   );
 }
