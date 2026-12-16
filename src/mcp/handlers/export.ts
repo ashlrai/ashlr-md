@@ -10,7 +10,6 @@
  * also toasted for the human. An export for the dialog reports nothing back.
  */
 
-import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { errorText } from "../../lib/errorText";
 import { READ_VIEW_REQUIRED, ShownExportError } from "../../lib/exportErrors";
@@ -18,6 +17,7 @@ import { exportTitle } from "../../lib/exportName";
 import { useDocumentStore } from "../../store/documentStore";
 import { toast } from "../../store/toastStore";
 import { useUiStore } from "../../store/uiStore";
+import { replyEditOutcome } from "./reply";
 import type { ExportPayload } from "./types";
 
 // ── mcp://export ─────────────────────────────────────────────────────────────
@@ -42,7 +42,7 @@ export function handleExportPayload(): Promise<UnlistenFn> {
     const { editId, format, outputPath, overwrite } = e.payload;
     if (!useDocumentStore.getState().path) {
       toast.info("Open a document before exporting.");
-      await replyToExport(editId, NO_DOCUMENT_TO_EXPORT);
+      await replyEditOutcome("export", editId, NO_DOCUMENT_TO_EXPORT);
       return;
     }
 
@@ -69,13 +69,14 @@ export function handleExportPayload(): Promise<UnlistenFn> {
         } else {
           await exportHtml(title, outputPath, opts);
         }
-        await replyToExport(editId, null);
+        await replyEditOutcome("export", editId, null);
       } catch (err) {
         const errStr = errorText(err);
         // A failed write was toasted by the export already.
         if (!(err instanceof ShownExportError))
           toast.error(`MCP export failed: ${errStr}`);
-        await replyToExport(
+        await replyEditOutcome(
+          "export",
           editId,
           errStr === READ_VIEW_REQUIRED
             ? NOT_IN_READ_VIEW
@@ -86,25 +87,5 @@ export function handleExportPayload(): Promise<UnlistenFn> {
       // Open the dialog with the format pre-selected.
       useUiStore.getState().openExport(format);
     }
-  });
-}
-
-/**
- * Report a headless export to the IPC `/export` request waiting on
- * `mcp_edit_result` (`error` null once the file is written). Nothing waits
- * when there is no `editId`.
- */
-async function replyToExport(
-  editId: string | undefined,
-  error: string | null,
-): Promise<void> {
-  if (editId === undefined) return;
-  await invoke("mcp_edit_result", {
-    editId,
-    ok: error === null,
-    replaced: error === null ? 1 : 0,
-    error,
-  }).catch((e2) => {
-    console.error("[mcp bridge] mcp_edit_result reply for export failed:", e2);
   });
 }

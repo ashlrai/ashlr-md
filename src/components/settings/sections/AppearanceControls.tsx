@@ -92,36 +92,42 @@ export function ThemePicker() {
   );
 }
 
-// ─── Font-size stepper ────────────────────────────────────────────────────────
+// ─── Steppers and switches ────────────────────────────────────────────────────
 
-const FONT_MIN = 13;
-const FONT_MAX = 24;
-
-export function FontSizeStepper() {
-  const fontSize = useSettingsStore((s) => s.fontSize);
-  const setFontSize = useSettingsStore((s) => s.setFontSize);
-
+/** A `settings-stepper` group: `− value px +`, clamped to [min, max]. */
+function SettingsStepper(props: {
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  setValue: (v: number) => void;
+  groupLabel: string;
+  decreaseLabel: string;
+  increaseLabel: string;
+}) {
+  const { value, min, max, step, setValue, groupLabel, decreaseLabel, increaseLabel } =
+    props;
   return (
-    <div className="settings-stepper" role="group" aria-label="Font size">
+    <div className="settings-stepper" role="group" aria-label={groupLabel}>
       <button
         type="button"
         className="settings-stepper-btn"
-        onClick={() => setFontSize(fontSize - 1)}
-        disabled={fontSize <= FONT_MIN}
-        aria-label="Decrease font size"
+        onClick={() => setValue(value - step)}
+        disabled={value <= min}
+        aria-label={decreaseLabel}
       >
         <MinusIcon />
       </button>
       <span className="settings-stepper-value" aria-live="polite" aria-atomic="true">
-        {fontSize}
+        {value}
         <span className="settings-stepper-unit">px</span>
       </span>
       <button
         type="button"
         className="settings-stepper-btn"
-        onClick={() => setFontSize(fontSize + 1)}
-        disabled={fontSize >= FONT_MAX}
-        aria-label="Increase font size"
+        onClick={() => setValue(value + step)}
+        disabled={value >= max}
+        aria-label={increaseLabel}
       >
         <PlusIcon />
       </button>
@@ -129,7 +135,50 @@ export function FontSizeStepper() {
   );
 }
 
-// ─── Content-width stepper ──────────────────────────────────────────────────
+/** A `settings-switch` toggle button: knob + On/Off label. */
+function SettingsSwitch(props: {
+  enabled: boolean;
+  setEnabled: (v: boolean) => void;
+  label: string;
+  titleOn: string;
+  titleOff: string;
+}) {
+  const { enabled, setEnabled, label, titleOn, titleOff } = props;
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={enabled}
+      aria-label={label}
+      className={`settings-switch${enabled ? " on" : ""}`}
+      onClick={() => setEnabled(!enabled)}
+      title={enabled ? titleOn : titleOff}
+    >
+      <span className="settings-switch-knob" aria-hidden="true" />
+      <span className="settings-switch-label">{enabled ? "On" : "Off"}</span>
+    </button>
+  );
+}
+
+const FONT_MIN = 13;
+const FONT_MAX = 24;
+
+export function FontSizeStepper() {
+  const fontSize = useSettingsStore((s) => s.fontSize);
+  const setFontSize = useSettingsStore((s) => s.setFontSize);
+  return (
+    <SettingsStepper
+      value={fontSize}
+      min={FONT_MIN}
+      max={FONT_MAX}
+      step={1}
+      setValue={setFontSize}
+      groupLabel="Font size"
+      decreaseLabel="Decrease font size"
+      increaseLabel="Increase font size"
+    />
+  );
+}
 
 const WIDTH_MIN = 600;
 const WIDTH_MAX = 960;
@@ -138,61 +187,33 @@ const WIDTH_STEP = 40;
 export function ContentWidthStepper() {
   const contentWidth = useSettingsStore((s) => s.contentWidth);
   const setContentWidth = useSettingsStore((s) => s.setContentWidth);
-
   return (
-    <div className="settings-stepper" role="group" aria-label="Content width">
-      <button
-        type="button"
-        className="settings-stepper-btn"
-        onClick={() => setContentWidth(contentWidth - WIDTH_STEP)}
-        disabled={contentWidth <= WIDTH_MIN}
-        aria-label="Narrower content"
-      >
-        <MinusIcon />
-      </button>
-      <span className="settings-stepper-value" aria-live="polite" aria-atomic="true">
-        {contentWidth}
-        <span className="settings-stepper-unit">px</span>
-      </span>
-      <button
-        type="button"
-        className="settings-stepper-btn"
-        onClick={() => setContentWidth(contentWidth + WIDTH_STEP)}
-        disabled={contentWidth >= WIDTH_MAX}
-        aria-label="Wider content"
-      >
-        <PlusIcon />
-      </button>
-    </div>
+    <SettingsStepper
+      value={contentWidth}
+      min={WIDTH_MIN}
+      max={WIDTH_MAX}
+      step={WIDTH_STEP}
+      setValue={setContentWidth}
+      groupLabel="Content width"
+      decreaseLabel="Narrower content"
+      increaseLabel="Wider content"
+    />
   );
 }
-
-// ─── Notifications toggle ─────────────────────────────────────────────────────
 
 export function NotificationToggle() {
   const enabled = useSettingsStore((s) => s.notificationsEnabled);
   const setEnabled = useSettingsStore((s) => s.setNotificationsEnabled);
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      aria-label="Agent notifications"
-      className={`settings-switch${enabled ? " on" : ""}`}
-      onClick={() => setEnabled(!enabled)}
-      title={
-        enabled
-          ? "Notify me when an agent writes files while Ashlr isn't focused"
-          : "Native notifications are off"
-      }
-    >
-      <span className="settings-switch-knob" aria-hidden="true" />
-      <span className="settings-switch-label">{enabled ? "On" : "Off"}</span>
-    </button>
+    <SettingsSwitch
+      enabled={enabled}
+      setEnabled={setEnabled}
+      label="Agent notifications"
+      titleOn="Notify me when an agent writes files while Ashlr isn't focused"
+      titleOff="Native notifications are off"
+    />
   );
 }
-
-// ─── Remote images toggle ─────────────────────────────────────────────────────
 
 /**
  * Settings → "Load remote images". Off, web images in a document show as
@@ -203,21 +224,12 @@ export function RemoteImagesToggle() {
   const enabled = useSettingsStore((s) => s.loadRemoteImages);
   const setEnabled = useSettingsStore((s) => s.setLoadRemoteImages);
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      aria-label="Load remote images"
-      className={`settings-switch${enabled ? " on" : ""}`}
-      onClick={() => setEnabled(!enabled)}
-      title={
-        enabled
-          ? "Web images in documents load as they render"
-          : "Web images wait until you load them for a document"
-      }
-    >
-      <span className="settings-switch-knob" aria-hidden="true" />
-      <span className="settings-switch-label">{enabled ? "On" : "Off"}</span>
-    </button>
+    <SettingsSwitch
+      enabled={enabled}
+      setEnabled={setEnabled}
+      label="Load remote images"
+      titleOn="Web images in documents load as they render"
+      titleOff="Web images wait until you load them for a document"
+    />
   );
 }

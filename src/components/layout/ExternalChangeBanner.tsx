@@ -1,15 +1,8 @@
 import { useState } from "react";
 import { getAction } from "../../ai/actions";
-import {
-  describeAIError,
-  isAbortError,
-  NO_PROVIDER_EXPLAIN_MESSAGE,
-} from "../../ai/errors";
-import {
-  detectProvider,
-  NOOP_PROVIDER_ID,
-  runSelectionAction,
-} from "../../ai/registry";
+import { describeAIError, NO_PROVIDER_EXPLAIN_MESSAGE } from "../../ai/errors";
+import { detectProvider, NOOP_PROVIDER_ID } from "../../ai/registry";
+import { runSelectionTurn } from "../../ai/runSelection";
 import { useAIStore } from "../../store/aiStore";
 import { useDocumentStore } from "../../store/documentStore";
 
@@ -22,12 +15,6 @@ export function ExternalChangeBanner() {
 
   const openAI = useAIStore((s) => s.open_);
   const pushMessage = useAIStore((s) => s.pushMessage);
-  const updateLast = useAIStore((s) => s.updateLastAssistantMessage);
-  const finalizeLast = useAIStore((s) => s.finalizeLastAssistantMessage);
-  const failLast = useAIStore((s) => s.failLastAssistantMessage);
-  const stopLast = useAIStore((s) => s.stopLastAssistantMessage);
-  const setAbortController = useAIStore((s) => s.setAbortController);
-  const setBusy = useAIStore((s) => s.setBusy);
   const setProvider = useAIStore((s) => s.setProvider);
   const clearProvider = useAIStore((s) => s.clearProvider);
 
@@ -79,30 +66,12 @@ export function ExternalChangeBanner() {
       role: "user",
       content: "Explain how the file changed on disk vs. my current edits.",
     });
-    pushMessage({ role: "assistant", content: "", streaming: true });
-    setBusy(true);
 
-    // A sidebar chat turn in all but name: registered in the store so the
-    // sidebar's Stop button aborts it, a stop marked as stopped, and a failure
-    // recorded as a failed turn. It used to hold no controller (Stop did
-    // nothing) and to append the raw error to the answer as chat text.
-    const controller = new AbortController();
-    setAbortController(controller);
-
+    // A sidebar chat turn in all but name (runSelectionTurn registers the
+    // abort controller in the store, so the sidebar's Stop button works).
     try {
-      await runSelectionAction(
-        provider,
-        messages,
-        (delta) => updateLast(delta),
-        controller.signal,
-      );
-    } catch (e) {
-      if (isAbortError(e)) stopLast();
-      else failLast(describeAIError(e));
+      await runSelectionTurn(provider, messages);
     } finally {
-      finalizeLast();
-      setBusy(false);
-      setAbortController(null);
       setExplaining(false);
     }
   }

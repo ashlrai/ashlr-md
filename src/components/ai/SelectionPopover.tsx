@@ -15,16 +15,9 @@ import {
   type AIAction,
   DEFAULT_TRANSLATE_LANGUAGE,
 } from "../../ai/actions";
-import {
-  describeAIError,
-  isAbortError,
-  NO_PROVIDER_RUN_MESSAGE,
-} from "../../ai/errors";
-import {
-  detectProvider,
-  NOOP_PROVIDER_ID,
-  runSelectionAction,
-} from "../../ai/registry";
+import { describeAIError, NO_PROVIDER_RUN_MESSAGE } from "../../ai/errors";
+import { detectProvider, NOOP_PROVIDER_ID } from "../../ai/registry";
+import { runSelectionTurn } from "../../ai/runSelection";
 import { isDismissEscape } from "../../lib/keymap";
 import { useAIStore } from "../../store/aiStore";
 
@@ -64,12 +57,6 @@ export function SelectionPopover() {
   const providerId = useAIStore((s) => s.providerId);
   const busy = useAIStore((s) => s.busy);
   const pushMessage = useAIStore((s) => s.pushMessage);
-  const updateLast = useAIStore((s) => s.updateLastAssistantMessage);
-  const finalizeLast = useAIStore((s) => s.finalizeLastAssistantMessage);
-  const failLast = useAIStore((s) => s.failLastAssistantMessage);
-  const stopLast = useAIStore((s) => s.stopLastAssistantMessage);
-  const setBusy = useAIStore((s) => s.setBusy);
-  const setAbortController = useAIStore((s) => s.setAbortController);
   const setProvider = useAIStore((s) => s.setProvider);
   const clearProvider = useAIStore((s) => s.clearProvider);
 
@@ -198,29 +185,7 @@ export function SelectionPopover() {
       selectedText,
       id === "translate" ? DEFAULT_TRANSLATE_LANGUAGE : undefined,
     );
-    pushMessage({ role: "assistant", content: "", streaming: true });
-    setBusy(true);
-
-    // Registered in the store so the sidebar's Stop button aborts it: it
-    // used to be held here alone, and Stop did nothing for a popover action.
-    const controller = new AbortController();
-    setAbortController(controller);
-
-    try {
-      await runSelectionAction(
-        provider,
-        msgs,
-        (delta) => updateLast(delta),
-        controller.signal,
-      );
-    } catch (e) {
-      if (isAbortError(e)) stopLast();
-      else failLast(describeAIError(e));
-    } finally {
-      finalizeLast();
-      setBusy(false);
-      setAbortController(null);
-    }
+    await runSelectionTurn(provider, msgs);
   }
 
   if (!visible) return null;
