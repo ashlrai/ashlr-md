@@ -7,9 +7,9 @@ import { toString as hastText } from "hast-util-to-string";
 import type { ReactNode } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { Components } from "react-markdown";
-import { visit } from "unist-util-visit";
 import { diffLines, splitLines } from "../editor/lineDiff";
 import { mathRuntime } from "../lib/math";
+import { walk } from "../lib/walk";
 import { mathUnrendered, parseMarkdown } from "./pipeline";
 
 const blockParser = parser.configure(GFM);
@@ -146,7 +146,7 @@ export class IncrementalMarkdown {
       } else {
         const tree = parseMarkdown(chunk.source);
         const headings: Entry["headings"] = [];
-        visit(tree, "element", (node) => {
+        walk(tree, "element", (node: Element) => {
           if (/^h[1-6]$/.test(node.tagName)) {
             headings.push({ node, text: hastText(node), fixed: !!node.properties.id });
           }
@@ -185,7 +185,7 @@ export class IncrementalMarkdown {
           let index = 0;
           const previousHeadings = entry.headings;
           const headings: Entry["headings"] = [];
-          visit(entry.tree, "element", (node) => {
+          walk(entry.tree, "element", (node: Element) => {
             if (/^h[1-6]$/.test(node.tagName)) {
               headings.push({ ...previousHeadings[index++], node });
             }
@@ -198,7 +198,7 @@ export class IncrementalMarkdown {
         // Only trusted plugin-generated metadata is shifted. Raw HTML cannot
         // supply these attributes through the sanitizer.
         const delta = chunk.line - Math.max(0, entry.line);
-        visit(entry.tree, "element", (node) => {
+        walk(entry.tree, "element", (node: Element) => {
           for (const key of ["dataSourceLine", "dataTaskLine"]) {
             const value = node.properties[key];
             if (typeof value === "number") node.properties[key] = value + delta;

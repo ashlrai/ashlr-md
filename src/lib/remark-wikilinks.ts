@@ -14,8 +14,8 @@
  * schema (see lib/sanitizeSchema.ts).
  */
 
-import type { Data, Parent, PhrasingContent, Root, Text } from "mdast";
-import { visit } from "unist-util-visit";
+import type { Data, Parent, Parents, PhrasingContent, Root, Text } from "mdast";
+import { walk } from "./walk";
 
 export type WikilinkProperties = {
   className: string[];
@@ -68,8 +68,8 @@ const WIKILINK_RE = /(!)?\[\[([^\]|#\r\n]*)(?:#([^\]|\r\n]+))?(?:\|([^\]\r\n]+))
 
 export function remarkWikilinks() {
   return (tree: Root) => {
-    visit(tree, "text", (node: Text, index, parent) => {
-      if (index == null || !parent || !node.value.includes("[[")) return;
+    walk(tree, "text", (node: Text, index, parent: Parents) => {
+      if (!node.value.includes("[[")) return;
       // Only rewrite plain prose text — never inside a link label, image, or
       // code, where splicing siblings would corrupt the surrounding node.
       if (

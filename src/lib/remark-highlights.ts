@@ -14,8 +14,8 @@
  * nodes into the parent's children array, and skips code contexts.
  */
 
-import type { Data, Parent, PhrasingContent, Root, Text } from "mdast";
-import { visit } from "unist-util-visit";
+import type { Data, Parent, Parents, PhrasingContent, Root, Text } from "mdast";
+import { walk } from "./walk";
 
 export type HighlightProperties = {
   className: string[];
@@ -47,8 +47,8 @@ export function remarkHighlights() {
   const HIGHLIGHT_RE = /==(?:(?!==)[\s\S])+?==/g;
 
   return (tree: Root) => {
-    visit(tree, "text", (node: Text, index, parent) => {
-      if (index == null || !parent || !node.value.includes("==")) return;
+    walk(tree, "text", (node: Text, index, parent: Parents) => {
+      if (!node.value.includes("==")) return;
 
       // Skip text inside code contexts where the markers are literal.
       if (["code", "inlineCode"].includes(parent.type)) {

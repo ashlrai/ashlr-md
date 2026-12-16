@@ -15,8 +15,8 @@
  * and `-`, at the end of the block.
  */
 
-import type { Paragraph, Parent, Root, RootContent } from "mdast";
-import { visit } from "unist-util-visit";
+import type { Paragraph, Parent, Parents, Root, RootContent } from "mdast";
+import { walk } from "./walk";
 
 /** ` ^id` at the end of a block's text, with the whitespace before it. */
 const TRAILING_ID = /\s\^([A-Za-z0-9-]+)\s*$/;
@@ -36,8 +36,7 @@ function setId(node: RootContent | Parent, id: string): void {
 /** Remark plugin: anchors Obsidian `^block` ids (see module doc). */
 export function remarkBlockIds() {
   return (tree: Root) => {
-    visit(tree, "paragraph", (node: Paragraph, index, parent) => {
-      if (index == null || !parent) return;
+    walk(tree, "paragraph", (node: Paragraph, index, parent: Parents) => {
       const last = node.children[node.children.length - 1];
       if (last?.type !== "text") return;
 

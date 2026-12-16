@@ -15,8 +15,8 @@
  * and splices replacement nodes (or removes spans) in the parent's children.
  */
 
-import type { Root, Text } from "mdast";
-import { visit } from "unist-util-visit";
+import type { Parents, Root, Text } from "mdast";
+import { walk } from "./walk";
 
 /** Remark plugin: removes %%comment%% spans from visible text. */
 export function remarkComments() {
@@ -26,8 +26,8 @@ export function remarkComments() {
   const COMMENT_RE = /%%(?:(?!%%)[\s\S])+%%/g;
 
   return (tree: Root) => {
-    visit(tree, "text", (node: Text, index, parent) => {
-      if (index == null || !parent || !node.value.includes("%%")) return;
+    walk(tree, "text", (node: Text, index, parent: Parents) => {
+      if (!node.value.includes("%%")) return;
 
       // Skip text inside code contexts.
       if (["code", "inlineCode"].includes(parent.type)) {
