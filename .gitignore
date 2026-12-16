@@ -48,3 +48,6 @@ __pycache__/
 # They describe one session's task and do not belong in a pull request.
 /task_plan.md
 /notes.md
+
+# Job evidence belongs in /BRIDGE_NOTES.md at the repo root only
+/*/**/BRIDGE_NOTES.md
