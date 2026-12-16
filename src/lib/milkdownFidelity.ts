@@ -67,6 +67,7 @@ import { type MarkdownNode, SerializerState } from "@milkdown/kit/transformer";
 import { $prose } from "@milkdown/kit/utils";
 import { decodeNamedCharacterReference } from "decode-named-character-reference";
 import { notePendingEdit } from "./pendingEdits";
+import { escapeRegExp } from "./regex";
 
 /** A source range `[start, end)` in the original body. */
 export interface BlockRange {
@@ -973,10 +974,6 @@ export function keepTaskItemText(tree: unknown, source: string): void {
   walk(tree as SpelledNode);
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /** The parts of an mdast node {@link keepSpellings} reads and writes. */
 interface SpelledNode {
   type: string;
@@ -1099,10 +1096,7 @@ function characterReferences(source: string): References | null {
   }
   if (chars.size === 0) return null;
   const keys = [...chars].sort((a, b) => b.length - a.length);
-  const pattern = new RegExp(
-    keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"),
-    "gu",
-  );
+  const pattern = new RegExp(keys.map((k) => escapeRegExp(k)).join("|"), "gu");
   // Every reference and every bare occurrence, in order.
   const spellings = new Map<string, string[]>(keys.map((k) => [k, []]));
   const both = new RegExp(`${REFERENCE.source}|${pattern.source}`, "gu");

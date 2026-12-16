@@ -10,10 +10,7 @@
  */
 
 import { atxHeadings, markdownLines } from "./outline";
-
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+import { escapeRegExp } from "./regex";
 
 /** Split a wikilink target into its file part and `#fragment` (without the #). */
 export function splitFragment(target: string): {
