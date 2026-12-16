@@ -278,7 +278,7 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
         // `mdopen "$FILE"` with an empty variable used to come back as
         // `cannot resolve path "": No such file or directory`.
         [(one, _)] if one.trim().is_empty() => {
-            Err("the file path is empty; pass the Markdown file to open".to_string())
+            Err("the file path is empty (an unset shell variable?); pass the Markdown file to open, e.g. `mdopen notes.md`".to_string())
         }
         [("-", false)] => Ok(Cli::Open {
             mode,
@@ -291,7 +291,7 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
         // Opening only the first and silently dropping the rest would hide a
         // typo or a missing file from the caller.
         many => Err(format!(
-            "expected one file, got {}; run mdopen once per file",
+            "expected one file, got {}; run mdopen once per file, e.g. `for f in a.md b.md; do mdopen \"$f\"; done`",
             many.len()
         )),
     }
@@ -388,11 +388,11 @@ fn resolve_file_in(target: &str, home: Option<&Path>) -> Result<PathBuf, String>
     }
     if p.is_dir() {
         return Err(format!(
-            "{target:?} is a directory, not a file; pass a Markdown file in it"
+            "{target:?} is a directory, not a file; pass a Markdown file in it (list them with `ls {target:?}`)"
         ));
     }
     if !p.is_file() {
-        return Err(format!("{target:?} is not a file"));
+        return Err(format!("{target:?} is not a regular file (a socket, device or pipe?); pass a Markdown file, or pipe its text in with `cat notes.md | mdopen -`"));
     }
     if !is_markdown_document_name(&p) {
         // `notes.md` linking to `.env` used to be called "not a Markdown
@@ -424,7 +424,7 @@ fn resolve_file_in(target: &str, home: Option<&Path>) -> Result<PathBuf, String>
 /// and names the absolute path. Other failures keep the OS reason.
 fn missing_or_unresolved(target: &str, looked_up: &Path, e: &std::io::Error) -> String {
     if e.kind() != std::io::ErrorKind::NotFound {
-        return format!("cannot resolve path {target:?}: {e}");
+        return format!("cannot resolve path {target:?}: {e}. Check that you can read every folder on the way (`ls -ld` on each) and fix its permissions, or copy the file somewhere you can");
     }
     match std::path::absolute(looked_up) {
         Ok(abs) if abs.as_os_str() != target => {
@@ -490,7 +490,10 @@ fn read_stdin_to_temp() -> PathBuf {
     }
 
     write_new_temp(&std::env::temp_dir(), &content).unwrap_or_else(|e| {
-        eprintln!("mdopen: failed to write temp file: {e}");
+        eprintln!(
+            "mdopen: failed to write the temp file for stdin: {e}. Free space in {} or point TMPDIR at a writable folder (`TMPDIR=$HOME mdopen -`), or save the text to a file and open that",
+            std::env::temp_dir().display()
+        );
         process::exit(1);
     })
 }
@@ -510,7 +513,7 @@ fn read_capped(input: impl std::io::Read, cap: u64) -> Result<Vec<u8>, String> {
     input
         .take(cap + 1)
         .read_to_end(&mut content)
-        .map_err(|e| format!("failed to read stdin: {e}"))?;
+        .map_err(|e| format!("failed to read stdin: {e}. Pipe Markdown in with `cat notes.md | mdopen -`, or pass a file name"))?;
     if content.len() as u64 > cap {
         return Err(format!(
             "stdin is more than the {} MiB a document may be, so nothing was opened. \
@@ -663,7 +666,7 @@ fn open_in_app(
             }
             Err(ipc::Failure::Unreachable(e)) => e,
         },
-        None => "no home directory".to_string(),
+        None => "no home directory (HOME is not set; run `export HOME=~`)".to_string(),
     };
 
     let encoded = urlencoding::encode(abs_path);
@@ -694,10 +697,15 @@ const RELEASES_URL: &str = "https://github.com/ashlrai/ashlr-md/releases";
 /// took: what each one hit, then what to do. It used to say only "Start
 /// Ashlr MD", which does not help when the app is not installed.
 fn not_opened_message(abs_path: &str, ipc_error: &str, launch: &str) -> String {
+    let start = if cfg!(target_os = "macos") {
+        "run `open -a \"Ashlr MD\"`"
+    } else {
+        "launch it from your applications menu"
+    };
     format!(
         "could not open {abs_path} in Ashlr MD. The running app: {ipc_error}. \
-         The mdopener:// URL: {launch}. Start Ashlr MD (or install it from \
-         {RELEASES_URL}), then run mdopen again."
+         The mdopener:// URL: {launch}. Start Ashlr MD ({start}), or install it from \
+         {RELEASES_URL}, then run mdopen again."
     )
 }
 
@@ -1175,7 +1183,7 @@ mod tests {
         for argv in [&[""][..], &["  "], &["--edit", ""], &["--", " \t"]] {
             assert_eq!(
                 parse_args(&args(argv)).unwrap_err(),
-                "the file path is empty; pass the Markdown file to open",
+                "the file path is empty (an unset shell variable?); pass the Markdown file to open, e.g. `mdopen notes.md`",
                 "{argv:?}"
             );
         }
@@ -1197,7 +1205,8 @@ mod tests {
         assert_eq!(
             resolve_file(s.0.to_str().unwrap()).unwrap_err(),
             format!(
-                "{:?} is a directory, not a file; pass a Markdown file in it",
+                "{:?} is a directory, not a file; pass a Markdown file in it (list them with `ls {:?}`)",
+                s.0.to_str().unwrap(),
                 s.0.to_str().unwrap()
             )
         );
@@ -1537,5 +1546,40 @@ mod tests {
         );
         assert!(msg.ends_with("then run mdopen again."), "{msg}");
         assert!(!msg.contains('?'), "{msg}");
+        let start = if cfg!(target_os = "macos") {
+            "`open -a \"Ashlr MD\"`"
+        } else {
+            "applications menu"
+        };
+        assert!(msg.contains(start), "{msg}");
+    }
+
+    /// Every user-facing error names what to run next, not only what broke.
+    #[test]
+    fn errors_say_the_command_that_fixes_them() {
+        let many = parse_args(&args(&["a.md", "b.md"])).unwrap_err();
+        assert!(many.contains("for f in a.md b.md; do mdopen"), "{many}");
+
+        let s = Scratch::new("fix");
+        let dir = resolve_file(s.0.to_str().unwrap()).unwrap_err();
+        assert!(dir.contains("list them with `ls "), "{dir}");
+
+        let err = read_capped(FailingReader, 10).unwrap_err();
+        assert!(err.contains("cat notes.md | mdopen -"), "{err}");
+
+        // No `Debug` stack or backtrace text leaks into any of them.
+        for m in [&many, &dir, &err] {
+            assert!(
+                !m.contains("RUST_BACKTRACE") && !m.contains("panicked"),
+                "{m}"
+            );
+        }
+    }
+
+    struct FailingReader;
+    impl std::io::Read for FailingReader {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("boom"))
+        }
     }
 }

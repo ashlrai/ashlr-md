@@ -83,9 +83,9 @@ fn send_open(
         .map_err(|_| "Ashlr MD is not running (no ~/.mdopener/ipc-port)".to_string())?
         .trim()
         .parse()
-        .map_err(|e| format!("invalid ~/.mdopener/ipc-port: {e}"))?;
+        .map_err(|e| format!("~/.mdopener/ipc-port does not hold a port number ({e}); quit Ashlr MD and start it again, which rewrites it"))?;
     let token = std::fs::read_to_string(dir.join("ipc-token"))
-        .map_err(|_| "no ~/.mdopener/ipc-token".to_string())?
+        .map_err(|_| "no ~/.mdopener/ipc-token, so Ashlr MD has not finished starting; wait a few seconds and retry, or restart Ashlr MD".to_string())?
         .trim()
         .to_string();
     if token.is_empty() {
@@ -100,14 +100,14 @@ fn send_open(
     );
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
-        .map_err(|e| format!("Ashlr MD is not reachable at {addr}: {e}"))?;
+        .map_err(|e| format!("Ashlr MD is not reachable at {addr}: {e}; ~/.mdopener/ipc-port is stale from a quit or crashed app, so start Ashlr MD again to rewrite it"))?;
     stream.set_read_timeout(Some(IO_TIMEOUT)).ok();
     stream.set_write_timeout(Some(IO_TIMEOUT)).ok();
     // From here on the app has (or may have) the request: a failure is
     // reported, never retried through the URL scheme.
     if let Err(e) = stream.write_all(request.as_bytes()) {
         return Ok(Err(Failure::Failed(format!(
-            "the connection to Ashlr MD at {addr} failed while sending the request: {e}"
+            "the connection to Ashlr MD at {addr} failed while sending the request: {e}; restart Ashlr MD and retry"
         ))));
     }
     let mut raw = Vec::new();
@@ -120,11 +120,11 @@ fn send_open(
             std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
         ) {
             format!(
-                "Ashlr MD did not answer within {} s; it may still open the file",
+                "Ashlr MD did not answer within {} s; it may still open the file, so check its window before running mdopen again",
                 IO_TIMEOUT.as_secs()
             )
         } else {
-            format!("the connection to Ashlr MD failed while waiting for its answer: {e}")
+            format!("the connection to Ashlr MD failed while waiting for its answer: {e}; check its window, then retry")
         };
         return Ok(Err(Failure::Failed(why)));
     }
@@ -144,7 +144,7 @@ fn send_open(
         .and_then(|s| s.parse::<u16>().ok())
     else {
         return Ok(Err(Failure::Failed(
-            "Ashlr MD's IPC server sent no HTTP status".to_string(),
+            "Ashlr MD's IPC server sent no HTTP status; something else may hold the port in ~/.mdopener/ipc-port, so quit Ashlr MD, start it again and retry".to_string(),
         )));
     };
     let reply = || {
@@ -296,6 +296,31 @@ mod tests {
             matches!(&err, Failure::Unreachable(m) if m.contains("not running")),
             "{err:?}"
         );
+
+        // A port file that is not a number, and a port nothing listens on,
+        // each say how to recover.
+        std::fs::write(s.0.join(".mdopener/ipc-port"), "abc").unwrap();
+        let err = open(&s.0, "/a.md", None).unwrap_err();
+        assert!(
+            matches!(&err, Failure::Unreachable(m)
+                if m.contains("does not hold a port number") && m.contains("start it again")),
+            "{err:?}"
+        );
+        std::fs::write(s.0.join(".mdopener/ipc-port"), "1").unwrap();
+        let err = open(&s.0, "/a.md", None).unwrap_err();
+        assert!(
+            matches!(&err, Failure::Unreachable(m) if m.contains("no ~/.mdopener/ipc-token")
+                && m.contains("restart Ashlr MD")),
+            "{err:?}"
+        );
+        std::fs::write(s.0.join(".mdopener/ipc-token"), "t").unwrap();
+        let err = open(&s.0, "/a.md", None).unwrap_err();
+        assert!(
+            matches!(&err, Failure::Unreachable(m) if m.contains("start Ashlr MD again")),
+            "{err:?}"
+        );
+        std::fs::remove_file(s.0.join(".mdopener/ipc-port")).unwrap();
+        std::fs::remove_file(s.0.join(".mdopener/ipc-token")).unwrap();
 
         let (port, app) = fake_app("401 Unauthorized");
         s.write("ipc-port", &port.to_string());
