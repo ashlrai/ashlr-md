@@ -35,6 +35,12 @@ test('rejects malformed, unknown, nested and unmatched markers', () => {
   ]) assert.throws(() => regenerate(source, blocks({ publishedVersion: '0.4.0' }), 'fixture.md'), /fixture.md:/);
 });
 
+test('freshness detects nested markers even inside fenced code', () => {
+  const source = '<!-- fresh:begin version-badge -->\n```md\n<!-- fresh:begin version-table -->\n```\n<!-- fresh:end -->\n';
+  assert.throws(() => regenerate(source, { 'version-badge': 'updated' }, 'fixture.md'),
+    { message: 'fixture.md: nested freshness block' });
+});
+
 async function aliasDirectory(target, link) {
   try {
     await symlink(target, link, 'dir');
@@ -73,6 +79,7 @@ async function fixture(t) {
     await mkdir(resolve(directory, path), { recursive: true });
   }
   for (const script of ['sync.mjs', 'check.mjs']) await cp(resolve(root, 'scripts/freshness', script), resolve(directory, 'scripts/freshness', script));
+  await cp(resolve(root, 'scripts/generated-blocks.mjs'), resolve(directory, 'scripts/generated-blocks.mjs'));
   for (const path of ['package.json', 'src-tauri/tauri.conf.json']) await writeFile(resolve(directory, path), JSON.stringify({ version: '0.4.0' }));
   await writeFile(resolve(directory, 'scripts/freshness/published.json'), '{"version":"0.4.0"}\n');
   await writeFile(resolve(directory, 'CHANGELOG.md'), '# Changelog\n<!-- fresh:begin version-table -->\nstale\n<!-- fresh:end -->\n\n## [0.4.0] - 2026-06-06\n');
