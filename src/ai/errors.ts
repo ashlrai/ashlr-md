@@ -7,6 +7,15 @@
 // Shared by every AI surface: the sidebar chat and quick actions, the
 // selection popover, and the editors' inline transforms.
 
+/** True when `err` is a cancelled request: an AbortError, or the bridge's "Aborted" message. */
+export function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof Error && err.message === "Aborted") ||
+    (typeof err === "string" && err === "Aborted") ||
+    (err instanceof DOMException && err.name === "AbortError")
+  );
+}
+
 export interface AIErrorInfo {
   /** One or two plain sentences: what went wrong and what to do next. */
   message: string;

@@ -3,7 +3,7 @@
 // request failed: ..."). describeAIError maps them to a plain next step and
 // keeps the raw text as the secondary detail.
 import { describe, expect, it } from "vitest";
-import { aiErrorLine, describeAIError } from "./errors";
+import { aiErrorLine, describeAIError, isAbortError } from "./errors";
 
 const ANTHROPIC_401 =
   'Anthropic error 401 Unauthorized: {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}';
@@ -239,5 +239,18 @@ describe("describeAIError", () => {
     ]) {
       expect(describeAIError(new Error(raw)).message).not.toContain("—");
     }
+  });
+});
+
+describe("isAbortError", () => {
+  it("accepts an AbortError, an Aborted error and an Aborted string", () => {
+    expect(isAbortError(new DOMException("x", "AbortError"))).toBe(true);
+    expect(isAbortError(new Error("Aborted"))).toBe(true);
+    expect(isAbortError("Aborted")).toBe(true);
+  });
+  it("rejects other failures", () => {
+    expect(isAbortError(new Error("boom"))).toBe(false);
+    expect(isAbortError(new DOMException("x", "NetworkError"))).toBe(false);
+    expect(isAbortError(undefined)).toBe(false);
   });
 });

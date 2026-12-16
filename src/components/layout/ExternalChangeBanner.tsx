@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { getAction } from "../../ai/actions";
-import { describeAIError, NO_PROVIDER_EXPLAIN_MESSAGE } from "../../ai/errors";
+import {
+  describeAIError,
+  isAbortError,
+  NO_PROVIDER_EXPLAIN_MESSAGE,
+} from "../../ai/errors";
 import {
   detectProvider,
   NOOP_PROVIDER_ID,
@@ -93,10 +97,7 @@ export function ExternalChangeBanner() {
         controller.signal,
       );
     } catch (e) {
-      const m = e instanceof Error ? e.message : String(e);
-      const aborted =
-        m === "Aborted" || (e instanceof DOMException && e.name === "AbortError");
-      if (aborted) stopLast();
+      if (isAbortError(e)) stopLast();
       else failLast(describeAIError(e));
     } finally {
       finalizeLast();
