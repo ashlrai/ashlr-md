@@ -195,7 +195,10 @@ impl CliOutput {
     fn failure(&self, what: &str) -> String {
         let detail = self.detail();
         if detail.is_empty() {
-            format!("{what} exited with code {}.", self.code.unwrap_or(-1))
+            format!(
+                "{what} exited with code {} without output. Run `{what}` in a terminal to see why, then connect again.",
+                self.code.unwrap_or(-1)
+            )
         } else {
             detail
         }
@@ -645,7 +648,8 @@ pub fn install_claude_hook(app: tauri::AppHandle) -> Result<String, String> {
     let mut root: Value = match read_config(&settings_path)? {
         Some(raw) => serde_json::from_str(&raw).map_err(|e| {
             format!(
-                "{} is not valid JSON ({e}). Fix it and retry.",
+                "{} is not valid JSON ({e}), so it was not changed. Check its syntax with `python3 -m json.tool '{}'`, fix it, and retry.",
+                settings_path.display(),
                 settings_path.display()
             )
         })?,
@@ -750,12 +754,12 @@ fn merge_hook_with(
         *root = json!({});
     }
     if !root.is_object() {
-        return Err("is not a JSON object. Fix it manually and retry.");
+        return Err("is not a JSON object (expected `{}`), so it was not changed. Fix it manually and retry.");
     }
     // Don't clobber a user's settings if these keys exist with an unexpected
     // shape — bail and let them fix it rather than silently overwrite real data.
     if root.get("hooks").is_some_and(|v| !v.is_object()) {
-        return Err("has a non-object `hooks` value. Fix it manually and retry.");
+        return Err("has a non-object `hooks` value (expected `{}`), so it was not changed. Fix it manually and retry.");
     }
     if !root.get("hooks").map(|v| v.is_object()).unwrap_or(false) {
         root["hooks"] = json!({});
@@ -764,7 +768,7 @@ fn merge_hook_with(
         .get("PostToolUse")
         .is_some_and(|v| !v.is_array())
     {
-        return Err("has a non-array `hooks.PostToolUse` value. Fix it manually and retry.");
+        return Err("has a non-array `hooks.PostToolUse` value (expected `[]`), so it was not changed. Fix it manually and retry.");
     }
     if !root["hooks"]
         .get("PostToolUse")
@@ -1449,8 +1453,7 @@ mod tests {
                 "os error 13",
             ))
         };
-        let err =
-            connect_agent_cli(&CODEX_CLI, MCP, &denied, &|_| true, false).unwrap_err();
+        let err = connect_agent_cli(&CODEX_CLI, MCP, &denied, &|_| true, false).unwrap_err();
         assert!(err.starts_with("Failed to run codex CLI:"), "{err}");
         assert!(
             err.ends_with("Check that `codex` runs in a terminal, then connect again."),
@@ -1530,9 +1533,22 @@ mod tests {
             json!({ "hooks": { "PostToolUse": {} } }),
         ] {
             let before = root.clone();
-            assert!(merge_hook(&mut root, MDOPEN).is_err(), "{before}");
+            let err = merge_hook(&mut root, MDOPEN).unwrap_err();
+            assert!(err.contains("not changed"), "{before}: {err}");
             assert_eq!(root, before);
         }
+        let silent = CliOutput {
+            success: false,
+            code: Some(2),
+            stdout: String::new(),
+            stderr: String::new(),
+        };
+        let msg = silent.failure("claude mcp add");
+        assert!(
+            msg.contains("exited with code 2")
+                && msg.contains("Run `claude mcp add` in a terminal"),
+            "{msg}"
+        );
         let mut null = Value::Null;
         assert_eq!(merge_hook(&mut null, MDOPEN), Ok(HookMerge::Installed));
     }

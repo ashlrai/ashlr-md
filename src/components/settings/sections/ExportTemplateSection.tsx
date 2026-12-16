@@ -183,7 +183,9 @@ function CssEditor({ template, onSave, onCancel }: CssEditorProps) {
       return;
     }
     if (!name.trim()) {
-      setError("Template name cannot be empty.");
+      setError(
+        "Could not save template: template name cannot be empty. Enter a name above, then click Save again.",
+      );
       return;
     }
     setError(null);

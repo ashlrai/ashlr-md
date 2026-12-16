@@ -332,3 +332,13 @@ test('a compiler at the crate floor is accepted when rustup is absent', () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /meets the requirement \(1\.90\)/);
 });
+
+test('setup.sh and install.ps1 smoke and validation errors include actionable commands', () => {
+  const setupSh = readFileSync(join(root, 'scripts/setup.sh'), 'utf8');
+  assert.match(setupSh, /smoke: rustc.*rustup toolchain install/);
+  assert.match(setupSh, /smoke: node_modules is missing.*bun install --frozen-lockfile --ignore-scripts/);
+
+  const installPs1 = readFileSync(join(root, 'scripts/install.ps1'), 'utf8');
+  assert.match(installPs1, /ASHLR_GITHUB_REPO.*Remove-Item Env:ASHLR_GITHUB_REPO/);
+  assert.match(installPs1, /Refusing a non-HTTPS download URL.*releases\/latest/);
+});

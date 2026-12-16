@@ -4,6 +4,27 @@ import { errorText } from "../../../lib/errorText";
 import { SpinnerIcon } from "../icons";
 import type { InstallStatus } from "../types";
 
+/**
+ * Why the current default Markdown app could not be detected, and the exact
+ * next step to fix or set it manually.
+ */
+export function unknownHandlerMessage(reason: string): string {
+  switch (reason) {
+    case "dev-unbundled":
+      return "Couldn't check the default app because Ashlr MD is running unbundled (dev mode). Install the packaged app, or click Open system settings… to set it manually.";
+    case "helper-missing":
+      return "Couldn't check the default app because the mdopener-setdefault helper is missing from this install. Reinstall Ashlr MD, or click Open system settings… to set it manually.";
+    case "helper-exec-failed":
+      return "Couldn't check the default app because mdopener-setdefault could not be launched. Reinstall Ashlr MD, or click Open system settings… to set it manually.";
+    case "xdg-missing":
+      return "Couldn't check the default app because `xdg-mime` is not installed. Install `xdg-utils` (for example `sudo apt install xdg-utils`), or set the default in your desktop settings.";
+    case "xdg-query-failed":
+      return "Couldn't check the default app because `xdg-mime query default text/markdown` failed. Run `xdg-mime default 'Ashlr MD.desktop' text/markdown` in a terminal, or use your desktop settings.";
+    default:
+      return "Couldn't determine the current default app. Click Open system settings… to choose Ashlr MD for .md files manually.";
+  }
+}
+
 /** "Set as default Markdown app" — tri-state, mirrors the top banner. */
 export function DefaultHandlerSection() {
   const [status, setStatus] = useState<InstallStatus>({ kind: "idle" });
@@ -70,7 +91,7 @@ export function DefaultHandlerSection() {
               Open system settings…
             </button>
             <span className="settings-cli-result settings-description-muted">
-              Couldn't determine the current default.
+              {unknownHandlerMessage(handler?.reason ?? "unknown")}
             </span>
           </>
         ) : (

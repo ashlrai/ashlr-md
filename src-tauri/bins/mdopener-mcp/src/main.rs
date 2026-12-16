@@ -54,7 +54,7 @@ mod mdopener_dir;
 // (mdopen includes the same file).
 #[path = "../../../src/cli_output.rs"]
 mod cli_output;
-use cli_output::{install_quiet_panic_hook, print_stdout};
+use cli_output::{has_debug_flag, install_quiet_panic_hook, print_stdout};
 
 const HELP: &str = "mdopener-mcp: MCP server for Ashlr MD (stdio JSON-RPC 2.0)
 
@@ -79,6 +79,7 @@ USAGE:
                                find Ollama and oMLX on loopback and print the exact model
                                pull command and config block; downloads and writes nothing
 
+Pass --debug to include full stack traces on internal errors (hidden by default).
 Other arguments are ignored with a warning on stderr.
 
 Register it with your MCP client by its full path, for example:
@@ -127,9 +128,26 @@ impl CliOutput<'_> {
     }
 }
 
-fn main() {
-    install_quiet_panic_hook();
+fn strip_debug_flag(args: Vec<String>) -> (Vec<String>, bool) {
+    let debug = has_debug_flag(&args);
+    if !debug {
+        return (args, false);
+    }
+    let mut after_sep = false;
+    let filtered = args
+        .into_iter()
+        .filter(|a| {
+            if a == "--" {
+                after_sep = true;
+                return true;
+            }
+            after_sep || a != "--debug"
+        })
+        .collect();
+    (filtered, true)
+}
 
+fn main() {
     // Informational flags answer and exit instead of blocking on stdin.
     // Any other argument is still ignored, so an old client config that
     // passes one keeps working, but it is named on stderr (stdout carries
@@ -138,10 +156,12 @@ fn main() {
     // valid UTF-8, which stopped the server before it served anything. Such
     // an argument is ignored and named (lossily) like any other.
     let mut ignored = Vec::new();
-    let args: Vec<String> = std::env::args_os()
+    let raw_args: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
+    let (args, debug) = strip_debug_flag(raw_args);
+    install_quiet_panic_hook(debug);
     let json = args.iter().any(|a| a == "--json");
     let command: Vec<_> = args.iter().filter(|a| *a != "--json").collect();
     if command.len() == 1 && command[0] == "--export-tool-schema" {
@@ -554,5 +574,27 @@ mod tests {
             assert!(!text.contains("see docs/AGENTS.md"), "{text}");
         }
         assert!(startup_notes(&[], true)[0].contains(AGENTS_GUIDE));
+    }
+
+    #[test]
+    fn strip_debug_flag_keeps_non_debug_args_and_respects_double_dash() {
+        let s = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            super::strip_debug_flag(s(&["--debug", "doctor", "--json"])),
+            (s(&["doctor", "--json"]), true)
+        );
+        assert_eq!(
+            super::strip_debug_flag(s(&["doctor", "--debug"])),
+            (s(&["doctor"]), true)
+        );
+        assert_eq!(
+            super::strip_debug_flag(s(&["doctor", "--json"])),
+            (s(&["doctor", "--json"]), false)
+        );
+        assert_eq!(
+            super::strip_debug_flag(s(&["--", "--debug"])),
+            (s(&["--", "--debug"]), false)
+        );
+        assert!(HELP.contains("--debug"), "{HELP}");
     }
 }

@@ -175,7 +175,9 @@ describe("Preferences: export templates", () => {
 
     await act(async () => type(fields.name!, "   "));
     await act(async () => action("Save").click());
-    expect(fields.alert()?.textContent).toBe("Template name cannot be empty.");
+    expect(fields.alert()?.textContent).toBe(
+      "Could not save template: template name cannot be empty. Enter a name above, then click Save again.",
+    );
     expect(useSettingsStore.getState().userTemplates[0].name).toBe("My Template");
 
     await act(async () => {
@@ -183,7 +185,9 @@ describe("Preferences: export templates", () => {
       type(fields.css!, "body{}</style><script>alert(1)</script>");
     });
     await act(async () => action("Save").click());
+    expect(fields.alert()?.textContent).toContain("Could not save template:");
     expect(fields.alert()?.textContent).toContain("must not contain");
+    expect(fields.alert()?.textContent).toContain("click Save again");
 
     // The unsaved template keeps its starter content until a valid save.
     expect(useSettingsStore.getState().userTemplates[0].name).toBe("My Template");

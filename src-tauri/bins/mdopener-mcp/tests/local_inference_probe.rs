@@ -303,3 +303,83 @@ fn reachable_via_localhost_name() {
     h.join().unwrap();
     assert_eq!(p.status, "reachable");
 }
+
+#[test]
+fn doctor_detail_names_provider_specific_fix_commands_and_stays_value_free() {
+    use mdopener_mcp::local_inference_probe::{doctor_detail, ProbeResult};
+
+    let make = |status: &'static str,
+                provider: Option<&str>,
+                reason: Option<&str>,
+                code: Option<u16>| ProbeResult {
+        status,
+        provider: provider.map(str::to_string),
+        loopback: status != "remote-not-probed",
+        reachable: status == "bad-response",
+        http_status: code,
+        model_count: 0,
+        reason: reason.map(str::to_string),
+        bytes_read: 0,
+    };
+
+    let ollama = doctor_detail(&make(
+        "unreachable",
+        Some("ollama"),
+        Some("connect-failed"),
+        None,
+    ));
+    assert!(
+        ollama.contains("`ollama serve`") && ollama.contains("`mdopener-mcp doctor`"),
+        "{ollama}"
+    );
+
+    let omlx = doctor_detail(&make(
+        "unreachable",
+        Some("omlx"),
+        Some("connect-failed"),
+        None,
+    ));
+    assert!(
+        omlx.contains("`omlx serve --model-dir <folder>`") && !omlx.contains("ollama serve"),
+        "{omlx}"
+    );
+
+    let compat = doctor_detail(&make(
+        "unreachable",
+        Some("openai-compat"),
+        Some("connect-failed"),
+        None,
+    ));
+    assert!(compat.contains("`mdopener-mcp setup --local`"), "{compat}");
+
+    let invalid = doctor_detail(&make(
+        "config-invalid",
+        None,
+        Some("localInference.provider: bad"),
+        None,
+    ));
+    assert!(
+        invalid.contains("~/.ashlr/config.json")
+            && invalid.contains("`mdopener-mcp setup --local`"),
+        "{invalid}"
+    );
+
+    let remote = doctor_detail(&make(
+        "remote-not-probed",
+        Some("openai-compat"),
+        None,
+        None,
+    ));
+    assert!(remote.contains("`mdopener-mcp setup --local`"), "{remote}");
+
+    let bad = doctor_detail(&make(
+        "bad-response",
+        Some("ollama"),
+        Some("http-status"),
+        Some(502),
+    ));
+    assert!(
+        bad.contains("HTTP 502") && bad.contains("`mdopener-mcp setup --local`"),
+        "{bad}"
+    );
+}

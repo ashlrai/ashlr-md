@@ -212,12 +212,21 @@ pub async fn ai_detect_ollama() -> Result<Option<String>, String> {
     detect_ollama_at(&local_inference::ollama_base_url()?).await
 }
 
+/// Error when Ollama's `/api/tags` returns non-JSON or an unexpected shape.
+fn ollama_tags_decode_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "Ollama returned an unexpected /api/tags response ({cause}). Check OLLAMA_HOST and that Ollama is up to date (`ollama --version`), then retry."
+    )
+}
+
 /// [`ai_detect_ollama`] against an explicit Ollama base URL.
 async fn detect_ollama_at(base: &str) -> Result<Option<String>, String> {
     let client = local_inference::local_client_builder_gated(local_inference::offline(), base)?
         .timeout(std::time::Duration::from_secs(4))
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            format!("Ollama HTTP client setup failed: {e}. Check proxy/TLS environment variables or restart Ashlr MD.")
+        })?;
 
     let resp = client
         .get(format!("{base}/api/tags"))
@@ -229,19 +238,15 @@ async fn detect_ollama_at(base: &str) -> Result<Option<String>, String> {
         return Ok(None);
     }
 
-    let body: OllamaTagsResponse = resp.json().await.map_err(|e| e.without_url().to_string())?;
+    let body: OllamaTagsResponse = resp
+        .json()
+        .await
+        .map_err(|e| ollama_tags_decode_error(e.without_url()))?;
     if body.models.is_empty() {
         return Ok(None);
     }
 
-    // Normalise model names (strip ":latest" suffix for comparison).
-    let names: Vec<String> = body
-        .models
-        .iter()
-        .map(|m| m.name.split(':').next().unwrap_or(&m.name).to_string())
-        .collect();
-
-    // Pick by preference order first.
+    // Pick by preference order first (strip ":latest" suffix for comparison).
     for preferred in OLLAMA_PREFERRED {
         if let Some(full) = body.models.iter().find(|m| {
             let base = m.name.split(':').next().unwrap_or(&m.name);
@@ -252,7 +257,6 @@ async fn detect_ollama_at(base: &str) -> Result<Option<String>, String> {
     }
 
     // Fall back to first available.
-    drop(names); // silence unused warning
     Ok(Some(body.models[0].name.clone()))
 }
 
@@ -1082,7 +1086,7 @@ mod litellm_compat_tests {
 
 #[cfg(test)]
 mod offline_tests {
-    use super::{send_anthropic_unless_offline, send_ollama_chat_gated};
+    use super::{ollama_tags_decode_error, send_anthropic_unless_offline, send_ollama_chat_gated};
 
     /// Canary: in offline mode the Anthropic builder and the send path never
     /// open a connection, not even to a loopback gateway. A second listener
@@ -1159,5 +1163,12 @@ mod offline_tests {
         assert!(!err.contains("127.0.0.2"), "{err}");
         let hit = tokio::time::timeout(std::time::Duration::from_millis(300), l.accept()).await;
         assert!(hit.is_err(), "offline Ollama chat contacted the lookalike");
+    }
+
+    #[test]
+    fn ollama_tags_decode_error_names_host_and_version_check() {
+        let msg = ollama_tags_decode_error("expected value at line 1 column 1");
+        assert!(msg.contains("OLLAMA_HOST"), "{msg}");
+        assert!(msg.contains("`ollama --version`"), "{msg}");
     }
 }

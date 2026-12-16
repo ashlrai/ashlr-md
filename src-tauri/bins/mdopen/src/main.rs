@@ -30,13 +30,13 @@ use std::time::Duration;
 
 mod ipc;
 // Shared with mdopener-mcp from src-tauri/src (like mdopener_dir.rs there).
+#[path = "../../../src/cli_output.rs"]
+mod cli_output;
 #[path = "../../../src/closest.rs"]
 mod closest;
 #[path = "../../../src/launch.rs"]
 mod launch;
-#[path = "../../../src/cli_output.rs"]
-mod cli_output;
-use cli_output::{install_quiet_panic_hook, print_stdout};
+use cli_output::{has_debug_flag, install_quiet_panic_hook, print_stdout};
 
 /// How long the CLI waits for the OS launcher before reporting "not confirmed".
 const CLI_DEADLINE: Duration = Duration::from_secs(10);
@@ -44,12 +44,11 @@ const CLI_DEADLINE: Duration = Duration::from_secs(10);
 const HOOK_DEADLINE: Duration = Duration::from_secs(5);
 
 fn main() {
-    install_quiet_panic_hook();
-
     // `std::env::args` panics on an argument that is not valid UTF-8 (exit
     // 101 and a backtrace, even under `--hook`), so the arguments are read
     // as OS strings and judged here.
     let (args, not_utf8) = utf8_args(std::env::args_os().skip(1));
+    install_quiet_panic_hook(has_debug_flag(&args));
 
     // Asked-for help wins over every other flag, `--hook` included, so
     // `mdopen --hook --help` prints the help instead of waiting on stdin.
@@ -258,6 +257,7 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
             "--" => flags_done = true,
             "--edit" | "-e" => mode = set_mode(mode, "edit")?,
             "--read" | "-r" => mode = set_mode(mode, "read")?,
+            "--debug" => {}
             flag if flag.starts_with('-') && flag != "-" => {
                 return Err(unknown_flag(flag));
             }
@@ -289,7 +289,14 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
 }
 
 /// The flags `mdopen` takes, long form.
-const LONG_FLAGS: [&str; 5] = ["--edit", "--read", "--hook", "--help", "--version"];
+const LONG_FLAGS: [&str; 6] = [
+    "--edit",
+    "--read",
+    "--hook",
+    "--debug",
+    "--help",
+    "--version",
+];
 
 /// The usage error for an unknown `flag`, with the flag it was probably
 /// meant to be (`--hok`, `-edit`, `--Edit`) or, for what looks like a file
@@ -824,6 +831,7 @@ FLAGS:
     --edit, -e                 open in edit mode
     --read, -r                 open in read mode (default; not with --edit)
     --hook                     Claude Code PostToolUse hook (reads JSON on stdin)
+    --debug                    include full stack traces on internal errors
     --help, -h                 print this help (wins over every other flag)
     --version, -V              print the version
 
@@ -1558,6 +1566,27 @@ mod tests {
                 "{m}"
             );
         }
+    }
+
+    #[test]
+    fn debug_flag_is_accepted_documented_and_suggested_on_typo() {
+        assert_eq!(
+            parse_args(&args(&["--debug", "notes.md"])),
+            Ok(Cli::Open {
+                mode: None,
+                target: Target::File("notes.md".to_string()),
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["--", "--debug"])),
+            Ok(Cli::Open {
+                mode: None,
+                target: Target::File("--debug".to_string()),
+            })
+        );
+        assert!(HELP.contains("--debug"), "{HELP}");
+        let typo = parse_args(&args(&["--debg", "notes.md"])).unwrap_err();
+        assert!(typo.contains("did you mean --debug?"), "{typo}");
     }
 
     struct FailingReader;
