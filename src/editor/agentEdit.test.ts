@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { applyHunkToContent, parseDiffHunks } from "../lib/diff";
 import {
   applyHunksTo,
   applySelectedHunks,
@@ -8,7 +7,6 @@ import {
   locateHunk,
   proposalFromEdits,
   proposalInDocumentStyle,
-  renderUnifiedDiff,
 } from "./agentEdit";
 import { splitLines } from "./lineDiff";
 
@@ -392,7 +390,7 @@ describe("bounded hunk relocation", () => {
 });
 
 describe("large agent rewrites", () => {
-  it("selects, rebases, inverts and renders hunks beyond the call argument limit", () => {
+  it("selects, rebases and inverts hunks beyond the call argument limit", () => {
     const base = "old\n".repeat(200_000);
     const proposed = "new\n".repeat(200_000);
     const diff = computeAgentDiff(base, proposed, { maxEdits: 0 });
@@ -409,95 +407,6 @@ describe("large agent rewrites", () => {
       text: base,
       relocated: false,
     });
-    const rendered = renderUnifiedDiff(diff, "large.md");
-    expect(
-      rendered.startsWith(
-        "--- a/large.md\n+++ b/large.md\n@@ -1,200000 +1,200000 @@\n",
-      ),
-    ).toBe(true);
-    expect(rendered.split("\n")).toHaveLength(400_004);
-    expect(rendered.endsWith("+new\n")).toBe(true);
-  });
-});
-
-describe("renderUnifiedDiff", () => {
-  it("writes git-style hunks that the app's diff viewer applies back", () => {
-    const base = lines(40);
-    const proposed = base
-      .replace("line 3\n", "THREE\n")
-      .replace("line 5\n", "FIVE\nFIVE AND A HALF\n")
-      .replace("line 30\n", "");
-    const diff = computeAgentDiff(base, proposed);
-    const text = renderUnifiedDiff(diff, "notes.md");
-    expect(text.startsWith("--- a/notes.md\n+++ b/notes.md\n@@ -1,8 +1,9 @@\n")).toBe(
-      true,
-    );
-    // Hunks 1 and 2 are close and share one @@ block; hunk 3 has its own.
-    expect(text.match(/^@@/gm)).toHaveLength(2);
-    expect(text).toContain("@@ -27,7 +28,6 @@");
-
-    let content = base;
-    for (const hunk of parseDiffHunks(text)) {
-      expect(hunk.targetFile).toBe("notes.md");
-      const applied = applyHunkToContent(content, hunk);
-      if (!applied.ok) throw new Error(applied.error);
-      content = applied.newContent;
-    }
-    expect(content).toBe(proposed);
-  });
-
-  it("round-trips random diffs through the viewer's parser", () => {
-    const next = rng(2024);
-    for (let round = 0; round < 150; round++) {
-      // Distinct lines, so every hunk's find text is unique, as the viewer needs.
-      const base = lines(5 + Math.floor(next() * 40), `r${round}`);
-      const proposed = mutate(base, next);
-      const text = renderUnifiedDiff(computeAgentDiff(base, proposed), "doc.md");
-      let content = base;
-      for (const hunk of parseDiffHunks(text)) {
-        const applied = applyHunkToContent(content, hunk);
-        if (!applied.ok) throw new Error(`round ${round}: ${applied.error}\n${text}`);
-        content = applied.newContent;
-      }
-      expect(content).toBe(proposed);
-    }
-  });
-
-  it("marks a last line with no line break", () => {
-    const text = renderUnifiedDiff(computeAgentDiff("a\nb", "a\nc"), "x.md");
-    expect(text).toBe(
-      "--- a/x.md\n+++ b/x.md\n@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+c\n\\ No newline at end of file\n",
-    );
-  });
-
-  it("numbers an empty side from the line before, as git does", () => {
-    expect(renderUnifiedDiff(computeAgentDiff("", "new\n"), "x.md")).toBe(
-      "--- a/x.md\n+++ b/x.md\n@@ -0,0 +1,1 @@\n+new\n",
-    );
-    expect(renderUnifiedDiff(computeAgentDiff("gone\n", ""), "x.md")).toBe(
-      "--- a/x.md\n+++ b/x.md\n@@ -1,1 +0,0 @@\n-gone\n",
-    );
-  });
-
-  it("writes only the chosen hunks, numbered as if only they were applied", () => {
-    const base = lines(30);
-    const proposed = base.replace("line 2\n", "").replace("line 25\n", "TWENTY-FIVE\n");
-    const diff = computeAgentDiff(base, proposed);
-    const only = new Set(["hunk-2"]);
-    const text = renderUnifiedDiff(diff, "x.md", { only });
-    expect(text).toContain("@@ -22,7 +22,7 @@");
-    expect(text).not.toContain("-line 2\n");
-    let content = base;
-    for (const hunk of parseDiffHunks(text)) {
-      const applied = applyHunkToContent(content, hunk);
-      if (!applied.ok) throw new Error(applied.error);
-      content = applied.newContent;
-    }
-    expect(content).toBe(applySelectedHunks(diff, only));
-  });
-
-  it("is empty when there is nothing to write", () => {
-    expect(renderUnifiedDiff(computeAgentDiff("a\n", "a\n"))).toBe("");
   });
 });
 

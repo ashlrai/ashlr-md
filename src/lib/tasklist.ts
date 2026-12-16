@@ -96,13 +96,3 @@ export function toggleTaskAtLine(content: string, line: number): string {
   const inside = mark.offset + 1;
   return `${content.slice(0, inside)}${mark.checked ? " " : "x"}${content.slice(inside + 1)}`;
 }
-
-/**
- * Return whether a line (1-based) holds a GFM task checkbox
- * ({@link taskMarks}). Useful for quick validation before calling
- * toggleTaskAtLine.
- */
-export function isTaskLine(content: string, line: number): boolean {
-  if (!Number.isInteger(line) || line < 1) return false;
-  return taskMarks(content)[line - 1] != null;
-}

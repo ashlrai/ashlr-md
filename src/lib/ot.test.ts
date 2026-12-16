@@ -7,7 +7,7 @@
  *  - makeInsert / makeDelete: factory helpers
  *  - compose: sequential operations compose correctly
  *  - transform: concurrent ops converge (diamond property)
- *  - vector clock utilities: tickClock, happenedBefore, concurrent
+ *  - vector clock utilities: happenedBefore, concurrent
  *  - Error paths: out-of-bounds, empty text, etc.
  */
 
@@ -25,7 +25,6 @@ import {
   type OtComponent,
   type OtOperation,
   retain,
-  tickClock,
   transform,
   type VectorClock,
 } from "./ot";
@@ -444,25 +443,6 @@ describe("agent-to-agent handoff scenario", () => {
 });
 
 // ── vector clock utilities ────────────────────────────────────────────────────
-
-describe("tickClock", () => {
-  it("increments a known agent", () => {
-    const c = tickClock({ a: 2, b: 1 }, "a");
-    expect(c).toEqual({ a: 3, b: 1 });
-  });
-
-  it("initialises a new agent at 1", () => {
-    const c = tickClock({}, "x");
-    expect(c).toEqual({ x: 1 });
-  });
-
-  it("does not mutate the original clock", () => {
-    const orig: VectorClock = { a: 1 };
-    const c = tickClock(orig, "a");
-    expect(orig).toEqual({ a: 1 });
-    expect(c).toEqual({ a: 2 });
-  });
-});
 
 describe("happenedBefore", () => {
   it("empty clock happened-before everything", () => {
