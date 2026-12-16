@@ -44,6 +44,13 @@ use mdopener_mcp::{
 };
 use serde_json::Value;
 
+// The `~/.mdopener` layout, shared with the app crate and lib.rs (which
+// includes the same file for the session tools). This binary only asks for
+// the root and the ipc-port path.
+#[path = "../../../src/mdopener_dir.rs"]
+#[allow(dead_code)]
+mod mdopener_dir;
+
 const HELP: &str = "mdopener-mcp: MCP server for Ashlr MD (stdio JSON-RPC 2.0)
 
 USAGE:
@@ -174,8 +181,7 @@ fn main() {
     }
     // Companion handshake (docs/ashlr-handshake.md): one JSON line, before stdin.
     if mdopener_mcp::handshake::requested(&args) {
-        let app_running =
-            dirs::home_dir().is_some_and(|h| h.join(".mdopener").join("ipc-port").exists());
+        let app_running = mdopener_dir::ipc_port_path().is_some_and(|p| p.exists());
         let line = mdopener_mcp::handshake::build_with(
             env!("CARGO_PKG_VERSION"),
             app_running,
@@ -202,7 +208,7 @@ fn main() {
         std::process::exit(if code != 0 { code } else { status });
     }
     if args.first().is_some_and(|a| a == "doctor") {
-        let root = dirs::home_dir().map(|h| h.join(".mdopener"));
+        let root = mdopener_dir::root();
         let (out, err, code) = mdopener_mcp::doctor_fix::run(&args[1..], root.as_deref());
         if !err.is_empty() {
             eprint!("{err}");

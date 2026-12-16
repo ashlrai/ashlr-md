@@ -325,6 +325,15 @@ impl ToolDef {
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
+// The `~/.mdopener` layout (session naming, ipc-port/ipc-token, reviews) and
+// the owner-only dir/file helpers are shared with the app crate — both
+// processes read and write the same files, so they are defined once in
+// src-tauri/src and included here by path, as `review_store.rs` is below.
+#[path = "../../../src/mdopener_dir.rs"]
+mod mdopener_dir;
+#[path = "../../../src/private_fs.rs"]
+mod private_fs;
+
 /// A single message in a conversation session.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ConversationMessage {
@@ -353,8 +362,9 @@ fn conversation_store() -> &'static Mutex<HashMap<String, SessionLog>> {
     STORE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Maximum messages kept per session in the in-process store.
-pub const MAX_MESSAGES_PER_SESSION: usize = 200;
+/// Maximum messages kept per session in the in-process store — the value
+/// the app shares (see [`crate::mdopener_dir`]).
+pub use mdopener_dir::MAX_MESSAGES_PER_SESSION;
 
 static SESSIONS_DIR_OVERRIDE: OnceLock<std::path::PathBuf> = OnceLock::new();
 
@@ -376,8 +386,7 @@ pub fn mdopener_file_in(
     home: Option<std::path::PathBuf>,
     name: &str,
 ) -> Result<std::path::PathBuf, String> {
-    home.map(|h| h.join(".mdopener").join(name))
-        .ok_or_else(|| NO_HOME_DIR.to_string())
+    mdopener_dir::file_in(home, name).ok_or_else(|| NO_HOME_DIR.to_string())
 }
 
 /// Keep session files in `dir` instead of `~/.mdopener/sessions` for the rest
@@ -394,32 +403,13 @@ pub fn sessions_dir() -> Option<std::path::PathBuf> {
     if let Some(dir) = SESSIONS_DIR_OVERRIDE.get() {
         return Some(dir.clone());
     }
-    dirs::home_dir().map(|h| h.join(".mdopener").join("sessions"))
+    mdopener_dir::sessions_dir()
 }
 
-/// Path for a specific session's on-disk JSON file.
-///
-/// The mapping is injective: ASCII letters, digits, `-` and `_` are kept
-/// (so ids that were already file-name safe keep their file), and every other
-/// byte of the UTF-8 id is written as `%XX`. `%` itself is escaped, so `a.b`
-/// (`a%2Eb.json`) and `a_b` (`a_b.json`) no longer share a file, and no id
-/// can produce a separator, `..` or a dotfile.
+/// Path for a specific session's on-disk JSON file, named by the injective
+/// mapping in [`crate::mdopener_dir`] that the app shares.
 pub fn session_file_path(session_id: &str) -> Option<std::path::PathBuf> {
-    let safe = session_file_stem(session_id);
-    sessions_dir().map(|d| d.join(format!("{safe}.json")))
-}
-
-/// The session file's name without `.json` (see [`session_file_path`]).
-fn session_file_stem(session_id: &str) -> String {
-    let mut safe = String::with_capacity(session_id.len());
-    for b in session_id.bytes() {
-        if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' {
-            safe.push(b as char);
-        } else {
-            safe.push_str(&format!("%{b:02X}"));
-        }
-    }
-    safe
+    sessions_dir().map(|d| d.join(mdopener_dir::session_file_name(session_id)))
 }
 
 /// Longest session file stem the conversation tools accept. File systems
@@ -433,7 +423,7 @@ pub const MAX_SESSION_FILE_STEM: usize = 200;
 /// one `get_conversation_context` could pull gigabytes into memory. Appends
 /// drop the oldest messages to keep the file under it (see
 /// [`fit_session_log`]), so a log this server writes is always readable.
-pub const MAX_SESSION_FILE_BYTES: u64 = MAX_DOCUMENT_BYTES;
+pub use mdopener_dir::MAX_SESSION_FILE_BYTES;
 
 /// Read a session file, refusing one larger than [`MAX_SESSION_FILE_BYTES`]
 /// (before reading it, and if it grows while read) with a message that says
@@ -508,17 +498,7 @@ fn fit_session_log(log: &mut SessionLog) -> Result<usize, String> {
 /// Only read, as a fallback, so that history saved before the injective
 /// mapping stays reachable.
 fn legacy_session_file_path(session_id: &str) -> Option<std::path::PathBuf> {
-    let safe: String = session_id
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    sessions_dir().map(|d| d.join(format!("{safe}.json")))
+    sessions_dir().map(|d| d.join(mdopener_dir::legacy_session_file_name(session_id)))
 }
 
 /// What to do about a session file that cannot be read or parsed.
@@ -602,11 +582,7 @@ pub fn parse_session_log(text: &str) -> Result<SessionLog, String> {
 fn lock_sessions_dir() -> Result<std::fs::File, String> {
     let dir = sessions_dir().ok_or(NO_HOME_DIR)?;
     create_private_dir(&dir)?;
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(".lock"))
+    let lock = private_fs::open_lock_file(&dir)
         .map_err(|e| format!("Cannot open the sessions lock: {e}"))?;
     lock.lock()
         .map_err(|e| format!("Cannot lock {}: {e}", dir.display()))?;
@@ -633,7 +609,7 @@ pub fn persist_session(session_id: &str, log: &SessionLog) -> Result<(), String>
     let mut tmp = path.clone().into_os_string();
     tmp.push(format!(".{}-{seq}.tmp", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
-    let written = write_private_file(&tmp, json.as_bytes())
+    let written = private_fs::write_private_file(&tmp, json.as_bytes())
         .and_then(|()| std::fs::rename(&tmp, &path))
         .map_err(|e| format!("Cannot write {}: {e}", path.display()));
     if written.is_err() {
@@ -649,25 +625,14 @@ pub fn persist_session(session_id: &str, log: &SessionLog) -> Result<(), String>
 /// `mdopen -` temp files. An existing directory (created by an earlier build
 /// or by the app) is tightened too.
 fn create_private_dir(dir: &std::path::Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| format!("Cannot make {} private: {e}", dir.display()))?;
-    }
-    Ok(())
-}
-
-/// Write `bytes` to a new file at `path`, readable by this user only (`0600`
-/// on Unix) from the moment it is created.
-fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-    opts.open(path)?.write_all(bytes)
+    private_fs::create_private_dir(dir).map_err(|e| match e {
+        private_fs::PrivateDirError::Create(e) => {
+            format!("Cannot create {}: {e}", dir.display())
+        }
+        private_fs::PrivateDirError::Permissions(e) => {
+            format!("Cannot make {} private: {e}", dir.display())
+        }
+    })
 }
 
 /// Load a session log from disk.  Returns `None` when the file does not exist
@@ -2390,24 +2355,7 @@ fn cannot_read(what: &str, path: &str, e: &std::io::Error) -> String {
 /// exist"). `~user` and a `~` later in the path are kept as given, and so is
 /// everything when there is no home directory.
 pub fn expand_home(raw: &str) -> std::borrow::Cow<'_, str> {
-    let rest = match raw.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => rest,
-        #[cfg(windows)]
-        Some(rest) if rest.starts_with('\\') => rest,
-        _ => return std::borrow::Cow::Borrowed(raw),
-    };
-    match dirs::home_dir() {
-        Some(home) => {
-            let rest = rest.trim_start_matches(['/', '\\']);
-            let full = if rest.is_empty() {
-                home
-            } else {
-                home.join(rest)
-            };
-            std::borrow::Cow::Owned(full.to_string_lossy().into_owned())
-        }
-        None => std::borrow::Cow::Borrowed(raw),
-    }
+    mdopener_dir::expand_home(raw)
 }
 
 pub fn agent_path(raw: &str) -> String {
@@ -3945,7 +3893,7 @@ pub fn tool_present_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Re
 fn session_id_arg(args: &Value) -> Result<String, String> {
     match args["session_id"].as_str() {
         Some(s) if s.trim().is_empty() => Err("`session_id` must not be blank".to_string()),
-        Some(s) if session_file_stem(s).len() > MAX_SESSION_FILE_STEM => Err(format!(
+        Some(s) if mdopener_dir::session_file_stem(s).len() > MAX_SESSION_FILE_STEM => Err(format!(
             "`session_id` is too long ({} bytes): it must fit a {MAX_SESSION_FILE_STEM}-byte \
              file name, where ASCII letters, digits, `-` and `_` count one byte each and \
              every other byte counts three.",
@@ -6054,7 +6002,7 @@ const MAX_IPC_FILE_BYTES: u64 = 8 * 1024;
 
 /// Read the port written by the running app.
 pub fn read_ipc_port() -> Result<u16, String> {
-    let path = mdopener_file_in(dirs::home_dir(), "ipc-port")?;
+    let path = mdopener_dir::ipc_port_path().ok_or(NO_HOME_DIR)?;
 
     let content = read_regular_file(&path, MAX_IPC_FILE_BYTES)
         .map_err(|_| "~/.mdopener/ipc-port not found".to_string())?;
@@ -6085,7 +6033,7 @@ pub const IPC_TOKEN_EMPTY: &str = "~/.mdopener/ipc-token is empty, so Ashlr MD h
 
 /// Read the per-session auth token written by the running app.
 pub fn read_ipc_token() -> Result<String, String> {
-    let path = mdopener_file_in(dirs::home_dir(), "ipc-token")?;
+    let path = mdopener_dir::ipc_token_path().ok_or(NO_HOME_DIR)?;
     read_regular_file(&path, MAX_IPC_FILE_BYTES)
         .map_err(|_| "~/.mdopener/ipc-token not found".to_string())
         .and_then(|s| {
