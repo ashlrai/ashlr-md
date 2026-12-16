@@ -139,7 +139,7 @@ Discovery metadata: [docs/mcp-registry.md](./docs/mcp-registry.md).
 The desktop app needs no terminal.
 
 1. Download the [latest release](https://github.com/ashlrai/ashlr-md/releases/latest) for your OS: `.dmg` (`aarch64` for Apple Silicon, `x64` for Intel), `.msi`/`-setup.exe` (Windows), `.deb`/`.rpm`/`.AppImage` (Linux). Per-OS steps are in [docs/INSTALL.md](./docs/INSTALL.md). The app includes an updater.
-2. Double-click any `.md` file. The installers do not put `mdopen` on `PATH`. To run `mdopen notes.md`, use Preferences, Command-line tool, Install mdopen, or the [install script](#get-started) on macOS and Linux ([details](./docs/AGENTS.md#install)).
+2. Double-click any `.md` file. The installers do not put `mdopen` on `PATH`. To run `mdopen notes.md`, use Preferences, Command-line tool, Install mdopen, or the [install script](#get-started) on macOS and Linux ([details](./docs/INSTALL.md)).
 3. Ask the AI sidebar about it. On a Mac with Apple Silicon and macOS 26 or later, the built-in on-device model needs no account and no API key: turn on Apple Intelligence in System Settings, then restart Ashlr MD. On Windows and Linux, install [Ollama](https://ollama.com) for free local AI, or add an Anthropic API key in Preferences.
 
 <img src="./docs/readme/hero.png" width="820" alt="Illustration of a rendered plan, agent panel, and Approve button" />
