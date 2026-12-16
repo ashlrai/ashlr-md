@@ -1281,6 +1281,27 @@ describe("two invalid links on one line", () => {
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
 
+  it("repairs both destinations when the first fix shifts the second link", () => {
+    const rules = [ruleInvalidLinkTarget];
+    const whitespace = " ".repeat(32);
+    const remainder = " and [la référence](?) next to `[la référence](?)`.";
+    const doc = `Read [*quick start*](${whitespace})${remainder}`;
+    const expected =
+      "Read [*quick start*](TODO) and [la référence](TODO) next to `[la référence](?)`.";
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "invalid-link-target",
+      "invalid-link-target",
+    ]);
+    const afterFirst = applyFix(doc, violations[0]);
+    expect(afterFirst).toBe(`Read [*quick start*](TODO)${remainder}`);
+    expect(applyFix(afterFirst, violations[1])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("repairs both destinations in a footnote and preserves the hard break", () => {
     const rules = [ruleInvalidLinkTarget];
     const doc = [
