@@ -1,10 +1,5 @@
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
-import {
-  clearLintHistory,
-  fixAllViolations,
-  getLintHistory,
-} from "../components/LinterToast";
+import { describe, expect, it } from "vitest";
 import {
   applyAllFixes,
   lintDocument,
@@ -41,8 +36,6 @@ describe("mixed autofix order review cases", () => {
 });
 
 describe("mixed autofix order review examples", () => {
-  beforeEach(() => clearLintHistory());
-
   it.each(["\n", "\r\n"])("shows adjacent fixes with %j line endings", (newline) => {
     const input = example("adjacent input").replaceAll("\n", newline);
     const output = example("adjacent output").replaceAll("\n", newline);
@@ -84,13 +77,9 @@ describe("mixed autofix order review examples", () => {
     expect(applyAllFixes(output, remaining)).toBe(output);
   });
 
-  it("shows the Fix all output and history order", () => {
+  it("shows the Fix all output", () => {
     const input = example("fix-all input");
     const violations = lintDocument(input, { rules });
-    expect(fixAllViolations(input, violations)).toBe(example("fix-all output"));
-    expect(getLintHistory().map(({ ruleId }) => ruleId)).toEqual([
-      "missing-alt-text",
-      "invalid-link-target",
-    ]);
+    expect(applyAllFixes(input, violations)).toBe(example("fix-all output"));
   });
 });

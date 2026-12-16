@@ -62,14 +62,6 @@ import {
 import { handleExportPayload } from "./handlers/export";
 import { handleRequestReview } from "./handlers/review";
 
-// ── Re-exports (public API surface unchanged) ─────────────────────────────────
-
-export type {
-  StreamEditApplyPayload,
-  StreamEditCandidateResult,
-  StreamEditPayload,
-} from "./handlers/types";
-
 // ── Session persistence helpers (exported for use in MCP tools / tests) ────────
 
 /**

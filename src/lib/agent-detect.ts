@@ -374,8 +374,3 @@ export function detectDocKind(content: string): DocInfo {
 
   return { kind: null, taskTotal, taskDone, hunkTotal: 0 };
 }
-
-// ---------------------------------------------------------------------------
-// Re-export toggleTaskAtLine for convenience (Renderer only needs one import)
-// ---------------------------------------------------------------------------
-export { isTaskLine, toggleTaskAtLine } from "./tasklist";
