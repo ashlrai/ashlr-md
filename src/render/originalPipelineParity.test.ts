@@ -8,7 +8,8 @@ import rehypeSlug from "rehype-slug";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
+import { loadMath } from "../lib/math";
 import { rehypeSourceLines } from "../lib/rehype-source-lines";
 import { rehypeTaskLines } from "../lib/rehype-task-lines";
 import { remarkBlockIds } from "../lib/remark-block-ids";
@@ -22,6 +23,10 @@ import { IncrementalMarkdown } from "./incremental";
 // Independent migration oracle: preserve the pre-incremental Renderer's plugin
 // ordering. Do not derive this from pipeline.ts, or both paths could regress
 // together while the comparison still passed.
+// The app loads KaTeX when a document first holds math; the oracle has it
+// from the start.
+beforeAll(loadMath);
+
 function originalRenderer(source: string) {
   return renderToStaticMarkup(
     createElement(

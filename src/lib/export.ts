@@ -29,6 +29,7 @@ import { READ_VIEW_REQUIRED, ShownExportError } from "./exportErrors";
 import type { ExportProfileId, ExportTemplate } from "./exportTemplates";
 import { findProfile, findTemplate } from "./exportTemplates";
 import { frontmatterText } from "./frontmatter";
+import { mathSettled } from "./math";
 import { baseName } from "./path";
 import { slackMrkdwn } from "./slackText";
 
@@ -279,8 +280,9 @@ export function usedKatexFaces(root: ParentNode = document): Set<string> | null 
   return used.size > 0 ? used : null;
 }
 
-/** Load KaTeX's fonts when the read view shows math. */
+/** Wait for math still loading, then load KaTeX's fonts when the read view shows math. */
 async function fontsForMath(): Promise<void> {
+  await mathSettled();
   if (document.querySelector(".markdown-body .katex")) await loadKatexFonts();
 }
 
