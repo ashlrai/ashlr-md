@@ -4643,6 +4643,26 @@ describe("autofix: undescribed image inside a list item", () => {
 // ─── 2. Rule: invalid-link-target ────────────────────────────────────────────
 
 describe("rule:invalid-link-target", () => {
+  it("preserves Unicode separators in prose around an invalid link", () => {
+    const before = "Café\u2028𠮷野「";
+    const after = "」\u2029ثم تابع.";
+    const link = "[guide](#)";
+    const doc = `${before}${link}${after}\r\n`;
+    const expected = `${before}[guide](TODO)${after}\r\n`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range).toEqual({
+      from: { line: 1, col: before.length, offset: before.length },
+      to: { line: 1, col: before.length + link.length, offset: before.length + link.length },
+    });
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"])(
     "fixes a line-start href after a soft break while preserving literal href mentions in prose (%j)",
     (newline) => {
