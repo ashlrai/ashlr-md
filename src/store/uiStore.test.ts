@@ -5,27 +5,25 @@ function reset() {
   useUiStore.setState(useUiStore.getInitialState(), true);
 }
 
+/** Every flag the store holds, set away from its default. */
+const EVERYTHING_OPEN = {
+  exportOpen: true,
+  exportFormat: "pdf",
+  settingsOpen: true,
+  shortcutsOpen: true,
+  commandPaletteOpen: true,
+  activityOpen: true,
+  outlineOpen: true,
+  searchOpen: true,
+  findOpen: true,
+  zenMode: true,
+  currentDocType: "PLAN",
+} as const;
+
 describe("uiStore", () => {
   beforeEach(reset);
 
-  it("reset restores all UI state defaults after changes", () => {
-    useUiStore.setState({
-      exportOpen: true,
-      exportFormat: "pdf",
-      settingsOpen: true,
-      shortcutsOpen: true,
-      commandPaletteOpen: true,
-      activityOpen: true,
-      outlineOpen: true,
-      searchOpen: true,
-      findOpen: true,
-      zenMode: true,
-      otDebugOpen: true,
-      currentDocType: "PLAN",
-    });
-
-    reset();
-
+  it("starts with every overlay closed and a generic document", () => {
     expect(useUiStore.getState()).toMatchObject({
       exportOpen: false,
       exportFormat: null,
@@ -37,11 +35,54 @@ describe("uiStore", () => {
       searchOpen: false,
       findOpen: false,
       zenMode: false,
-      otDebugOpen: false,
       currentDocType: "GENERIC",
     });
+  });
+
+  it("reset restores all UI state defaults after changes", () => {
+    useUiStore.setState(EVERYTHING_OPEN);
+
+    reset();
+
+    expect(
+      Object.entries(useUiStore.getState()).filter(([, v]) => typeof v !== "function"),
+    ).toEqual(
+      Object.entries(useUiStore.getInitialState()).filter(
+        ([, v]) => typeof v !== "function",
+      ),
+    );
     useUiStore.getState().openSettings();
     expect(useUiStore.getState().settingsOpen).toBe(true);
+  });
+
+  // ── Export dialog ───────────────────────────────────────────────────────
+
+  it("openExport remembers the format an agent or command asked for", () => {
+    useUiStore.getState().openExport("docx");
+    expect(useUiStore.getState()).toMatchObject({
+      exportOpen: true,
+      exportFormat: "docx",
+    });
+  });
+
+  it("openExport with no format opens the dialog with nothing pre-selected", () => {
+    useUiStore.getState().openExport("epub");
+    useUiStore.getState().openExport();
+    expect(useUiStore.getState()).toMatchObject({
+      exportOpen: true,
+      exportFormat: null,
+    });
+    useUiStore.getState().openExport(null);
+    expect(useUiStore.getState().exportFormat).toBeNull();
+  });
+
+  it("closeExport forgets the format, so the next open does not inherit it", () => {
+    useUiStore.getState().openExport("html");
+    useUiStore.getState().closeExport();
+    expect(useUiStore.getState()).toMatchObject({
+      exportOpen: false,
+      exportFormat: null,
+    });
   });
 
   // ── Settings panel ──────────────────────────────────────────────────────
@@ -54,6 +95,22 @@ describe("uiStore", () => {
     expect(useUiStore.getState().settingsOpen).toBe(false);
   });
 
+  // ── Shortcut sheet ──────────────────────────────────────────────────────
+
+  it("opening the shortcut sheet closes the command palette it was run from", () => {
+    useUiStore.getState().openCommandPalette();
+    useUiStore.getState().openShortcuts();
+    expect(useUiStore.getState()).toMatchObject({
+      shortcutsOpen: true,
+      commandPaletteOpen: false,
+    });
+    useUiStore.getState().closeShortcuts();
+    expect(useUiStore.getState()).toMatchObject({
+      shortcutsOpen: false,
+      commandPaletteOpen: false,
+    });
+  });
+
   // ── Find bar ────────────────────────────────────────────────────────────
 
   it("openFind / closeFind toggle the in-document find bar", () => {
@@ -63,74 +120,85 @@ describe("uiStore", () => {
     expect(useUiStore.getState().findOpen).toBe(false);
   });
 
-  it("toggleFind flips the find bar open/closed", () => {
-    useUiStore.getState().toggleFind();
-    expect(useUiStore.getState().findOpen).toBe(true);
-    useUiStore.getState().toggleFind();
-    expect(useUiStore.getState().findOpen).toBe(false);
-  });
-
-  it("toggling find twice restores its original value without changing other UI state", () => {
-    useUiStore.setState({
-      exportOpen: true,
-      exportFormat: "pdf",
-      settingsOpen: true,
-      shortcutsOpen: true,
-      commandPaletteOpen: true,
-      activityOpen: true,
-      zenMode: true,
-      otDebugOpen: true,
-      currentDocType: "PLAN",
-    });
+  it("opening and closing find leaves every other overlay as it was", () => {
+    useUiStore.setState({ ...EVERYTHING_OPEN, findOpen: false });
     const before = { ...useUiStore.getState() };
 
-    useUiStore.getState().toggleFind();
-    expect(useUiStore.getState()).toEqual({ ...before, findOpen: !before.findOpen });
+    useUiStore.getState().openFind();
+    expect(useUiStore.getState()).toEqual({ ...before, findOpen: true });
 
-    useUiStore.getState().toggleFind();
+    useUiStore.getState().closeFind();
     expect(useUiStore.getState()).toEqual(before);
   });
 
-  // ── Activity / Outline / Search mutual exclusion ────────────────────────
+  // ── Activity / Outline / Search share the left dock ─────────────────────
+
+  const DOCK = [
+    { flag: "activityOpen", toggle: "toggleActivity", close: "closeActivity" },
+    { flag: "outlineOpen", toggle: "toggleOutline", close: "closeOutline" },
+    { flag: "searchOpen", toggle: "toggleSearch", close: "closeSearch" },
+  ] as const;
+  const dock = () => {
+    const s = useUiStore.getState();
+    return {
+      activityOpen: s.activityOpen,
+      outlineOpen: s.outlineOpen,
+      searchOpen: s.searchOpen,
+    };
+  };
+  const ALL_CLOSED = { activityOpen: false, outlineOpen: false, searchOpen: false };
+
+  it.each(DOCK)("$toggle opens its panel in place of the other two", ({
+    flag,
+    toggle,
+  }) => {
+    useUiStore.setState({ activityOpen: true, outlineOpen: true, searchOpen: true });
+    useUiStore.setState({ [flag]: false });
+    useUiStore.getState()[toggle]();
+    expect(dock()).toEqual({ ...ALL_CLOSED, [flag]: true });
+  });
+
+  it.each(DOCK)("$toggle on an open panel leaves the dock empty", ({
+    flag,
+    toggle,
+  }) => {
+    useUiStore.setState({ [flag]: true });
+    useUiStore.getState()[toggle]();
+    expect(dock()).toEqual(ALL_CLOSED);
+  });
+
+  it.each(DOCK)("$close closes its own panel and no other", ({ flag, close }) => {
+    useUiStore.setState({ activityOpen: true, outlineOpen: true, searchOpen: true });
+    useUiStore.getState()[close]();
+    expect(dock()).toEqual({
+      activityOpen: true,
+      outlineOpen: true,
+      searchOpen: true,
+      [flag]: false,
+    });
+  });
+
+  it("only one dock panel is open after any run of toggles", () => {
+    for (const { toggle } of [...DOCK, ...DOCK].reverse()) {
+      useUiStore.getState()[toggle]();
+      expect(Object.values(dock()).filter(Boolean).length).toBeLessThanOrEqual(1);
+    }
+  });
 
   it("openActivity closes outline and search", () => {
     useUiStore.setState({ outlineOpen: true, searchOpen: true });
     useUiStore.getState().openActivity();
-    const s = useUiStore.getState();
-    expect(s.activityOpen).toBe(true);
-    expect(s.outlineOpen).toBe(false);
-    expect(s.searchOpen).toBe(false);
+    expect(dock()).toEqual({ ...ALL_CLOSED, activityOpen: true });
   });
 
-  it("openOutline closes activity and search", () => {
-    useUiStore.setState({ activityOpen: true, searchOpen: true });
-    useUiStore.getState().openOutline();
-    const s = useUiStore.getState();
-    expect(s.outlineOpen).toBe(true);
-    expect(s.activityOpen).toBe(false);
-    expect(s.searchOpen).toBe(false);
-  });
-
-  it("openSearch closes activity and outline", () => {
-    useUiStore.setState({ activityOpen: true, outlineOpen: true });
-    useUiStore.getState().openSearch();
-    const s = useUiStore.getState();
-    expect(s.searchOpen).toBe(true);
-    expect(s.activityOpen).toBe(false);
-    expect(s.outlineOpen).toBe(false);
-  });
-
-  it("toggleActivity closes sibling panels when opening", () => {
-    useUiStore.setState({ outlineOpen: true });
-    useUiStore.getState().toggleActivity();
-    expect(useUiStore.getState().activityOpen).toBe(true);
-    expect(useUiStore.getState().outlineOpen).toBe(false);
-  });
-
-  it("closeActivity closes only the activity panel", () => {
-    useUiStore.setState({ activityOpen: true, outlineOpen: false });
-    useUiStore.getState().closeActivity();
-    expect(useUiStore.getState().activityOpen).toBe(false);
+  it("the dock does not touch overlays outside it", () => {
+    useUiStore.setState({ zenMode: true, findOpen: true, settingsOpen: true });
+    useUiStore.getState().toggleSearch();
+    expect(useUiStore.getState()).toMatchObject({
+      zenMode: true,
+      findOpen: true,
+      settingsOpen: true,
+    });
   });
 
   // ── Zen mode ────────────────────────────────────────────────────────────
@@ -145,7 +213,9 @@ describe("uiStore", () => {
 
   it("openZen / closeZen set zen mode unconditionally", () => {
     useUiStore.getState().openZen();
+    useUiStore.getState().openZen();
     expect(useUiStore.getState().zenMode).toBe(true);
+    useUiStore.getState().closeZen();
     useUiStore.getState().closeZen();
     expect(useUiStore.getState().zenMode).toBe(false);
   });
@@ -159,14 +229,20 @@ describe("uiStore", () => {
     expect(useUiStore.getState().commandPaletteOpen).toBe(false);
   });
 
-  it.each([
-    false,
-    true,
-  ])("toggleOtDebug twice restores its initial value (%s)", (initial) => {
-    useUiStore.setState({ otDebugOpen: initial });
-    useUiStore.getState().toggleOtDebug();
-    expect(useUiStore.getState().otDebugOpen).toBe(!initial);
-    useUiStore.getState().toggleOtDebug();
-    expect(useUiStore.getState().otDebugOpen).toBe(initial);
+  it("openCommandPalette / closeCommandPalette set it whatever it was", () => {
+    useUiStore.getState().openCommandPalette();
+    useUiStore.getState().openCommandPalette();
+    expect(useUiStore.getState().commandPaletteOpen).toBe(true);
+    useUiStore.getState().closeCommandPalette();
+    useUiStore.getState().closeCommandPalette();
+    expect(useUiStore.getState().commandPaletteOpen).toBe(false);
+  });
+
+  // ── Document kind ───────────────────────────────────────────────────────
+
+  it("setCurrentDocType records the open document's kind and nothing else", () => {
+    const before = { ...useUiStore.getState() };
+    useUiStore.getState().setCurrentDocType("RUNBOOK");
+    expect(useUiStore.getState()).toEqual({ ...before, currentDocType: "RUNBOOK" });
   });
 });

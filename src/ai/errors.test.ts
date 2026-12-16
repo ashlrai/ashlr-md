@@ -3,7 +3,13 @@
 // request failed: ..."). describeAIError maps them to a plain next step and
 // keeps the raw text as the secondary detail.
 import { describe, expect, it } from "vitest";
-import { aiErrorLine, describeAIError, isAbortError } from "./errors";
+import {
+  aiErrorLine,
+  describeAIError,
+  isAbortError,
+  noProviderAnswer,
+  noProviderSetupHint,
+} from "./errors";
 
 const ANTHROPIC_401 =
   'Anthropic error 401 Unauthorized: {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}';
@@ -220,6 +226,150 @@ describe("describeAIError", () => {
     expect(nonJson.setup).toBe("config");
   });
 
+  // The words the backend and the hosted provider really fail with
+  // (src-tauri/src/ai.rs, afm.rs and registry.ts), each with the next step
+  // the user is given and whether a retry can help.
+  it.each([
+    {
+      name: "an Anthropic key that was never saved",
+      raw: "Anthropic: no API key configured",
+      says: "Add one in Preferences, Anthropic API key",
+      setup: "key",
+    },
+    {
+      name: "an Anthropic key without permission",
+      raw: 'Anthropic error 403 Forbidden: {"type":"error","error":{"type":"permission_error","message":"nope"}}',
+      says: "Replace it in Preferences",
+      setup: "key",
+    },
+    {
+      name: "an Anthropic account out of credit",
+      raw: 'Anthropic error 400 Bad Request: {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}',
+      says: "out of credit",
+      setup: "credit",
+    },
+    {
+      name: "Anthropic overloaded mid-answer",
+      raw: "Anthropic stream error: overloaded_error: Overloaded. Wait a moment, then send the message again.",
+      says: "overloaded right now",
+      setup: undefined,
+    },
+    {
+      name: "an Anthropic server error",
+      raw: "Anthropic error 500 Internal Server Error: {}",
+      says: "Anthropic had a server error. Wait a moment, then retry.",
+      setup: undefined,
+    },
+    {
+      name: "Anthropic taking too long",
+      raw: "Anthropic request failed: operation timed out. Check your network connection and any proxy or VPN, then send the message again.",
+      says: "Anthropic took too long to answer",
+      setup: undefined,
+    },
+    {
+      name: "an answer cut off mid-stream",
+      raw: "Stream read error: error decoding response body. The connection dropped mid-answer; send the message again.",
+      says: "Check your internet connection, then retry",
+      setup: undefined,
+    },
+    {
+      name: "a hosted token that was never saved",
+      raw: "Hosted provider: no bearer token configured",
+      says: "Replace it in Preferences, Hosted AI",
+      setup: "key",
+    },
+    {
+      name: "a hosted server error",
+      raw: "Hosted provider: request failed with status 503",
+      says: "Ashlr MD Cloud had a server error. Wait a moment, then retry.",
+      setup: undefined,
+    },
+    {
+      name: "the on-device model switched off",
+      raw: "Apple Foundation Models unavailable: Apple Intelligence is not enabled",
+      says: "Turn on Apple Intelligence in System Settings, then restart Ashlr MD",
+      setup: undefined,
+    },
+    {
+      name: "a request that timed out with no provider named",
+      raw: "request timed out",
+      says: "Could not reach the AI service",
+      setup: undefined,
+    },
+  ])("$name: $says", ({ raw, says, setup }) => {
+    const info = describeAIError(new Error(raw));
+    expect(info.message).toContain(says);
+    expect(info.setup).toBe(setup);
+    expect(info.detail).toBe(raw);
+    expect(info.message).not.toContain("{");
+  });
+
+  it("an Anthropic client that cannot be built names the settings, not a retry", () => {
+    // ai.rs's anthropic_setup_error: nothing was sent, so waiting fixes
+    // nothing. It used to read "The AI request failed. Wait a moment, then
+    // retry."
+    const raw =
+      "Anthropic client setup failed: builder error. Check ANTHROPIC_BASE_URL and any proxy settings, then send the message again.";
+    const info = describeAIError(raw);
+    expect(info.message).toContain("ANTHROPIC_BASE_URL");
+    expect(info.message).toContain("proxy");
+    expect(info.message).not.toContain("retry");
+    expect(info.setup).toBe("config");
+    expect(info.detail).toBe(raw);
+  });
+
+  it("quotes Anthropic's reason without doubling its closing period", () => {
+    const info = describeAIError(
+      'Anthropic error 400 Bad Request: {"type":"error","error":{"type":"invalid_request_error","message":"`temperature` and `top_p` cannot both be specified for this model. Please use only one. "}}',
+    );
+    expect(info.message).toBe(
+      "Anthropic refused the request: `temperature` and `top_p` cannot both be specified for this model. Please use only one. Change what it names, then send again.",
+    );
+    // A reason that is only punctuation is no reason.
+    expect(
+      describeAIError('Anthropic error 400 Bad Request: {"error":{"message":" . "}}')
+        .message,
+    ).toContain("(HTTP 400)");
+  });
+
+  it("an Ollama failure that is neither a stopped server nor a missing model still names a check", () => {
+    const info = describeAIError(
+      'Ollama error 500 Internal Server Error: {"error":"model requires more system memory"}',
+    );
+    expect(info.message).toBe(
+      "Ollama could not answer. Check that it is running, then retry.",
+    );
+    expect(info.command).toBe("ollama serve");
+    expect(info.setup).toBeUndefined();
+  });
+
+  it("an Ollama 404 that names no model pulls the default one", () => {
+    const info = describeAIError("Ollama error 404 Not Found: no model detected");
+    expect(info.message).toBe(
+      "Ollama has no model to answer with. Pull one, then retry.",
+    );
+    expect(info.command).toBe("ollama pull llama3.2");
+  });
+
+  it("never throws, whatever is thrown at it", () => {
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    for (const thrown of [circular, undefined, null, 42, Symbol("x"), () => {}]) {
+      const info = describeAIError(thrown);
+      expect(info.message).toBe("The AI request failed. Wait a moment, then retry.");
+      expect(typeof info.detail).toBe("string");
+    }
+  });
+
+  it("aiErrorLine adds the command only when the next step has one", () => {
+    expect(aiErrorLine("Local model request failed: connection refused")).toMatch(
+      / \(mdopener-mcp doctor\)$/,
+    );
+    expect(aiErrorLine("Anthropic error 500 Internal Server Error: {}")).toBe(
+      "Anthropic had a server error. Wait a moment, then retry.",
+    );
+  });
+
   it("messages use no em-dashes", () => {
     for (const raw of [
       ANTHROPIC_401,
@@ -235,6 +385,7 @@ describe("describeAIError", () => {
       'Anthropic error 404 Not Found: {"type":"error","error":{"type":"not_found_error","message":"model: claude-nope"}}',
       'Anthropic error 400 Bad Request: {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long"}}',
       "Anthropic error 422 Unprocessable Entity: not json",
+      "Anthropic client setup failed: builder error",
       "zzz",
     ]) {
       expect(describeAIError(new Error(raw)).message).not.toContain("—");
@@ -252,5 +403,19 @@ describe("isAbortError", () => {
     expect(isAbortError(new Error("boom"))).toBe(false);
     expect(isAbortError(new DOMException("x", "NetworkError"))).toBe(false);
     expect(isAbortError(undefined)).toBe(false);
+  });
+});
+
+describe("noProviderSetupHint", () => {
+  it("offers the on-device model only on a Mac", () => {
+    expect(noProviderSetupHint(true)).toContain("Apple Intelligence");
+    expect(noProviderSetupHint(false)).not.toContain("Apple");
+    for (const mac of [true, false]) {
+      expect(noProviderSetupHint(mac)).toContain("Ollama");
+      expect(noProviderSetupHint(mac)).toContain("Anthropic API key in Preferences");
+      expect(noProviderAnswer(mac)).toBe(
+        `No AI provider is available. ${noProviderSetupHint(mac)}`,
+      );
+    }
   });
 });
