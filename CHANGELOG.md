@@ -37,6 +37,7 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ### Removed
 
+- `docs/NATIVE-QA-PROPOSAL.md`, folded into `docs/NATIVE-QA.md` (renamed from `docs/WINDOWS-NATIVE-QA.md`). One page now covers the Windows and Linux 0.5.0 qualification jobs, without the proposal-time text that predated the hosted Linux runs. The docs index and `llms.txt` no longer call the two live jobs historical proposals.
 - Dead code: `scripts/ci/validate-dispatch.mjs` and its wrapper, types, tests and `test:dispatch` script (no workflow declares the `only_jobs` or `only_tests` inputs it checked), and the `unwatch_file` and `mcp_load_session` app commands, which the window never called, along with the in-memory session store only `mcp_load_session` read.
 
 ### Documentation
