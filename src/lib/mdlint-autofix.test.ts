@@ -416,11 +416,12 @@ describe("broken link followed by plain prose", () => {
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
 
-  it.each([" ", "\t", " \t "])(
+  it.each([" ", "\t", " \t ", " \t\r\n \t "])(
     "replaces a whitespace-only destination %j while preserving the label and prose",
     (destination) => {
-      const doc = `Before the [release guide](${destination}), continue reading.\n`;
-      const expected = "Before the [release guide](TODO), continue reading.\n";
+      const doc = `Before the [release guide](${destination}), continue reading.\n\nKeep this paragraph.\n`;
+      const expected =
+        "Before the [release guide](TODO), continue reading.\n\nKeep this paragraph.\n";
       const rules = [ruleInvalidLinkTarget];
       const violations = lintDocument(doc, { rules });
 
