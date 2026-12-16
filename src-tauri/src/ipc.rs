@@ -389,13 +389,16 @@ pub fn set_review_verdict(
     state: tauri::State<ReviewState>,
 ) -> Result<(), String> {
     if !REVIEW_VERDICTS.contains(&verdict.as_str()) {
-        return Err(format!("Invalid verdict: {verdict}"));
+        return Err(format!(
+            "Invalid verdict: {verdict}. Use one of: {}.",
+            REVIEW_VERDICTS.join(", ")
+        ));
     }
     let now = now_ms();
     let decided = {
         let mut map = state.0.lock_recover();
         match map.get_mut(&review_id) {
-            None => return Err(format!("Review {review_id} not found")),
+            None => return Err(format!("Review {review_id} not found. It was already decided or has expired; ask the agent to request the review again.")),
             Some(r) => {
                 record_verdict(r, verdict, comments, now);
                 r.clone()
@@ -732,9 +735,15 @@ fn fit_session_json(merged: &mut Vec<SessionMessage>) -> Result<String, String> 
 /// is atomic. Without a home directory there is nowhere to persist to, and
 /// the call does nothing.
 #[tauri::command]
-pub fn mcp_persist_session(session_id: String, messages: Vec<SessionMessage>) -> Result<(), String> {
+pub fn mcp_persist_session(
+    session_id: String,
+    messages: Vec<SessionMessage>,
+) -> Result<(), String> {
     if session_id.trim().is_empty() {
-        return Err("`session_id` must not be empty".into());
+        return Err(
+            "`session_id` must not be empty; pass the session id the agent was started with."
+                .into(),
+        );
     }
     if let Some(dir) = crate::mdopener_dir::sessions_dir() {
         write_session_file(&dir, &session_id, &messages)?;

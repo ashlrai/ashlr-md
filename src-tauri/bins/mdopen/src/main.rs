@@ -304,7 +304,7 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
         }
     }
     match positional.as_slice() {
-        [] => Err("no file specified".to_string()),
+        [] => Err("no file specified; pass the Markdown file to open, e.g. `mdopen notes.md` (or `-` to read stdin)".to_string()),
         // `mdopen "$FILE"` with an empty variable used to come back as
         // `cannot resolve path "": No such file or directory`.
         [(one, _)] if one.trim().is_empty() => {
@@ -1032,6 +1032,15 @@ mod tests {
             format!("mdopen {}", env!("CARGO_PKG_VERSION"))
         );
         assert!(HELP.contains("--version"));
+    }
+
+    #[test]
+    fn flags_without_a_file_say_how_to_pass_one() {
+        let err = parse_args(&args(&["--edit"])).unwrap_err();
+        assert!(
+            err.starts_with("no file specified") && err.contains("`mdopen notes.md`"),
+            "{err}"
+        );
     }
 
     #[test]

@@ -193,7 +193,7 @@ pub async fn ai_generate(
                 }
                 Err(e) => Err(e),
             },
-            other => Err(format!("Unknown provider: {other}")),
+            other => Err(format!("Unknown provider: {other}. Pick Ollama, a local model or Anthropic in the AI sidebar.")),
         };
 
         if let Err(e) = result {

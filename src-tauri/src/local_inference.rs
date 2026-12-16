@@ -357,7 +357,18 @@ mod tests {
             .unwrap();
         assert_eq!(c.base_url, "http://127.0.0.1:8000/v1");
         assert_eq!(parse_local_inference(None).unwrap(), None);
-        assert!(parse_local_inference(Some(&json!({"provider": "openai-compat"}))).is_err());
+        let e = parse_local_inference(Some(&json!({"provider": "openai-compat"}))).unwrap_err();
+        assert!(
+            e.starts_with("localInference.baseUrl: required") && e.contains("~/.ashlr/config.json"),
+            "{e}"
+        );
+        let e =
+            parse_local_inference(Some(&json!({"provider": "ollama", "baseUrl": 5}))).unwrap_err();
+        assert!(
+            e.starts_with("localInference.baseUrl: base-url-invalid")
+                && e.contains("http://127.0.0.1"),
+            "{e}"
+        );
         assert!(parse_local_inference(Some(&json!({"provider": "x"}))).is_err());
         let e = parse_local_inference(Some(
             &json!({"provider": "openai-compat", "baseUrl": "https://secret-host.example/v1"}),

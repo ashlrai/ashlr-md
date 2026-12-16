@@ -332,6 +332,18 @@ pub(crate) async fn fetch_embeddings_at(
     fetch_embeddings_at_gated(local_inference::offline(), client, base, model, inputs).await
 }
 
+/// What a failed `/api/embed` status means for the user, and the command that
+/// fixes it. The status alone ("embed http 404") named no next step.
+pub(crate) fn embed_http_error(status: u16, model: &str) -> String {
+    let fix = match status {
+        404 => format!("the embedding model is not installed; run `ollama pull {model}`"),
+        401 | 403 => "Ollama refused the request; check OLLAMA_HOST points at your own Ollama".to_string(),
+        500..=599 => format!("Ollama failed to run `{model}`; run `ollama run {model}` to see why, or restart it with `ollama serve`"),
+        _ => "check that OLLAMA_HOST points at a running Ollama".to_string(),
+    };
+    format!("embed http {status}: {fix}")
+}
+
 /// [`fetch_embeddings_at`] with the offline flag explicit.
 pub(crate) async fn fetch_embeddings_at_gated(
     offline: bool,
@@ -368,7 +380,7 @@ pub(crate) async fn fetch_embeddings_at_gated(
     }
 
     if !resp.status().is_success() {
-        return Err(format!("embed http {}", resp.status()));
+        return Err(embed_http_error(resp.status().as_u16(), model));
     }
     let body: EmbedBatchResponse = resp
         .json()
@@ -679,6 +691,18 @@ pub async fn embed_status(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embed_http_errors_name_the_fix() {
+        let m = embed_http_error(404, "nomic-embed-text");
+        assert!(
+            m.starts_with("embed http 404") && m.contains("`ollama pull nomic-embed-text`"),
+            "{m}"
+        );
+        assert!(embed_http_error(500, "x").contains("`ollama serve`"));
+        assert!(embed_http_error(403, "x").contains("OLLAMA_HOST"));
+        assert!(embed_http_error(418, "x").contains("OLLAMA_HOST"));
+    }
 
     /// Indexing read every library file whole: a FIFO hung it, and a link to
     /// `/dev/zero` or a huge file was read until memory ran out.
