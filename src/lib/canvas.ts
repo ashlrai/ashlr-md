@@ -363,19 +363,6 @@ export function fitTransform(
 }
 
 // ---------------------------------------------------------------------------
-// buildCanvasGraph (existing read-only helper — kept for CanvasViewer)
-// ---------------------------------------------------------------------------
-
-export interface CanvasGraph {
-  nodes: CanvasNode[];
-  edges: CanvasEdge[];
-}
-
-export function buildCanvasGraph(canvas: Canvas): CanvasGraph {
-  return { nodes: [...canvas.nodes], edges: [...canvas.edges] };
-}
-
-// ---------------------------------------------------------------------------
 // serializeCanvas — write a Canvas back to JSON string
 // ---------------------------------------------------------------------------
 
