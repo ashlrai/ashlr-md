@@ -1592,10 +1592,40 @@ fn handle_annotations(req: Request, query: &str, app: &AppHandle) {
         Err(e) => return send_error(req, 400, &e),
     };
 
+    // `raw_path` resolves once for every check below: the open-document match
+    // and one comparison per review record each canonicalized it again.
+    // Stored review paths are already canonical (checked_agent_path), so a
+    // lexical compare settles them without a syscall; canonicalize stays as
+    // the fallback for a stored path that is not, keeping same_path's rules:
+    // resolved paths when both resolve, the raw strings otherwise.
+    let raw_canon = std::fs::canonicalize(&raw_path).ok();
+    let is_requested = |stored: &str| {
+        if stored == raw_path {
+            return true;
+        }
+        match &raw_canon {
+            Some(c) if std::path::Path::new(stored) == c => true,
+            _ => match (std::fs::canonicalize(stored).ok(), &raw_canon) {
+                (Some(a), Some(b)) => a == *b,
+                _ => false,
+            },
+        }
+    };
+
+    // The open document's text is cloned only when `path` names it: a
+    // whole-document copy used to run on every call.
     let (open_path, open_content) = {
         let mirror = app.state::<DocMirror>();
         let inner = mirror.0.lock_recover();
-        (inner.path.clone(), inner.content.clone())
+        let hit = inner.path.as_deref().is_some_and(is_requested);
+        (
+            inner.path.clone(),
+            if hit {
+                inner.content.clone()
+            } else {
+                String::new()
+            },
+        )
     };
     let (tasks, tasks_note) = annotation_tasks(&raw_path, open_path.as_deref(), &open_content);
 
@@ -1606,7 +1636,7 @@ fn handle_annotations(req: Request, query: &str, app: &AppHandle) {
         let review_state = app.state::<ReviewState>();
         let map = review_state.0.lock_recover();
         map.values()
-            .filter(|r| r.path.as_deref().is_some_and(|p| same_path(p, &raw_path)))
+            .filter(|r| r.path.as_deref().is_some_and(is_requested))
             .max_by_key(|r| r.created_at)
             .map(|r| (r.verdict.clone(), r.comments.clone(), r.late))
             .unwrap_or((None, None, false))
@@ -1720,10 +1750,14 @@ fn add_unread(body: &mut serde_json::Value, unread: Vec<crate::search::UnreadFil
 /// after this check is not followed when the file is read.
 fn searchable_documents(listed: Vec<String>) -> Vec<crate::doc_read::CheckedDocument> {
     let mut seen = std::collections::HashSet::new();
+    let mut checked = std::collections::HashSet::new();
     listed
         .iter()
+        // An exact repeat (a recent file also listed by the watched folder)
+        // checks the same way twice: skip the second stat and canonicalize.
+        .filter(|p| seen.insert((*p).clone()))
         .filter_map(|p| checked_agent_document(p).ok())
-        .filter(|d| seen.insert(d.path.clone()))
+        .filter(|d| checked.insert(d.path.clone()))
         .collect()
 }
 
