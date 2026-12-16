@@ -1175,6 +1175,27 @@ describe("two invalid links on one line", () => {
 });
 
 describe("invalid link beside a valid link", () => {
+  it.each(["\n", "\r\n"])(
+    "preserves a reference link and its definition when fixing a link with the same label (%j)",
+    (newline) => {
+      const doc = [
+        "See [guide][] or [guide](#).",
+        "",
+        '[guide]: ./guide.md "Guide"',
+        "",
+      ].join(newline);
+      const expected = doc.replace("[guide](#)", "[guide](TODO)");
+      const rules = [ruleInvalidLinkTarget];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
+
   it.each([true, false])(
     "preserves a touching valid link with the same label (valid first: %s)",
     (validFirst) => {
