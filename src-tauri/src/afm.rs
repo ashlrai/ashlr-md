@@ -127,18 +127,14 @@ mod macos {
         pub stream: bool,
     }
 
-    /// Lines the sidecar writes per request.
+    /// Lines the sidecar writes per request. The init line's fields
+    /// ([`SidecarInit`]) are unknown keys here, which serde skips.
     #[derive(Deserialize)]
-    #[allow(dead_code)]
     pub(super) struct SidecarLine {
         pub id: Option<String>,
         pub delta: Option<String>,
         pub done: Option<bool>,
         pub error: Option<String>,
-        // Fields present only in the init line — ignored after startup.
-        pub available: Option<bool>,
-        pub reason: Option<String>,
-        pub model: Option<String>,
     }
 
     // -----------------------------------------------------------------------
