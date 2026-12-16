@@ -120,8 +120,9 @@ type InlinePhase =
       /** No provider: offer to open the AI sidebar's setup panel. */
       setup?: boolean;
       /**
-       * A refused key or an empty account, which a retry cannot fix: offer
-       * Preferences or the Add credit link instead of Retry.
+       * A refused key, an empty account or a refusing setting, which a
+       * retry cannot fix: offer Preferences or the Add credit link (for a
+       * setting, the message names the fix) instead of Retry.
        */
       fix?: AIErrorInfo["setup"];
     };
@@ -308,9 +309,9 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
           // automatic retry with exponential back-off (500 ms -> 1 s)",
           // which never happened, and computed a doubling delay that only
           // ever ran with retryCount 0).
-          // A refused key or an empty account fails a retry the same way,
-          // so it offers the step that fixes it instead, as the AI sidebar
-          // does.
+          // A refused key, an empty account or a refusing setting fails a
+          // retry the same way, so it offers the step that fixes it instead,
+          // as the AI sidebar does.
           const retryFn =
             !fix && retryCount < 1
               ? () => {
