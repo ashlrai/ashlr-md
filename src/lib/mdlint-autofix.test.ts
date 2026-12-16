@@ -4774,6 +4774,7 @@ describe("rule:invalid-link-target", () => {
     ["two words", "[Read the docs]()", "[Read the docs](TODO)"],
     ["inner double spaces", "[Read  the   docs]()", "[Read  the   docs](TODO)"],
     ["punctuation", "[Docs, FAQ & more!]()", "[Docs, FAQ & more!](TODO)"],
+    ["function call", "[Call parse(), then save!]()", "[Call parse(), then save!](TODO)"],
     ["non-ASCII words", "[日本語 の ガイド]()", "[日本語 の ガイド](TODO)"],
   ])("turns a link with a multiword label (%s) and empty href into the same label with a TODO href", (_kind, doc, expected) => {
     const rules = [ruleInvalidLinkTarget];
