@@ -27,7 +27,7 @@ Repository links below are relative to https://github.com/ashlrai/ashlr-md/blob/
 
 ## Start
 
-- [README](README.md): what it is, the install command, the JSON commands, and the MCP snippets
+- [README](README.md): what it is, getting started, every command, and every MCP tool
 - [Copy-paste examples](docs/EXAMPLES.md): every command, including Windows
 - [Full agent guide](llms-full.txt): the same material in one file
 - [MCP tool contract](docs/AGENTS.md): every tool, in server order

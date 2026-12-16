@@ -18,14 +18,21 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 - The verified release publisher confirms the new release from the `releases/latest` pointer alone and no longer requires a `make_latest` field on the re-read release, which the API does not return. ([#2219](https://github.com/ashlrai/ashlr-md/pull/2219))
 - The secret-shape scan reads diffs for paths git treats as binary (`git diff --text --no-textconv`), so a NUL byte or a `-diff` attribute can no longer hide added lines from the scanner. ([#2222](https://github.com/ashlrai/ashlr-md/pull/2222))
+- Release provenance accepts the pre-rename CI typecheck job name only for historical QA of an earlier release (the v0.5.0 native probes). Qualifying a new release still requires the current job name. ([#2223](https://github.com/ashlrai/ashlr-md/pull/2223), [#2226](https://github.com/ashlrai/ashlr-md/pull/2226))
+- A failed release assembly preparation logs why it failed (a fixed validation message, HTTP status, exit code or exception class) without echoing paths, URLs or tokens. ([#2225](https://github.com/ashlrai/ashlr-md/pull/2225))
+- `scripts/setup.sh` and `scripts/install.sh` stop with an install hint when `cargo` is missing, not only `rustc`. ([#2230](https://github.com/ashlrai/ashlr-md/pull/2230))
 
 ### Changed
 
 - The Windows and macOS typecheck, lint, unit test and install smoke jobs run only on the daily schedule and manual dispatch, not on pull requests or in the merge queue, so they cannot hold a merge. `Check (Linux)` is unchanged. ([#2221](https://github.com/ashlrai/ashlr-md/pull/2221))
+- `scripts/install.sh` shares the Rust version check in `scripts/rustc-version.sh` with `scripts/setup.sh`, and both skip `rustup toolchain install` when the pinned toolchain already has Cargo, Clippy and rustfmt. ([#2230](https://github.com/ashlrai/ashlr-md/pull/2230))
+- The required check's fast job also runs the setup script tests (`scripts/setup.test.mjs`). ([#2230](https://github.com/ashlrai/ashlr-md/pull/2230))
+- Add mdlint autofix tests for invalid link targets beside existing `TODO` links, Unicode text and different line endings. ([#2224](https://github.com/ashlrai/ashlr-md/pull/2224), [#2231](https://github.com/ashlrai/ashlr-md/pull/2231), [#2232](https://github.com/ashlrai/ashlr-md/pull/2232))
 
 ### Documentation
 
 - Advance the release receipt to 0.7.7. ([#2220](https://github.com/ashlrai/ashlr-md/pull/2220))
+- Shorten the README's "Get started" and "Develop" sections, `CONTRIBUTING.md`, and the issue and pull request templates. The development loop now lives in `CONTRIBUTING.md`, and the pull request template no longer has an "Agent used" line. ([#2230](https://github.com/ashlrai/ashlr-md/pull/2230))
 
 ## [0.7.7] - 2026-12-14
 

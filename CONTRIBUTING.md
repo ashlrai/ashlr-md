@@ -197,7 +197,7 @@ bun run check:crypto     # classical-only crypto policy
 bun run check:doc-links  # relative links in the repo's Markdown resolve
 node --test scripts/package-scripts.test.mjs  # npm scripts point at files that exist
 node --test scripts/package-script-paths.test.mjs scripts/ignore-scripts.test.mjs scripts/patched-deps.test.mjs scripts/tauri-plugins-sync.test.mjs scripts/sonar-q9.test.mjs scripts/updater-tmpdir.test.mjs  # repo guards no CI job runs
-node --test scripts/ci/*.test.mjs scripts/setup.test.mjs  # CI and release gate regressions
+node --test scripts/ci/*.test.mjs scripts/setup.test.mjs  # CI, release gate and setup script regressions
 python3 scripts/test-apt-dependency-plan.py && python3 scripts/test-apt-https-sources.py && python3 scripts/test-prefetch-tauri-bundler-tools.py && python3 scripts/ci/apt-budget.test.py  # dependency plan parser regressions
 python3 scripts/test-mcp-setup.py && python3 scripts/test-connect-cursor.py  # MCP setup and Cursor connect helpers
 bun run test:select      # tests for scripts/ci/select.mjs, the diff classifier ci-local.sh uses (fails open to every gate)
@@ -270,7 +270,7 @@ The index is a lookup aid, so no test fails while it lags the test file.
 both) before you push. On a pull request, `Check (Linux)` is the one required
 check. It passes only when these jobs in `.github/workflows/ci.yml` succeed:
 
-- the fast job: typecheck, Biome, the CI gate regression tests, the dependency
+- the fast job: typecheck, Biome, the CI gate and setup regression tests, the dependency
   plan parser tests, `bun run test:unit`, npm script paths, doc links, version
   sync, workflow run-block syntax and the crypto policy (`bun audit` runs too,
   but does not block);
