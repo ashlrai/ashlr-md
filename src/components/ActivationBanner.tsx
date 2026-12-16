@@ -10,17 +10,11 @@
 import { useMemo } from "react";
 import { unwatchDirectory } from "../lib/activity";
 import { detectDocKind } from "../lib/agent-detect";
+import { dirName } from "../lib/path";
 import { useActivationStore } from "../store/activationStore";
 import { useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
 import { useUiStore } from "../store/uiStore";
-
-function dirOf(path: string): string {
-  const sep = path.includes("\\") ? "\\" : "/";
-  const i = path.lastIndexOf(sep);
-  // i===0 means a root-level file ("/note.md") — its folder is the root, not itself.
-  return i > 0 ? path.slice(0, i) : i === 0 ? sep : path;
-}
 
 export function ActivationBanner() {
   const activatedAt = useActivationStore((s) => s.activatedAt);
@@ -41,7 +35,7 @@ export function ActivationBanner() {
     return null;
   }
 
-  const folder = dirOf(path);
+  const folder = dirName(path) ?? path;
 
   return (
     <div className="change-banner" role="status">

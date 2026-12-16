@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { baseName, withoutVerbatimPrefix } from "./path";
+import { baseName, dirName, withoutVerbatimPrefix } from "./path";
 
 describe("baseName", () => {
   it("returns the last path component for slash and backslash paths", () => {
@@ -26,5 +26,26 @@ describe("withoutVerbatimPrefix", () => {
       "\\\\host\\share\\a.md",
     );
     expect(withoutVerbatimPrefix("/v/a.md")).toBe("/v/a.md");
+  });
+});
+
+describe("dirName", () => {
+  it("returns the folder for slash and backslash paths", () => {
+    expect(dirName("/vault/notes/plan.md")).toBe("/vault/notes");
+    expect(dirName("C:\\vault\\plan.md")).toBe("C:\\vault");
+  });
+
+  it("puts a root-level file in the root", () => {
+    expect(dirName("/note.md")).toBe("/");
+    expect(dirName("\\note.md")).toBe("\\");
+  });
+
+  it("is null for a bare name or an empty path", () => {
+    expect(dirName("note.md")).toBeNull();
+    expect(dirName("")).toBeNull();
+  });
+
+  it("reads a path with any backslash as a Windows path", () => {
+    expect(dirName("C:\\vault/notes/plan.md")).toBe("C:");
   });
 });

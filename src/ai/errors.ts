@@ -7,6 +7,8 @@
 // Shared by every AI surface: the sidebar chat and quick actions, the
 // selection popover, and the editors' inline transforms.
 
+import { isMacPlatform } from "../lib/platform";
+
 /** True when `err` is a cancelled request: an AbortError, or the bridge's "Aborted" message. */
 export function isAbortError(err: unknown): boolean {
   return (
@@ -58,12 +60,6 @@ export const NO_PROVIDER_RUN_MESSAGE =
  */
 export const NO_PROVIDER_EXPLAIN_MESSAGE =
   "No AI provider was found, so the changes were not explained. Set one up here, then click Explain changes again.";
-
-/** Whether the app runs on macOS, read at call time. */
-export function isMacPlatform(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /Mac/.test(navigator.platform || navigator.userAgent || "");
-}
 
 /**
  * How to get an AI provider, true for the platform: the on-device model
