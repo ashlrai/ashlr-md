@@ -186,6 +186,7 @@ pub fn run_first(
         };
         let launcher = display_name(prog);
         let start = Instant::now();
+        let mut polls = 0;
         loop {
             match child.try_wait() {
                 Ok(Some(status)) if status.success() => return Launch::Opened { launcher },
@@ -209,7 +210,10 @@ pub fn run_first(
                     });
                     return Launch::Pending { launcher };
                 }
-                Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+                Ok(None) => {
+                    std::thread::sleep(poll_delay(polls));
+                    polls += 1;
+                }
                 Err(_) => {
                     return Launch::Failed {
                         launcher,
@@ -220,6 +224,15 @@ pub fn run_first(
         }
     }
     Launch::NoLauncher { tried }
+}
+
+/// How long to wait before the next `try_wait`. A launcher such as `open` or
+/// `xdg-open` usually exits within a few milliseconds, and a flat 25 ms sleep
+/// made every `mdopen` run wait out a whole tick after the launcher was done
+/// (about 47 ms end to end against about 15 ms). Start at 1 ms, double each
+/// poll, and stop at the old 25 ms so a slow launcher costs no more wakeups.
+fn poll_delay(polls: u32) -> Duration {
+    Duration::from_millis(1u64 << polls.min(5)).min(Duration::from_millis(25))
 }
 
 fn display_name(prog: &str) -> String {
@@ -271,6 +284,13 @@ mod tests {
 
     fn one(prog: String) -> Vec<(String, Vec<String>)> {
         vec![(prog, vec!["mdopener://open?path=%2Fx.md".into()])]
+    }
+
+    #[test]
+    fn polling_starts_fast_and_settles_at_25ms() {
+        let ms: Vec<u128> = (0..8).map(|n| poll_delay(n).as_millis()).collect();
+        assert_eq!(ms, [1, 2, 4, 8, 16, 25, 25, 25]);
+        assert_eq!(poll_delay(u32::MAX), Duration::from_millis(25));
     }
 
     #[test]
