@@ -103,7 +103,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - [table] "inserts the TODO destination for a whitespace-only href in a %s and keeps the label"
 - [table] "inserts the TODO placeholder for an empty href inside a multi-line nested blockquote and keeps every quote prefix and the surrounding text (%s)"
 - [table] "repairs an invalid link in a quoted list item and a lazy continuation line, keeping the quote prefixes, a code span and a quoted fence untouched (%s)"
-- "replaces a whitespace-only href with TODO while preserving the link text"
+- [table] "replaces a whitespace-only href %j with TODO while preserving the link text"
 - "replaces a whitespace-only destination with TODO and keeps a label that has emphasis and punctuation"
 - "replaces a whitespace-only destination with TODO and preserves the surrounding prose"
 - "replaces every kind of invalid destination (empty, lone # and lone ?) with TODO and keeps the labels in order"
@@ -309,7 +309,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - [table] "replaces invalid destinations %j and %j with TODO when each link fills its own line"
 ```
 
-## Image fixtures (115)
+## Image fixtures (116)
 
 `describe("rule:missing-alt-text")`
 
@@ -333,6 +333,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - [table] "inserts only the placeholder for an undescribed image that ends the document (trailing %j, leading %j)"
 - "preserves a CRLF image line in a document with mixed line endings"
 - [table] "fixes an image in a list item with marker %j and line ending %j"
+- "keeps a zero-padded ordered marker and a parenthesized image destination"
 - [table] "fixes an image in a continuation paragraph of a loose list item with marker %j and keeps text and markers (line ending %j)"
 - [table] "fixes images that start list items, nested or ordered, keeping markers and source (line endings %j)"
 - [table] "fixes an image at the start while preserving following text with %j line endings"
