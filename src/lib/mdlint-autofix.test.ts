@@ -127,6 +127,18 @@ describe("missing image alt text followed by punctuation", () => {
     expect(applyAllFixes(doc, violations)).toBe(expected);
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
+
+  it("preserves a query marker in the destination and a question mark after the image", () => {
+    const rules = [ruleMissingAltText];
+    const doc = "Is this ![](chart.png?view=full#data)?";
+    const expected = "Is this ![TODO: describe image](chart.png?view=full#data)?";
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
 });
 
 describe("invalid link at the start of a document", () => {
