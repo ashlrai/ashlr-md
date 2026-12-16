@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -35,7 +35,7 @@ test('setup, install and contributor scripts parse', () => {
   }
 });
 
-test('LICENSE and all JS and Rust manifests declare MIT consistently', () => {
+test('LICENSE and all JS, Rust, and packaging manifests declare MIT consistently', () => {
   const license = readFileSync(join(root, 'LICENSE'), 'utf8');
   assert.match(license, /^MIT License\r?\n/);
   for (const rel of [
@@ -56,6 +56,84 @@ test('LICENSE and all JS and Rust manifests declare MIT consistently', () => {
     const toml = readFileSync(join(root, rel), 'utf8');
     assert.match(toml, /^\s*license\s*=\s*"MIT"\s*$/m, `${rel} must declare license = "MIT"`);
   }
+  const winget = readFileSync(join(root, 'packaging/winget/ashlrai.AshlrMD.locale.en-US.yaml'), 'utf8');
+  assert.match(winget, /^License:\s*MIT\s*$/m);
+  assert.match(winget, /^LicenseUrl:.*\/LICENSE"?\s*$/m);
+  const pkgbuild = readFileSync(join(root, 'packaging/linux/aur/PKGBUILD'), 'utf8');
+  assert.match(pkgbuild, /^license=\('MIT'\)\s*$/m);
+  assert.match(readFileSync(join(root, 'README.md'), 'utf8'), /\[MIT\]\(\.\/LICENSE\)/);
+  assert.match(readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8'), /\[MIT License\]\(\.\/LICENSE\)/);
+});
+
+test('no stale job notes or build outputs are tracked in git', () => {
+  const listed = spawnSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' });
+  assert.equal(listed.status, 0, listed.stderr);
+  const forbidden = [
+    /(?:^|\/)(?:BRIDGE_NOTES|RESULT|task_plan|notes)\.md$/,
+    /(?:^|\/)\.bridge-evidence(?:\/|$)/,
+    /(?:^|\/)(?:dist|target|node_modules|coverage|__pycache__|\.release-staging)(?:\/|$)/,
+    /(?:^|\/)(?:junit\.xml|vitest-results\.json|\.DS_Store)$/,
+    /\.pyc$/,
+  ];
+  const bad = listed.stdout
+    .split('\0')
+    .filter((rel) => rel && existsSync(join(root, rel)))
+    .filter((rel) => forbidden.some((re) => re.test(rel)));
+  assert.deepEqual(bad, [], `Unexpected tracked note or build artifact:\n${bad.join('\n')}`);
+});
+
+test('issue and PR templates exist with valid metadata and doc links', () => {
+  const prTemplate = readFileSync(join(root, '.github/PULL_REQUEST_TEMPLATE.md'), 'utf8');
+  assert.match(prTemplate, /scripts\/ci-local\.sh/);
+  assert.match(prTemplate, /CONTRIBUTING\.md#contribute-with-an-agent/);
+
+  const issueConfig = readFileSync(join(root, '.github/ISSUE_TEMPLATE/config.yml'), 'utf8');
+  assert.match(issueConfig, /SECURITY\.md#reporting-a-vulnerability/);
+  assert.match(issueConfig, /\/discussions\b/);
+
+  for (const rel of [
+    '.github/ISSUE_TEMPLATE/bug_report.md',
+    '.github/ISSUE_TEMPLATE/feature_request.md',
+  ]) {
+    const body = readFileSync(join(root, rel), 'utf8');
+    assert.match(body, /^---\r?\n[\s\S]*?\r?\n---\r?\n/, `${rel} must start with YAML frontmatter`);
+    assert.match(body, /^name:\s+\S/m, `${rel} must set name`);
+    assert.match(body, /^about:\s+\S/m, `${rel} must set about`);
+    assert.match(body, /^title:\s+\S/m, `${rel} must set title`);
+    assert.match(body, /^labels:\s+\S/m, `${rel} must set labels`);
+  }
+  const bugReport = readFileSync(join(root, '.github/ISSUE_TEMPLATE/bug_report.md'), 'utf8');
+  assert.match(bugReport, /mdopener-mcp --version --json/);
+  assert.match(bugReport, /mdopener-mcp doctor --json/);
+});
+
+test('ci-local.sh covers every blocking fast CI step, runs scrub.pl, and rejects an unknown base ref', () => {
+  const script = readFileSync(join(root, 'scripts/ci-local.sh'), 'utf8');
+  for (const required of [
+    'bun run typecheck',
+    'bunx biome check src',
+    'scripts/setup.test.mjs',
+    'scripts/test-apt-dependency-plan.py',
+    'scripts/test-apt-https-sources.py',
+    'scripts/test-prefetch-tauri-bundler-tools.py',
+    'scripts/ci/apt-budget.test.py',
+    'bun run test:unit',
+    'scripts/package-scripts.test.mjs',
+    'bun run check:doc-links',
+    'bun run check:version',
+    'bun run check:workflow-bash',
+    'bun run check:crypto',
+    'bun run test:conflicts',
+    '.github/tests/secret-shape/scrub.pl --check --allow-fixtures',
+  ]) {
+    assert.ok(script.includes(required), `scripts/ci-local.sh must include ${required}`);
+  }
+  const badRef = spawnSync('bash', ['scripts/ci-local.sh', 'refs/does-not-exist-999999'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  assert.notEqual(badRef.status, 0);
+  assert.match(badRef.stderr, /base ref 'refs\/does-not-exist-999999' not found/);
 });
 
 test('PowerShell setup names the rustc floor and does not prompt', () => {

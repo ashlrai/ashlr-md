@@ -71,21 +71,20 @@ Do not post there unless a person asked you to.
 
 ## Before you push
 - Run `scripts/ci-local.sh [base-ref]` (default `origin/main`; pass `upstream/main`
-  from a fork). It classifies the diff with `scripts/ci/select.mjs` and runs the
-  JS and Rust gates it needs.
-- `ci-local.sh` does not run the two diff secret scans (Gitleaks and the
-  secret-shape scan), and both block the required check. Run them locally as
-  shown in [Contribute with an agent](CONTRIBUTING.md#contribute-with-an-agent).
-- It also skips five fast-job steps of the required check, including
-  `bun run test:unit`, whose punctuation test rejects em and en dashes in the
-  Markdown docs. The walkthrough lists all five commands.
+  from a fork, or `HEAD` for uncommitted changes). It runs every blocking step
+  of the required `fast` CI job (including `bun run test:unit`, whose
+  punctuation test rejects em and en dashes in the Markdown docs), the
+  secret-shape diff scan, conflict tests, and the JS/Rust gates classified by
+  `scripts/ci/select.mjs`.
+- With Gitleaks installed, also run the commit secret scan shown in
+  [Contribute with an agent](CONTRIBUTING.md#contribute-with-an-agent); CI
+  runs both Gitleaks and the secret-shape scan on every PR.
 - Tests read README.md, ROADMAP.md, `llms.txt`, the landing page, two
-  integration READMEs and 16 guides in `docs/` (`AGENTS`, `INSTALL`,
+  integration READMEs and 17 guides in `docs/` (`AGENTS`, `EXAMPLES`, `INSTALL`,
   `PHANTOM`, `RELEASING`, `SHORTCUTS`, `local-ai`, eight `mdlint-*` guides and
   the two bracket docs), but no pull request job runs those tests on a
-  docs-only diff. After editing one,
-  run the test that reads it; the table is in
-  [Contribute with an agent](CONTRIBUTING.md#contribute-with-an-agent).
+  docs-only diff. After editing one, run the test that reads it; the table is
+  in [Contribute with an agent](CONTRIBUTING.md#contribute-with-an-agent).
 - No CI job installs, tests or builds the editor companions in
   `integrations/` (VS Code, Obsidian, Raycast). After changing one, run its
   own checks, listed under
