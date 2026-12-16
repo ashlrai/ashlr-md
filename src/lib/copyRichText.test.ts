@@ -10,7 +10,7 @@
  *        empty-doc guard, view-mode switching
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 // ── All vi.mock() calls BEFORE imports that trigger side-effects ──────────────
 
@@ -94,21 +94,60 @@ const waitForElementMock = vi.mocked(waitForElement);
 
 // ── Clipboard stubs ───────────────────────────────────────────────────────────
 
+class MockClipboardItem implements ClipboardItem {
+  readonly presentationStyle: PresentationStyle = "unspecified";
+  readonly types: readonly string[];
+
+  static supports(): boolean {
+    return true;
+  }
+
+  constructor(
+    public readonly data: Record<string, string | Blob | PromiseLike<string | Blob>>,
+  ) {
+    this.types = Object.keys(data);
+  }
+
+  async getType(type: string): Promise<Blob> {
+    const value = await this.data[type];
+    if (value instanceof Blob) return value;
+    if (typeof value === "string") return new Blob([value], { type });
+    throw new Error(`Missing clipboard type: ${type}`);
+  }
+}
+
 /** Mutable clipboard state so tests can inspect calls and simulate failures. */
-let clipboardWriteMock: ReturnType<typeof vi.fn>;
-let clipboardWriteTextMock: ReturnType<typeof vi.fn>;
+let clipboardWriteMock: Mock<(items: ClipboardItem[]) => Promise<void>>;
+let clipboardWriteTextMock: Mock<(text: string) => Promise<void>>;
+
+function writtenClipboardItem(callIndex = 0): MockClipboardItem {
+  const items = clipboardWriteMock.mock.calls[callIndex]?.[0];
+  expect(items).toBeDefined();
+  const first = items?.[0];
+  if (!(first instanceof MockClipboardItem)) {
+    throw new Error("Expected MockClipboardItem in clipboard.write call");
+  }
+  return first;
+}
+
+async function writtenClipboardText(type: "text/html" | "text/plain"): Promise<string> {
+  const blob = await writtenClipboardItem().getType(type);
+  return blob.text();
+}
 
 function installClipboardMocks(
   opts: { writeRejects?: boolean; noClipboardItem?: boolean } = {},
 ) {
   clipboardWriteMock = vi
-    .fn()
+    .fn<(items: ClipboardItem[]) => Promise<void>>()
     .mockImplementation(
       opts.writeRejects
         ? () => Promise.reject(new Error("clipboard write denied"))
         : () => Promise.resolve(),
     );
-  clipboardWriteTextMock = vi.fn().mockResolvedValue(undefined);
+  clipboardWriteTextMock = vi
+    .fn<(text: string) => Promise<void>>()
+    .mockResolvedValue(undefined);
 
   Object.defineProperty(globalThis, "navigator", {
     value: {
@@ -119,12 +158,9 @@ function installClipboardMocks(
   });
 
   if (opts.noClipboardItem) {
-    // @ts-expect-error intentionally remove ClipboardItem for fallback tests
-    globalThis.ClipboardItem = undefined;
+    Reflect.deleteProperty(globalThis, "ClipboardItem");
   } else {
-    globalThis.ClipboardItem = class {
-      constructor(public readonly data: Record<string, Blob>) {}
-    } as unknown as typeof ClipboardItem;
+    globalThis.ClipboardItem = MockClipboardItem;
   }
 }
 
@@ -138,7 +174,7 @@ beforeEach(() => {
   toastInfoMock.mockReset();
   toastSuccessMock.mockReset();
   toastErrorMock.mockReset();
-  waitForElementMock.mockReset().mockResolvedValue(undefined as unknown as Element);
+  waitForElementMock.mockReset().mockResolvedValue(null);
   installClipboardMocks();
 
   // DOM: install a .markdown-body element so the capture path finds it.
@@ -427,9 +463,8 @@ describe("copyAsRichText", () => {
   it("calls navigator.clipboard.write with text/html and text/plain blobs", async () => {
     await copyAsRichText("auto");
     expect(clipboardWriteMock).toHaveBeenCalledOnce();
-    const [items] = clipboardWriteMock.mock.calls[0] as [ClipboardItem[]];
-    expect(items).toHaveLength(1);
-    const item = items[0] as unknown as { data: Record<string, Blob> };
+    expect(clipboardWriteMock.mock.calls[0]?.[0]).toHaveLength(1);
+    const item = writtenClipboardItem();
     expect(item.data["text/html"]).toBeInstanceOf(Blob);
     expect(item.data["text/plain"]).toBeInstanceOf(Blob);
   });
@@ -437,34 +472,26 @@ describe("copyAsRichText", () => {
   it("format='auto': text/plain blob contains Markdown source", async () => {
     docState.content = "# Test\n\nContent\n";
     await copyAsRichText("auto");
-    const [items] = clipboardWriteMock.mock.calls[0] as [ClipboardItem[]];
-    const item = items[0] as unknown as { data: Record<string, Blob> };
-    const plainText = await item.data["text/plain"].text();
+    const plainText = await writtenClipboardText("text/plain");
     expect(plainText).toBe("# Test\n\nContent\n");
   });
 
   it("format='markdown': text/plain blob contains Markdown source", async () => {
     docState.content = "# Test\n";
     await copyAsRichText("markdown");
-    const [items] = clipboardWriteMock.mock.calls[0] as [ClipboardItem[]];
-    const item = items[0] as unknown as { data: Record<string, Blob> };
-    const plainText = await item.data["text/plain"].text();
+    const plainText = await writtenClipboardText("text/plain");
     expect(plainText).toBe("# Test\n");
   });
 
   it("format='html': text/plain blob contains the standalone HTML", async () => {
     await copyAsRichText("html");
-    const [items] = clipboardWriteMock.mock.calls[0] as [ClipboardItem[]];
-    const item = items[0] as unknown as { data: Record<string, Blob> };
-    const plainText = await item.data["text/plain"].text();
+    const plainText = await writtenClipboardText("text/plain");
     expect(plainText).toContain("<!doctype html>");
   });
 
   it("text/html blob contains theme-aware standalone HTML", async () => {
     await copyAsRichText("auto");
-    const [items] = clipboardWriteMock.mock.calls[0] as [ClipboardItem[]];
-    const item = items[0] as unknown as { data: Record<string, Blob> };
-    const htmlText = await item.data["text/html"].text();
+    const htmlText = await writtenClipboardText("text/html");
     expect(htmlText).toContain("<!doctype html>");
     expect(htmlText).toContain("/* themes-stub */");
     expect(htmlText).toContain("/* markdown-stub */");
@@ -501,9 +528,7 @@ describe("copyAsRichText", () => {
   it("reads the active theme from document.documentElement.dataset.theme", async () => {
     document.documentElement.dataset.theme = "midnight";
     await copyAsRichText("auto");
-    const [items] = clipboardWriteMock.mock.calls[0] as [ClipboardItem[]];
-    const item = items[0] as unknown as { data: Record<string, Blob> };
-    const htmlText = await item.data["text/html"].text();
+    const htmlText = await writtenClipboardText("text/html");
     expect(htmlText).toContain('data-theme="midnight"');
     expect(htmlText).toContain("--bg:#16181d");
     // Restore default
@@ -513,9 +538,7 @@ describe("copyAsRichText", () => {
   it("uses paper theme when no data-theme attribute is set", async () => {
     delete document.documentElement.dataset.theme;
     await copyAsRichText("auto");
-    const [items] = clipboardWriteMock.mock.calls[0] as [ClipboardItem[]];
-    const item = items[0] as unknown as { data: Record<string, Blob> };
-    const htmlText = await item.data["text/html"].text();
+    const htmlText = await writtenClipboardText("text/html");
     expect(htmlText).toContain("--bg:#ffffff");
     // Restore
     document.documentElement.dataset.theme = "paper";
@@ -525,9 +548,7 @@ describe("copyAsRichText", () => {
     const el = document.querySelector(".markdown-body")!;
     el.innerHTML = '<pre><code class="language-ts">const x = 1;</code></pre>';
     await copyAsRichText("auto");
-    const [items] = clipboardWriteMock.mock.calls[0] as [ClipboardItem[]];
-    const item = items[0] as unknown as { data: Record<string, Blob> };
-    const htmlText = await item.data["text/html"].text();
+    const htmlText = await writtenClipboardText("text/html");
     expect(htmlText).toContain("const x = 1;");
   });
 
@@ -535,9 +556,7 @@ describe("copyAsRichText", () => {
     const el = document.querySelector(".markdown-body")!;
     el.innerHTML = '<aside class="review-card">AI REVIEW</aside><h1>Doc</h1>';
     await copyAsRichText("auto");
-    const [items] = clipboardWriteMock.mock.calls[0] as [ClipboardItem[]];
-    const item = items[0] as unknown as { data: Record<string, Blob> };
-    const htmlText = await item.data["text/html"].text();
+    const htmlText = await writtenClipboardText("text/html");
     expect(htmlText).not.toContain("AI REVIEW");
     // Text content of the heading must survive (tag may be normalised by DOMPurify).
     expect(htmlText).toContain("Doc");
@@ -605,11 +624,7 @@ describe("rich copies wait for the read view", () => {
     }, ms);
   }
 
-  const copiedHtml = async () => {
-    const [items] = clipboardWriteMock.mock.calls[0] as [ClipboardItem[]];
-    const item = items[0] as unknown as { data: Record<string, Blob> };
-    return item.data["text/html"].text();
-  };
+  const copiedHtml = () => writtenClipboardText("text/html");
 
   it.each([
     ["document", copyDocumentAsRichText],
@@ -649,11 +664,7 @@ describe("rich copies wait for the read view", () => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 describe("rich copies name the document's language", () => {
-  const copiedHtml = async () => {
-    const [items] = clipboardWriteMock.mock.calls[0] as [ClipboardItem[]];
-    const item = items[0] as unknown as { data: Record<string, Blob> };
-    return item.data["text/html"].text();
-  };
+  const copiedHtml = () => writtenClipboardText("text/html");
 
   it("copyAsRichText writes the front matter's lang on <html>", async () => {
     // It wrote <html lang="en"> for every document.

@@ -24,9 +24,13 @@ const TRAILING_ID = /\s\^([A-Za-z0-9-]+)\s*$/;
 const ONLY_ID = /^\s*\^([A-Za-z0-9-]+)\s*$/;
 
 function setId(node: RootContent | Parent, id: string): void {
-  if (!node.data) node.data = {};
-  const data = node.data as { hProperties?: Record<string, unknown> };
-  data.hProperties = { ...(data.hProperties ?? {}), id: `^${id}` };
+  node.data = {
+    ...node.data,
+    hProperties: {
+      ...node.data?.hProperties,
+      id: `^${id}`,
+    },
+  };
 }
 
 /** Remark plugin: anchors Obsidian `^block` ids (see module doc). */
