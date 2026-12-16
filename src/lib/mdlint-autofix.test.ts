@@ -1433,11 +1433,16 @@ describe("invalid link at document start", () => {
 });
 
 describe("undescribed image beside a valid image", () => {
-  it.each([true, false])("fixes only the undescribed image (valid first: %s)", (validFirst) => {
+  it.each([
+    [true, " "],
+    [false, " "],
+    [true, ""],
+    [false, ""],
+  ])("fixes only the undescribed image (valid first: %s, separator: %j)", (validFirst, separator) => {
     const valid = '![Revenue chart](images/revenue.png?year=2026#chart "Revenue")';
     const missing = '![](images/costs.png "Costs")';
     const corrected = '![TODO: describe image](images/costs.png "Costs")';
-    const images = (image: string) => validFirst ? `${valid} ${image}` : `${image} ${valid}`;
+    const images = (image: string) => validFirst ? `${valid}${separator}${image}` : `${image}${separator}${valid}`;
     const doc = `Compare ${images(missing)} here.\n`;
     const expected = `Compare ${images(corrected)} here.\n`;
     const rules = [ruleMissingAltText];
