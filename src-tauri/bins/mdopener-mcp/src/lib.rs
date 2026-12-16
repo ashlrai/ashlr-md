@@ -583,9 +583,13 @@ fn lock_sessions_dir() -> Result<std::fs::File, String> {
     let dir = sessions_dir().ok_or(NO_HOME_DIR)?;
     create_private_dir(&dir)?;
     let lock = private_fs::open_lock_file(&dir)
-        .map_err(|e| format!("Cannot open the sessions lock: {e}"))?;
-    lock.lock()
-        .map_err(|e| format!("Cannot lock {}: {e}", dir.display()))?;
+        .map_err(|e| format!("Cannot open the sessions lock: {e}. Check that ~/.mdopener/sessions is writable (`ls -ld ~/.mdopener/sessions`)."))?;
+    lock.lock().map_err(|e| {
+        format!(
+            "Cannot lock {}: {e}. Another Ashlr MD process may be holding it; close it and retry.",
+            dir.display()
+        )
+    })?;
     Ok(lock)
 }
 
@@ -700,7 +704,7 @@ fn append_message(
 
     let mut store = conversation_store()
         .lock()
-        .map_err(|e| format!("Lock error: {e}"))?;
+        .map_err(|e| format!("Lock error: {e}. An earlier call panicked; restart the MCP server (`mdopener-mcp`) to clear it."))?;
     let _dir_lock = lock_sessions_dir().map_err(|e| format!("Message not saved: {e}"))?;
     // Continue the persisted log, re-read on every append: another server
     // process (a second agent, or this agent after a restart) or the app may
@@ -3893,12 +3897,14 @@ pub fn tool_present_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Re
 fn session_id_arg(args: &Value) -> Result<String, String> {
     match args["session_id"].as_str() {
         Some(s) if s.trim().is_empty() => Err("`session_id` must not be blank".to_string()),
-        Some(s) if mdopener_dir::session_file_stem(s).len() > MAX_SESSION_FILE_STEM => Err(format!(
-            "`session_id` is too long ({} bytes): it must fit a {MAX_SESSION_FILE_STEM}-byte \
+        Some(s) if mdopener_dir::session_file_stem(s).len() > MAX_SESSION_FILE_STEM => {
+            Err(format!(
+                "`session_id` is too long ({} bytes): it must fit a {MAX_SESSION_FILE_STEM}-byte \
              file name, where ASCII letters, digits, `-` and `_` count one byte each and \
              every other byte counts three.",
-            s.len()
-        )),
+                s.len()
+            ))
+        }
         Some(s) => Ok(s.to_string()),
         None => Err("`session_id` is required".to_string()),
     }
@@ -5044,14 +5050,16 @@ pub fn parse_ollama_url(url: &str) -> Result<OllamaTarget, String> {
     } else if let Some(r) = url.strip_prefix("http://") {
         (false, r)
     } else {
-        return Err("Ollama URL must be http:// or https://".to_string());
+        return Err("OLLAMA_HOST must start with http:// or https:// (or be a bare host:port). Example: `export OLLAMA_HOST=http://127.0.0.1:11434`.".to_string());
     };
     let (authority, path) = match rest.find('/') {
         Some(i) => (&rest[..i], rest[i..].to_string()),
         None => (rest, "/".to_string()),
     };
     let (host, port) = if authority.starts_with('[') {
-        let close = authority.find(']').ok_or("Invalid IPv6 host")?;
+        let close = authority.find(']').ok_or(
+            "OLLAMA_HOST has an IPv6 host with no closing `]`. Write it as `[::1]:11434`.",
+        )?;
         (
             &authority[..=close],
             authority[close + 1..].strip_prefix(':'),
@@ -5063,12 +5071,12 @@ pub fn parse_ollama_url(url: &str) -> Result<OllamaTarget, String> {
         }
     };
     let port = match port {
-        Some(p) => p.parse::<u16>().map_err(|e| format!("Invalid port: {e}"))?,
+        Some(p) => p.parse::<u16>().map_err(|e| format!("Invalid port in OLLAMA_HOST ({e}). Use a port from 1 to 65535, e.g. `export OLLAMA_HOST=127.0.0.1:11434`."))?,
         None if https => 443,
         None => 80,
     };
     if host.is_empty() {
-        return Err("Missing host".to_string());
+        return Err("OLLAMA_HOST has no host. Set it to host:port, e.g. `export OLLAMA_HOST=127.0.0.1:11434`, or unset it for the default.".to_string());
     }
     Ok(OllamaTarget {
         https,
@@ -5089,7 +5097,7 @@ fn ollama_socket_addrs(t: &OllamaTarget) -> Result<Vec<std::net::SocketAddr>, St
     (bare, t.port)
         .to_socket_addrs()
         .map(|a| a.collect())
-        .map_err(|e| format!("could not resolve the Ollama host: {e}"))
+        .map_err(|e| format!("could not resolve the Ollama host: {e}. Check OLLAMA_HOST (`echo $OLLAMA_HOST`) or unset it to use 127.0.0.1:11434."))
 }
 
 /// Probe whether Ollama is reachable (127.0.0.1:11434 unless `OLLAMA_HOST`
@@ -5163,7 +5171,7 @@ pub fn ollama_post_json_offline(
                 tcp = Some(s);
                 break;
             }
-            Err(e) => last_err = format!("could not connect to Ollama: {e}"),
+            Err(e) => last_err = format!("could not connect to Ollama: {e}. Start it with `ollama serve`, or point OLLAMA_HOST at the host that runs it."),
         }
     }
     let tcp = tcp.ok_or(last_err)?;
@@ -5172,7 +5180,7 @@ pub fn ollama_post_json_offline(
 
     fn exchange<S: Read + Write>(mut s: S, request: &[u8]) -> Result<Vec<u8>, String> {
         s.write_all(request)
-            .map_err(|e| format!("Ollama write error: {e}"))?;
+            .map_err(|e| format!("Ollama write error: {e}. The connection dropped; check that `ollama serve` is still running and try again."))?;
         s.flush().ok();
         let mut buf = Vec::new();
         match (&mut s)
@@ -5182,7 +5190,7 @@ pub fn ollama_post_json_offline(
             Ok(_) => {}
             // Some TLS servers close without close_notify after a full answer.
             Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && !buf.is_empty() => {}
-            Err(e) => return Err(format!("Ollama read error: {e}")),
+            Err(e) => return Err(format!("Ollama read error: {e}. It did not answer in time; a model may still be loading, so retry, or check `ollama ps`.")),
         }
         if buf.len() as u64 > MAX_HTTP_RESPONSE_BYTES {
             return Err(format!(
@@ -5195,16 +5203,26 @@ pub fn ollama_post_json_offline(
 
     let raw = if t.https {
         let connector =
-            native_tls::TlsConnector::new().map_err(|e| format!("TLS setup failed: {e}"))?;
+            native_tls::TlsConnector::new().map_err(|e| format!("TLS setup failed: {e}. The system certificate store could not be loaded; use an http:// loopback OLLAMA_HOST instead."))?;
         let domain = t.host.trim_start_matches('[').trim_end_matches(']');
         let tls = connector
             .connect(domain, tcp)
-            .map_err(|e| format!("TLS handshake with Ollama failed: {e}"))?;
+            .map_err(|e| format!("TLS handshake with Ollama failed: {e}. Check that OLLAMA_HOST is https:// and that its certificate is trusted by this system."))?;
         exchange(tls, request.as_bytes())?
     } else {
         exchange(tcp, request.as_bytes())?
     };
     parse_ollama_answer(&raw)
+}
+
+/// What to do about an Ollama HTTP error `code`.
+fn ollama_http_hint(code: u16) -> &'static str {
+    match code {
+        404 => ". The model is not installed or the URL path is wrong; run `ollama pull <model>` and check OLLAMA_HOST.",
+        401 | 403 => ". Ollama refused the request; check any proxy or auth in front of OLLAMA_HOST.",
+        500..=599 => ". Ollama failed; see its log (`ollama serve` output) and retry.",
+        _ => ".",
+    }
 }
 
 /// Status check and JSON body of an Ollama answer. A 3xx is refused so a
@@ -5215,22 +5233,25 @@ fn parse_ollama_answer(raw: &[u8]) -> Result<Value, String> {
         .windows(sep.len())
         .position(|w| w == sep)
         .map(|p| p + sep.len())
-        .ok_or("Ollama answer has no HTTP header")?;
+        .ok_or("Ollama answer has no HTTP header. Whatever listens at OLLAMA_HOST is not Ollama; check the port (`ollama serve` uses 11434).")?;
     let code = std::str::from_utf8(&raw[..body_start])
         .ok()
         .and_then(|h| h.lines().next())
         .and_then(|l| l.split_whitespace().nth(1))
         .and_then(|c| c.parse::<u16>().ok())
-        .ok_or("Ollama answer has no HTTP status")?;
+        .ok_or("Ollama answer has no HTTP status. Whatever listens at OLLAMA_HOST is not Ollama; check the port (`ollama serve` uses 11434).")?;
     if (300..400).contains(&code) {
         return Err(format!(
-            "Ollama answered with a redirect (HTTP {code}); redirects are not followed"
+            "Ollama answered with a redirect (HTTP {code}); redirects are not followed, so point OLLAMA_HOST at the final URL"
         ));
     }
     if code >= 400 {
-        return Err(format!("Ollama returned HTTP {code}"));
+        return Err(format!(
+            "Ollama returned HTTP {code}{}",
+            ollama_http_hint(code)
+        ));
     }
-    serde_json::from_slice(&raw[body_start..]).map_err(|e| format!("Ollama JSON parse error: {e}"))
+    serde_json::from_slice(&raw[body_start..]).map_err(|e| format!("Ollama JSON parse error: {e}. The answer was not Ollama JSON; check OLLAMA_HOST and that it runs a current Ollama (`ollama --version`)."))
 }
 
 /// Fetch an embedding vector for `text` from the Ollama REST API using
@@ -6099,15 +6120,19 @@ pub fn http_post_within(
 pub fn parse_url(url: &str) -> Result<(String, u16, String), String> {
     let rest = url
         .strip_prefix("http://")
-        .ok_or("Only http:// supported")?;
+        .ok_or("Only http:// URLs are supported here; the IPC address is http://127.0.0.1:<port>. Restart Ashlr MD to rewrite ~/.mdopener/ipc-port.")?;
     let (authority, path) = rest
         .split_once('/')
         .map(|(a, p)| (a, format!("/{p}")))
         .unwrap_or((rest, "/".to_string()));
-    let (host, port_str) = authority.split_once(':').ok_or("Expected host:port")?;
-    let port = port_str
-        .parse::<u16>()
-        .map_err(|e| format!("Invalid port: {e}"))?;
+    let (host, port_str) = authority
+        .split_once(':')
+        .ok_or("The IPC URL has no :port. Restart Ashlr MD to rewrite ~/.mdopener/ipc-port.")?;
+    let port = port_str.parse::<u16>().map_err(|e| {
+        format!(
+            "Invalid port in the IPC URL: {e}. Restart Ashlr MD to rewrite ~/.mdopener/ipc-port."
+        )
+    })?;
     Ok((host.to_string(), port, path))
 }
 
@@ -6161,7 +6186,7 @@ pub fn tcp_roundtrip_within(
     stream.set_write_timeout(Some(Duration::from_secs(5))).ok();
     stream
         .write_all(request)
-        .map_err(|e| format!("IPC write error: {e}"))?;
+        .map_err(|e| format!("IPC write error: {e}. Ashlr MD dropped the connection; make sure it is running and up to date, then retry."))?;
 
     let mut buf = Vec::new();
     // Bounded: the read timeout applies to each read, not the whole answer,
@@ -6231,7 +6256,7 @@ pub fn parse_http_body(raw: &[u8]) -> Result<Value, String> {
     }
 
     let body = &raw[body_start..];
-    serde_json::from_slice(body).map_err(|e| format!("IPC JSON parse error: {e}"))
+    serde_json::from_slice(body).map_err(|e| format!("IPC JSON parse error: {e}. Whatever answered is not Ashlr MD; quit the app, delete ~/.mdopener/ipc-port, and start it again."))
 }
 
 // ── Response helpers ──────────────────────────────────────────────────────────
@@ -10541,4 +10566,54 @@ pub fn tool_export_metadata(id: Value, args: &Value, ipc: &dyn IpcClient) -> Res
     });
     result["path"] = json!(path_used);
     tool_result(id, result)
+}
+
+#[cfg(test)]
+mod errmsg_tests {
+    use super::*;
+
+    fn ollama_err(raw: &[u8]) -> String {
+        parse_ollama_answer(raw).unwrap_err()
+    }
+
+    #[test]
+    fn ollama_http_errors_say_what_to_run() {
+        let e = ollama_err(b"HTTP/1.0 404 Not Found\r\n\r\n{}");
+        assert!(e.starts_with("Ollama returned HTTP 404"), "{e}");
+        assert!(e.contains("`ollama pull <model>`"), "{e}");
+        assert!(ollama_err(b"HTTP/1.0 503 x\r\n\r\n").contains("ollama serve"));
+        assert!(ollama_err(b"HTTP/1.0 401 x\r\n\r\n").contains("OLLAMA_HOST"));
+    }
+
+    #[test]
+    fn ollama_non_ollama_answers_name_the_port() {
+        assert!(ollama_err(b"garbage").contains("11434"));
+        assert!(ollama_err(b"junk\r\n\r\n").contains("11434"));
+        assert!(ollama_err(b"HTTP/1.0 200 OK\r\n\r\nnot json").contains("ollama --version"));
+    }
+
+    #[test]
+    fn ollama_url_errors_show_a_working_example() {
+        for url in ["http://h:99999/", "http://:11434/", "http://[::1/"] {
+            let e = parse_ollama_url(url).unwrap_err();
+            assert!(e.contains("OLLAMA_HOST"), "{url}: {e}");
+        }
+        let e = parse_ollama_url("http://h:99999/").unwrap_err();
+        assert!(e.contains("export OLLAMA_HOST=127.0.0.1:11434"), "{e}");
+        assert!(parse_ollama_url("ftp://h")
+            .unwrap_err()
+            .contains("http://127.0.0.1:11434"));
+    }
+
+    #[test]
+    fn ipc_url_errors_say_to_restart_the_app() {
+        for url in [
+            "https://127.0.0.1:1",
+            "http://127.0.0.1",
+            "http://127.0.0.1:x",
+        ] {
+            let e = parse_url(url).unwrap_err();
+            assert!(e.contains("Restart Ashlr MD"), "{url}: {e}");
+        }
+    }
 }
