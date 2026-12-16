@@ -87,6 +87,9 @@
     "vite": "^7.0.4",
     "vitest": "2"
   },
+  "overrides": {
+    "katex": "^0.17.0"
+  },
   "patchedDependencies": {
     "@milkdown/ctx@7.21.2": "patches/@milkdown%2Fctx@7.21.2.patch"
   }
