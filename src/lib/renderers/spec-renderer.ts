@@ -14,7 +14,7 @@
  * equivalent) section as a list of structured items with their completion state.
  */
 
-import { markdownLines } from "../outline";
+import { markdownLines, normaliseTitle } from "../outline";
 import { taskMarks } from "../tasklist";
 
 // ---------------------------------------------------------------------------
@@ -94,10 +94,6 @@ const CRITERIA_TITLES = new Set([
 // ---------------------------------------------------------------------------
 
 const HEADING_RE = /^(#{1,6})\s+(.+)/;
-
-function normaliseTitle(text: string): string {
-  return text.toLowerCase().replace(/\s+/g, " ").trim();
-}
 
 // ---------------------------------------------------------------------------
 // Primary export

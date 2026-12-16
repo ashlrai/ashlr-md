@@ -3,6 +3,7 @@
 // Provides: privacy badge, provider label, quick-action buttons, chat
 // transcript grounded in the current document, and a streaming input.
 
+import { CloseIcon } from "../closeIcons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DOC_ACTIONS } from "../../ai/actions";
 import {
@@ -291,19 +292,6 @@ function StopIcon() {
   return (
     <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
-    </svg>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M4 4l8 8M12 4l-8 8"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
     </svg>
   );
 }

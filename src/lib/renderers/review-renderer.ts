@@ -16,7 +16,7 @@
  *   Files Changed, Summary, Feedback, Comments, Review Notes, Findings
  */
 
-import { listItem, markdownLines } from "../outline";
+import { listItem, markdownLines, normaliseTitle } from "../outline";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -90,10 +90,6 @@ const HEADING_RE = /^(#{1,6})\s+(.+)/;
 
 /** `path/to/file.ext:123` or just `path/to/file.ext` (no line number). */
 const FILE_PATH_RE = /(?:^|\s)([\w./\\-]+\.[A-Za-z][\w]{0,9})(?::\d+)?/;
-
-function normaliseTitle(text: string): string {
-  return text.toLowerCase().replace(/\s+/g, " ").trim();
-}
 
 // ---------------------------------------------------------------------------
 // Primary export

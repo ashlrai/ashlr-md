@@ -2135,3 +2135,8 @@ function definitionLabels(lines: MarkdownLine[]): Set<string> {
   }
   return defs;
 }
+
+/** Lower-case `text` with whitespace runs collapsed, for comparing headings. */
+export function normaliseTitle(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, " ").trim();
+}
