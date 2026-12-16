@@ -28,6 +28,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inLineBreaksOf, type ParsedHunk, parseDiffHunks } from "../../lib/diff";
 import { errorText } from "../../lib/errorText";
+import { matchShortcut } from "../../lib/keymap";
 import {
   del,
   insert,
@@ -298,7 +299,7 @@ function DiffHunkActions({
             className="diff-undo-btn"
             type="button"
             onClick={handleUndo}
-            title="Undo this hunk (Alt+Z)"
+            title="Undo this hunk"
           >
             Undo
           </button>
@@ -438,14 +439,17 @@ function SingleHunk({
       if (!el.contains(document.activeElement)) return;
       if (applied || rejected) return;
 
-      if (e.key === "y" || e.key === "Y") {
+      // matchShortcut, not `e.key`: on macOS Option+Y reports "¥" and
+      // Option+N is a dead key, so comparing `e.key` to "y"/"n" never fired
+      // there. It also keeps Ctrl/Cmd+Alt+Y from counting as Alt+Y.
+      if (matchShortcut(e, "alt+y")) {
         e.preventDefault();
         // Trigger the apply button click to go through confirmation flow.
         const applyBtn = el.querySelector<HTMLButtonElement>(
           ".diff-apply-btn:not(:disabled)",
         );
         applyBtn?.click();
-      } else if (e.key === "n" || e.key === "N") {
+      } else if (matchShortcut(e, "alt+n")) {
         e.preventDefault();
         const rejectBtn = el.querySelector<HTMLButtonElement>(".diff-reject-btn");
         rejectBtn?.click();

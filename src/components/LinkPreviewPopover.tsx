@@ -85,16 +85,28 @@ export function LinkPreviewPopover({
 
   const hoverTimer = useRef<number | undefined>(undefined);
   const anchorRectRef = useRef<DOMRect | null>(null);
+  // Bumped by every show and hide. Reading the linked file takes a while,
+  // and a preview that resolved after the pointer left used to open its
+  // card anyway, which then stayed up until the link was hovered again.
+  const hoverSeq = useRef(0);
 
   // Cleanup on unmount.
-  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(hoverTimer.current);
+      hoverSeq.current += 1;
+    },
+    [],
+  );
 
   const show = useCallback(
     (rect: DOMRect) => {
       window.clearTimeout(hoverTimer.current);
       anchorRectRef.current = rect;
+      const seq = ++hoverSeq.current;
       hoverTimer.current = window.setTimeout(async () => {
         const result = await resolveLinkPreview(href, currentPath);
+        if (seq !== hoverSeq.current) return; // left (or re-entered) meanwhile
         if (!result) return; // "none" kind — don't show anything
         setPreview(result);
         setPos(computePosition(anchorRectRef.current ?? rect));
@@ -106,6 +118,7 @@ export function LinkPreviewPopover({
 
   const hide = useCallback(() => {
     window.clearTimeout(hoverTimer.current);
+    hoverSeq.current += 1;
     setVisible(false);
     setPreview(null);
   }, []);
