@@ -1096,10 +1096,7 @@ pub(crate) fn checked_agent_document(
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| raw.to_string());
     let p = std::path::Path::new(&abs);
-    let markdown = p
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| crate::document::MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
+    let markdown = crate::document::is_markdown(p);
     let hidden = p
         .file_name()
         .and_then(|n| n.to_str())
