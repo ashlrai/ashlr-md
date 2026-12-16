@@ -220,7 +220,6 @@ pub fn close_guard_resolve<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
 
     const SHORT: Duration = Duration::from_millis(20);
@@ -312,19 +311,14 @@ mod tests {
     fn handle_close_request_closes_when_the_window_cannot_be_asked() {
         let g = CloseGuard::default();
         g.set_unsaved(true);
-        let destroyed = Arc::new(AtomicUsize::new(0));
-        let d = destroyed.clone();
-        let hold = handle_close_request(
-            &g,
-            |_| false,
-            move || {
-                d.fetch_add(1, Ordering::SeqCst);
-            },
-            SHORT,
-        );
+        let (tx, rx) = mpsc::channel();
+        let hold = handle_close_request(&g, |_| false, move || tx.send(()).unwrap(), SHORT);
         assert!(!hold, "the close goes ahead");
-        std::thread::sleep(SHORT * 3);
-        assert_eq!(destroyed.load(Ordering::SeqCst), 0, "no second close");
+        assert_eq!(
+            rx.try_recv(),
+            Err(mpsc::TryRecvError::Disconnected),
+            "the destroy callback was dropped without a second close",
+        );
         assert_eq!(g.request(), OnClose::Close);
     }
 
@@ -344,25 +338,26 @@ mod tests {
         let g = CloseGuard::default();
         g.set_unsaved(true);
         let (tx, rx) = mpsc::channel();
-        let asked = Arc::new(Mutex::new(None));
-        let a = asked.clone();
+        let mut asked = None;
         let hold = handle_close_request(
             &g,
-            move |id| {
-                *a.lock().unwrap() = Some(id);
+            |id| {
+                // Acknowledge before the handler starts the timeout thread.
+                assert!(g.ack(id));
+                asked = Some(id);
                 true
             },
             move || tx.send(()).unwrap(),
-            SHORT,
+            Duration::ZERO,
         );
         assert!(hold);
-        let id = asked.lock().unwrap().expect("asked");
-        assert!(g.ack(id));
-        assert!(
-            rx.recv_timeout(SHORT * 5).is_err(),
-            "an acknowledged request is not closed by the timer"
+        // The timeout thread drops its sender when it exits without closing.
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Err(mpsc::RecvTimeoutError::Disconnected),
+            "the timeout finished without closing the acknowledged window",
         );
-        assert!(g.resolve(id, true));
+        assert!(g.resolve(asked.expect("asked"), true));
     }
 
     #[test]
