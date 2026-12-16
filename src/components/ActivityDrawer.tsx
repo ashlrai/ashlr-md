@@ -6,6 +6,7 @@
 
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { readErrorReason } from "../lib/errorText";
 import "../styles/activity-drawer.css";
 import {
   type MdFileInfo,
@@ -229,7 +230,9 @@ export function ActivityDrawer() {
           }
           removeFile(file.path);
         } else {
-          toast.error(`Could not open ${file.name}: ${error}`);
+          toast.error(
+            `Could not open ${file.name}: ${readErrorReason(file.path, error)}`,
+          );
         }
       });
       markAllSeen();

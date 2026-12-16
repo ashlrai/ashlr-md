@@ -21,6 +21,7 @@
  */
 
 import GithubSlugger from "github-slugger";
+import { readErrorReason } from "./errorText";
 import { smoothScrollBehavior } from "./motion";
 import { baseName } from "./path";
 import { resolveWikilink } from "./wikilink";
@@ -208,7 +209,7 @@ export async function resolveLinkTarget(
  */
 export function linkOpenError(path: string, error: string): string {
   const name = baseName(path);
-  return `Could not open the link to ${name}: ${error}`;
+  return `Could not open the link to ${name}: ${readErrorReason(path, error)}`;
 }
 
 export type ImageSource =

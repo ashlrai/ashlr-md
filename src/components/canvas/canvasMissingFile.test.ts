@@ -93,6 +93,8 @@ describe("a canvas file card whose file is gone", () => {
     expect(s.path).toBe("/v/board.canvas");
     const t = useToastStore.getState().toasts[0];
     expect(t.kind).toBe("error");
-    expect(t.message).toBe(`Could not open the link to plan.md: ${MISSING}`);
+    expect(t.message).toBe(
+      "Could not open the link to plan.md: it is not there (moved, renamed or deleted). Check where it is now, then try again.",
+    );
   });
 });

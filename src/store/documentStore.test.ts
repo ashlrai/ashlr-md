@@ -371,6 +371,27 @@ describe("documentStore", () => {
     ]);
   });
 
+  it("says why a save failed in plain words, with the next step", async () => {
+    // The toast used to end "Permission denied (os error 13)". The caller
+    // (an agent's save) still gets the reason as the backend gave it.
+    useToastStore.getState().clear();
+    readReturnsByPath();
+    const read = invokeMock.getMockImplementation();
+    const raw = "Could not save /w/a.md: Permission denied (os error 13)";
+    invokeMock.mockImplementation((cmd: string, args?: { path?: string }) =>
+      cmd === "write_markdown_file" ? Promise.reject(raw) : read?.(cmd, args),
+    );
+    await useDocumentStore.getState().openPath("/w/a.md");
+    useDocumentStore.getState().setContent("# changed\n");
+    await expect(useDocumentStore.getState().save()).resolves.toBe(raw);
+    expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
+      [
+        "error",
+        "Couldn’t save: Could not save /w/a.md: you do not have permission. Give yourself access (in a terminal: `chmod u+rw` and the file's path), then try again.",
+      ],
+    ]);
+  });
+
   it("watches a recovered tab's file, and takes it when it comes back", async () => {
     // A recovered tab was never watched: the file coming back went unseen.
     invokeMock.mockImplementation((cmd: string) =>

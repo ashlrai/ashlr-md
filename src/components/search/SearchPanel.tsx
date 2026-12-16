@@ -9,6 +9,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type FileSearchResult, searchFilesOrThrow } from "../../lib/crossSearch";
+import { errorText } from "../../lib/errorText";
 import { isDismissEscape } from "../../lib/keymap";
 import { openKeepingView } from "../../lib/openKeepingView";
 import { revealLine } from "../../lib/revealLine";
@@ -74,7 +75,7 @@ export function SearchPanel() {
         (e: unknown) => {
           if (!current) return;
           setResults([]);
-          setError(e instanceof Error ? e.message : String(e));
+          setError(errorText(e));
           setBusy(false);
         },
       );

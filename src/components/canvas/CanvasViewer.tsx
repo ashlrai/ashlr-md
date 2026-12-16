@@ -30,6 +30,7 @@ import {
 } from "../../lib/canvas";
 import { type CanvasEdit, editCanvas } from "../../lib/canvas-edit";
 import { linkOpenError } from "../../lib/docLinks";
+import { errorText } from "../../lib/errorText";
 import { isActionEnter, isDismissEscape } from "../../lib/keymap";
 import { extractSection, isImageTarget } from "../../lib/transclude";
 import { clamp } from "../../lib/values";
@@ -91,7 +92,7 @@ export function CanvasViewer({ content }: { content: string }) {
         void store.save();
         return true;
       } catch (error) {
-        toast.error(`Could not edit canvas: ${String(error)}`);
+        toast.error(`Could not edit canvas: ${errorText(error)}`);
         return false;
       }
     },
@@ -584,7 +585,9 @@ function CanvasFileNodeView({
                 void invoke("plugin:opener|reveal_item_in_dir", {
                   paths: [absPath],
                 }).catch((e: unknown) => {
-                  toast.error(`Could not show ${fileName} in its folder: ${String(e)}`);
+                  toast.error(
+                    `Could not show ${fileName} in its folder: ${errorText(e)}`,
+                  );
                 });
                 return;
               }

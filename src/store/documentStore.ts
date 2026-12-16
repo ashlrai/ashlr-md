@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { useAgentEditStore } from "../editor/agentEditMode";
+import { errorText } from "../lib/errorText";
 import {
   apply,
   type CursorPosition,
@@ -497,7 +498,7 @@ function watchFile(path: string, opts?: { quiet?: boolean }): void {
     (e) => {
       if (opts?.quiet || unwatchedPath === path) return;
       unwatchedPath = path;
-      toast.error(untagged(String(e)));
+      toast.error(errorText(untagged(String(e))));
     },
   );
 }
@@ -927,7 +928,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         return now.save(opts);
       }
       set({ error: untagged(error) });
-      toast.error(`Couldn’t save: ${untagged(error)}`);
+      toast.error(`Couldn’t save: ${errorText(untagged(error))}`);
       return untagged(error);
     }
   },
@@ -1058,7 +1059,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       toast.success(`Saved as ${fileName}`);
       return null;
     } catch (e) {
-      toast.error(`Couldn’t save: ${untagged(String(e))}`);
+      toast.error(`Couldn’t save: ${errorText(untagged(String(e)))}`);
       return untagged(String(e));
     }
   },

@@ -107,7 +107,7 @@ describe("a canvas image card's title", () => {
     const t = useToastStore.getState().toasts[0];
     expect(t.kind).toBe("error");
     expect(t.message).toBe(
-      "Could not show pic.png in its folder: No such file or directory (os error 2)",
+      "Could not show pic.png in its folder: it is not there (moved, renamed or deleted). Check where it is now, then try again.",
     );
     expect(useDocumentStore.getState().path).toBe("/v/board.canvas");
   });

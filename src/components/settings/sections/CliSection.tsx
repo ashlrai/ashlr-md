@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
+import { errorText } from "../../../lib/errorText";
 import { SpinnerIcon } from "../icons";
 import type { InstallStatus } from "../types";
 
@@ -13,8 +14,7 @@ export function CliSection() {
       const path = await invoke<string>("install_cli");
       setStatus({ kind: "ok", path });
     } catch (e) {
-      const msg = typeof e === "string" ? e : ((e as Error)?.message ?? String(e));
-      setStatus({ kind: "error", message: msg });
+      setStatus({ kind: "error", message: errorText(e) });
     }
   }
 

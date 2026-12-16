@@ -64,7 +64,9 @@ describe("a link to a missing file", () => {
     expect(s.content).toContain("[gone](gone.md)");
     const t = useToastStore.getState().toasts[0];
     expect(t.kind).toBe("error");
-    expect(t.message).toBe(`Could not open the link to gone.md: ${MISSING}`);
+    expect(t.message).toBe(
+      "Could not open the link to gone.md: it is not there (moved, renamed or deleted). Check where it is now, then try again.",
+    );
   });
 
   it("still shows a read error in place when nothing asks to keep the view", async () => {

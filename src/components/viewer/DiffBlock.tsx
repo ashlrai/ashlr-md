@@ -27,6 +27,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inLineBreaksOf, type ParsedHunk, parseDiffHunks } from "../../lib/diff";
+import { errorText } from "../../lib/errorText";
 import {
   del,
   insert,
@@ -245,7 +246,7 @@ function DiffHunkActions({
         onApplied();
       }
     } catch (e) {
-      toast.error(`Apply failed: ${String(e)}`);
+      toast.error(`Apply failed: ${errorText(e)}`);
     } finally {
       setApplying(false);
     }
@@ -278,7 +279,7 @@ function DiffHunkActions({
       toast.success("Hunk undone");
       onUndo();
     } catch (e) {
-      toast.error(`Undo failed: ${String(e)}`);
+      toast.error(`Undo failed: ${errorText(e)}`);
     }
   }, [hunk, onUndo]);
 

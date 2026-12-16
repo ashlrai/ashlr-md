@@ -25,6 +25,7 @@ import { useSettingsStore } from "../store/settingsStore";
 import { toast } from "../store/toastStore";
 import markdownCss from "../styles/markdown.css?raw";
 import themesCss from "../styles/themes.css?raw";
+import { errorText } from "./errorText";
 import { READ_VIEW_REQUIRED, ShownExportError } from "./exportErrors";
 import type { ExportProfileId, ExportTemplate } from "./exportTemplates";
 import { findProfile, findTemplate } from "./exportTemplates";
@@ -613,8 +614,8 @@ export async function exportHtml(
   try {
     await writeExportBytes(path, new TextEncoder().encode(html), dest.opts);
   } catch (e) {
-    toast.error(`Export failed: ${errMsg(e)}`);
-    throw new ShownExportError(errMsg(e));
+    toast.error(`Export failed: ${errorText(e)}`);
+    throw new ShownExportError(errorText(e));
   }
   toast.success(`Exported to ${baseName(path)}`);
   return true;
@@ -687,8 +688,8 @@ export async function exportDocx(
   try {
     await writeExportBytes(path, bytes, dest.opts);
   } catch (e) {
-    toast.error(`Export failed: ${errMsg(e)}`);
-    throw new ShownExportError(errMsg(e));
+    toast.error(`Export failed: ${errorText(e)}`);
+    throw new ShownExportError(errorText(e));
   }
   toast.success(`Exported to ${baseName(path)}`);
   return true;
@@ -1068,8 +1069,8 @@ export async function exportEpub(
   try {
     await writeExportBytes(path, bytes, dest.opts);
   } catch (e) {
-    toast.error(`Export failed: ${errMsg(e)}`);
-    throw new ShownExportError(errMsg(e));
+    toast.error(`Export failed: ${errorText(e)}`);
+    throw new ShownExportError(errorText(e));
   }
   toast.success(`Exported to ${baseName(path)}`);
   return true;
@@ -1354,8 +1355,8 @@ export async function exportWithProfile(
   try {
     await writeExportBytes(path, new TextEncoder().encode(content), dest.opts);
   } catch (e) {
-    toast.error(`Export failed: ${errMsg(e)}`);
-    throw new ShownExportError(errMsg(e));
+    toast.error(`Export failed: ${errorText(e)}`);
+    throw new ShownExportError(errorText(e));
   }
   toast.success(`Exported to ${baseName(path)}`);
   return true;
@@ -1420,11 +1421,6 @@ export async function writeExportBytes(
   const headers: Record<string, string> = { "x-export-path": encodeURIComponent(path) };
   if (opts.newFile) headers["x-export-new"] = "1";
   await invoke("write_file_bytes", bytes, { headers });
-}
-
-/** Normalise an unknown error into a user-readable string. */
-function errMsg(e: unknown): string {
-  return typeof e === "string" ? e : ((e as Error)?.message ?? String(e));
 }
 
 /** Names Windows reserves for devices, whatever the extension. */

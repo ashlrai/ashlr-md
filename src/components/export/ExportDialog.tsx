@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorText } from "../../lib/errorText";
 import {
   exportDocx,
   exportEpub,
@@ -275,8 +276,7 @@ export function ExportDialog() {
       // Auto-close after a short success pause.
       closeTimer.current = setTimeout(close, 1200);
     } catch (e) {
-      const msg = typeof e === "string" ? e : ((e as Error)?.message ?? String(e));
-      setStatus({ kind: "error", message: msg });
+      setStatus({ kind: "error", message: errorText(e) });
     }
   }
 

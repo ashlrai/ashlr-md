@@ -12,11 +12,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import {
-  exportErrorText,
-  READ_VIEW_REQUIRED,
-  ShownExportError,
-} from "../../lib/exportErrors";
+import { errorText } from "../../lib/errorText";
+import { READ_VIEW_REQUIRED, ShownExportError } from "../../lib/exportErrors";
 import { exportTitle } from "../../lib/exportName";
 import { useDocumentStore } from "../../store/documentStore";
 import { toast } from "../../store/toastStore";
@@ -74,7 +71,7 @@ export function handleExportPayload(): Promise<UnlistenFn> {
         }
         await replyToExport(editId, null);
       } catch (err) {
-        const errStr = exportErrorText(err);
+        const errStr = errorText(err);
         // A failed write was toasted by the export already.
         if (!(err instanceof ShownExportError))
           toast.error(`MCP export failed: ${errStr}`);

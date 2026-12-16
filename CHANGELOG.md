@@ -22,6 +22,7 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 - Release provenance accepts the pre-rename CI typecheck job name only for historical QA of an earlier release (the v0.5.0 native probes). Qualifying a new release still requires the current job name. ([#2223](https://github.com/ashlrai/ashlr-md/pull/2223), [#2226](https://github.com/ashlrai/ashlr-md/pull/2226))
 - A failed release assembly preparation logs why it failed (a fixed validation message, HTTP status, exit code or exception class) without echoing paths, URLs or tokens. ([#2225](https://github.com/ashlrai/ashlr-md/pull/2225))
 - `scripts/setup.sh` and `scripts/install.sh` stop with an install hint when `cargo` is missing, not only `rustc`. ([#2230](https://github.com/ashlrai/ashlr-md/pull/2230))
+- A file the app cannot open, save, export to or paste an image beside says why in plain words and what to do next, where it used to show the operating system's text (`No such file or directory (os error 2)`): the file is gone, you have no permission (`chmod u+rw`), macOS has not allowed the folder (System Settings > Privacy & Security > Files and Folders), the disk is full or read-only, the path is a folder, or another app has it locked. A toast for a file that cannot be opened no longer says "Could not open" and "Could not read" both.
 
 ### Changed
 

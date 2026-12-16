@@ -121,6 +121,16 @@ describe("ExportDialog", () => {
     expect(useUiStore.getState().exportOpen).toBe(false);
   });
 
+  it("says a read-only disk in plain words, with the next step", async () => {
+    exportHtml.mockRejectedValueOnce(
+      "Could not save /Volumes/cd/a.html: Read-only file system (os error 30)",
+    );
+    await clickHtml();
+    expect(status()).toContain(
+      "Could not save /Volumes/cd/a.html: the disk or folder is read-only. Save to another folder instead.",
+    );
+  });
+
   it("does not close a dialog opened again during the success pause", async () => {
     exportHtml.mockResolvedValue(true);
     await clickHtml();
