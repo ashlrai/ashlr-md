@@ -30,7 +30,7 @@ import {
   prevSnippetField,
   snippetCompletion,
 } from "@codemirror/autocomplete";
-import { type Extension, StateEffect } from "@codemirror/state";
+import type { Extension } from "@codemirror/state";
 import { type EditorView, keymap } from "@codemirror/view";
 import { markdownLines } from "./outline";
 import { splitRow } from "./tableEditor";
@@ -487,9 +487,3 @@ export function buildSnippetExtension(
     tableRowKeymap(),
   ];
 }
-
-// ---------------------------------------------------------------------------
-// Exported helpers for testing
-// ---------------------------------------------------------------------------
-
-export { nextSnippetField, prevSnippetField, StateEffect };

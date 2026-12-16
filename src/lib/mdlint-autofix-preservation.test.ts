@@ -1,11 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  clearLintHistory,
-  fixAllViolations,
-  getLintHistory,
-} from "../components/LinterToast";
-import {
   applyAllFixes,
   applyFix,
   BUILTIN_RULES,
@@ -90,7 +85,6 @@ describe("autofix preservation guide", () => {
   });
 
   it("shows Fix all preserving both image sources", () => {
-    clearLintHistory();
     const before = example("combined before");
     const expected = example("combined after");
     expect(before).toBe(
@@ -110,18 +104,12 @@ describe("autofix preservation guide", () => {
       "missing-alt-text",
       "invalid-link-target",
     ]);
-    const after = fixAllViolations(before, violations);
+    const after = applyAllFixes(before, violations);
     expect(after).toBe(expected);
-    const history = [...getLintHistory()];
-    expect(history.map(({ ruleId }) => ruleId)).toEqual([
-      "missing-alt-text",
-      "invalid-link-target",
-    ]);
 
-    // A second Fix all pass must leave both the text and the fix history alone.
+    // A second Fix all pass must leave the text alone.
     const remaining = lintDocument(after, { rules });
     expect(remaining).toEqual([]);
-    expect(fixAllViolations(after, remaining)).toBe(after);
-    expect(getLintHistory()).toEqual(history);
+    expect(applyAllFixes(after, remaining)).toBe(after);
   });
 });

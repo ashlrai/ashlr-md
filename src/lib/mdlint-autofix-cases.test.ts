@@ -1,9 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import {
-  clearLintHistory,
-  fixAllViolations,
-  getLintHistory,
-} from "../components/LinterToast";
+import { describe, expect, it } from "vitest";
 import {
   applyAllFixes,
   applyFix,
@@ -86,8 +81,6 @@ describe("invalid link autofix regression cases", () => {
 });
 
 describe("Fix all at EOF", () => {
-  beforeEach(() => clearLintHistory());
-
   it("repairs an invalid link at EOF without adding a trailing newline", () => {
     const doc = "First line.\nRead [docs](./guide.md), then [draft](#)";
     const rules = [ruleInvalidLinkTarget];
@@ -95,13 +88,10 @@ describe("Fix all at EOF", () => {
 
     expect(violations).toHaveLength(1);
     expect(violations[0].ruleId).toBe("invalid-link-target");
-    const fixed = fixAllViolations(doc, violations);
+    const fixed = applyAllFixes(doc, violations);
     expect(fixed).toBe("First line.\nRead [docs](./guide.md), then [draft](TODO)");
     expect(fixed.endsWith("\n")).toBe(false);
     expect(lintDocument(fixed, { rules })).toEqual([]);
-    expect(getLintHistory().map((entry) => entry.ruleId)).toEqual([
-      "invalid-link-target",
-    ]);
   });
 });
 

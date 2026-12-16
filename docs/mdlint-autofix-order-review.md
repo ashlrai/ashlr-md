@@ -7,9 +7,9 @@
 
 These examples record the inputs and exact outputs asserted in
 [mdlint-autofix.test.ts](../src/lib/mdlint-autofix.test.ts). They describe the listed test cases, not a
-general ordering guarantee. A violation order, the order in which edits are applied, and the order in fix
-history are separate observations; none of them is a contract for rule priority, reporting order, or fix
-application order. Code blocks include a final newline.
+general ordering guarantee. A violation order and the order in which edits are applied are separate
+observations; neither is a contract for rule priority, reporting order, or fix application order.
+Code blocks include a final newline.
 
 The first sections show exact inputs and outputs. [Other tested cases](#other-tested-cases) lists further
 mixed-rule tests without examples, and [Open questions](#open-questions) records what the tests leave
@@ -102,9 +102,9 @@ See ![TODO: describe image](chart.png) and [draft](TODO).
 
 ## Fix all and offsets
 
-In “Fix all applies every fix without corrupting later offsets”, `fixAllViolations` produces the output below
-and records `missing-alt-text` then `invalid-link-target` in the fix history. This is the asserted history
-order for this example; it does not by itself establish the order in which the edits run.
+In “Fix all applies every fix without corrupting later offsets”, `applyAllFixes` produces the output below
+for violations reported as `missing-alt-text` then `invalid-link-target`; that is the asserted order for
+this example, and does not by itself establish the order in which the edits run.
 
 Input:
 
@@ -137,10 +137,10 @@ These mixed-rule cases in the same file have no example above. Each entry names 
   the name, the assertions establish only that a batch and an image-then-link
   sequence each leave no violations for that input. They do not compare the
   resulting strings, or test the reverse sequence.
-- <!-- case: does not change text or record another fix on a second pass for an invalid href -->
-  `does not change text or record another fix on a second pass for an invalid href`:
-  Fix all records link then trailing-space fixes, leaves an orphaned-heading
-  warning, and adds no history on a second pass.
+- <!-- case: does not change text on a second pass for an invalid href -->
+  `does not change text on a second pass for an invalid href`: Fix all applies
+  link then trailing-space fixes, leaves an orphaned-heading warning, and a
+  second pass changes nothing.
 
 ## Open questions
 
@@ -160,9 +160,6 @@ link inputs.
 3. When violations start at the same position, what should determine their
    report order and their priority for application? Should that depend on rule
    registration order or range length?
-4. Should Fix all history describe every offered fix, only edits actually
-   applied, or something else when fixes overlap? What should its order be
-   when input violations are reordered?
-5. Should callers repeat lint and fix automatically until no more fixes apply,
+4. Should callers repeat lint and fix automatically until no more fixes apply,
    and if so how should they detect cycles or decide when to stop while
    retaining unfixable warnings?
