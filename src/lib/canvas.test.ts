@@ -103,21 +103,35 @@ describe("parseCanvas", () => {
     expect(edge.label).toBe("edge");
   });
 
-  it("returns ok:false for invalid JSON", () => {
+  it("returns ok:false for invalid JSON with the fix", () => {
     const result = parseCanvas("{not json}");
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toMatch(/Invalid JSON/);
+    if (!result.ok) {
+      expect(result.error).toMatch(/not valid JSON/);
+      expect(result.error).toContain('"nodes" and "edges"');
+      expect(result.error).toMatch(/fix/i);
+    }
   });
 
-  it("returns ok:false for JSON array at top level", () => {
+  it("returns ok:false for JSON array at top level, naming what it found", () => {
     const result = parseCanvas("[]");
     expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toContain("an array");
+      expect(result.error).toContain('"nodes" and "edges"');
+    }
   });
 
-  it("returns ok:false for JSON primitive at top level", () => {
-    expect(parseCanvas("null").ok).toBe(false);
-    expect(parseCanvas('"string"').ok).toBe(false);
-    expect(parseCanvas("42").ok).toBe(false);
+  it("returns ok:false for JSON primitive at top level, naming what it found", () => {
+    for (const [raw, kind] of [
+      ["null", "null"],
+      ['"string"', "a string"],
+      ["42", "a number"],
+    ] as const) {
+      const result = parseCanvas(raw);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error).toContain(kind);
+    }
   });
 
   it("coerces missing nodes/edges to empty arrays", () => {

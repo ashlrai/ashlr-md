@@ -34,7 +34,7 @@ function Get-AshlrReleaseInstaller {
   } elseif ($msi.Count -eq 1) {
     $chosen = $msi[0]
   } else {
-    throw "The latest release has no single Windows installer. Found $($exe.Count) setup.exe and $($msi.Count) msi assets."
+    throw "The latest release has no single Windows installer (found $($exe.Count) setup.exe and $($msi.Count) msi assets). Download it yourself: https://github.com/$Repo/releases/latest"
   }
   $url = [string]$chosen.browser_download_url
   if ($url -notlike 'https://*') {
@@ -60,7 +60,7 @@ function Test-AshlrDownloadUrl {
   }
   $probe = Invoke-WebRequest -Uri $Url -Headers @{ Range = 'bytes=0-0' } -MaximumRedirection 5
   if ($probe.StatusCode -ne 200 -and $probe.StatusCode -ne 206) {
-    throw "Download URL returned HTTP $($probe.StatusCode)."
+    throw "Download URL returned HTTP $($probe.StatusCode): $Url. Check the asset still exists under the repo's releases page."
   }
 }
 
@@ -75,7 +75,7 @@ function Install-AshlrRelease {
     $proc = Start-Process -FilePath $dest -ArgumentList '/S' -Wait -PassThru
   }
   if ($null -eq $proc.ExitCode -or $proc.ExitCode -ne 0) {
-    throw "The installer exited $($proc.ExitCode)."
+    throw "The installer exited $($proc.ExitCode). Run it by hand to see why it failed: $dest"
   }
   Write-Host "Installation complete."
 }

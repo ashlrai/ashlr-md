@@ -49,4 +49,22 @@ describe("MermaidBlock", () => {
     expect(host.querySelector(".mermaid-block--loading")).toBeNull();
     expect(host.querySelector(".mermaid-block rect")).not.toBeNull();
   });
+
+  it("shows the failure and a fix hint when the diagram cannot be drawn", async () => {
+    // Mermaid's own message can stop at "Parse error on line 2"; the block
+    // adds the step that fixes it.
+    const mermaid = (await import("mermaid")).default;
+    vi.mocked(mermaid.render).mockRejectedValueOnce(new Error("Parse error on line 2"));
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () =>
+      root.render(createElement(MermaidBlock, { code: "graph TD; A-->" })),
+    );
+    await act(async () => {
+      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    });
+    const error = host.querySelector(".mermaid-error");
+    expect(error?.textContent).toContain("Parse error on line 2");
+    expect(error?.textContent).toContain("Check the mermaid code block's syntax");
+  });
 });

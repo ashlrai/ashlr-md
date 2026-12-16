@@ -7,6 +7,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { errorText } from "../../lib/errorText";
 import { useDocumentStore } from "../../store/documentStore";
 import { useUiStore } from "../../store/uiStore";
 import type { OpenPayload, PresentPayload } from "./types";
@@ -64,7 +65,7 @@ export function handleOpen(): Promise<UnlistenFn> {
         useDocumentStore.getState().setViewMode(mode);
       }
     } catch (err) {
-      error = `Opening ${path} failed in app: ${String(err)}`;
+      error = `Opening ${path} failed in app: ${errorText(err)}`;
     }
     await replyToAgent(editId, error, "mcp://open");
   });
@@ -87,7 +88,7 @@ export function handlePresent(): Promise<UnlistenFn> {
         useUiStore.getState().openZen();
       }
     } catch (err) {
-      error = `Presenting failed in app: ${String(err)}`;
+      error = `Presenting failed in app: ${errorText(err)}`;
     }
     await replyToAgent(editId, error, "mcp://present");
   });
