@@ -67,10 +67,8 @@ const sorted = (xs: string[]) => [...xs].sort();
 
 // ── Source of truth ───────────────────────────────────────────────────────────
 
-const tools = all(
-  /ToolDef \{\s*name: "([a-z_]+)"/g,
-  rustBody(mcpLib, "pub fn tool_registry()"),
-);
+const toolRegistry = rustBody(mcpLib, "fn build_tool_registry()");
+const tools = all(/ToolDef \{\s*name: "([a-z_]+)"/g, toolRegistry);
 const prompts = all(
   /\{ "name": "([a-z_]+)"/g,
   rustBody(mcpLib, "pub fn prompts_list()"),
@@ -159,8 +157,7 @@ describe(`doc facts: ${AGENTS}`, () => {
   });
 
   it("lists the destructive tools last in tools/list", () => {
-    const registry = rustBody(mcpLib, "pub fn tool_registry()");
-    const tiers = all(/tier: ToolTier::([A-Za-z]+)/g, registry);
+    const tiers = all(/tier: ToolTier::([A-Za-z]+)/g, toolRegistry);
     expect(tiers.length).toBe(tools.length);
     const first = tiers.indexOf("Destructive");
     expect(first).toBeGreaterThan(0);
@@ -191,7 +188,7 @@ describe(`doc facts: ${AGENTS}`, () => {
       ).toContain(msg);
     }
     for (const tool of ["edit_document", "stream_edit", "stream_edit_apply"]) {
-      const desc = rustBody(mcpLib, "pub fn tool_registry()").match(
+      const desc = toolRegistry.match(
         new RegExp(`name: "${tool}",\\s*description: "((?:[^"\\\\]|\\\\[\\s\\S])*)"`),
       )?.[1];
       // A `\` line continuation in the Rust literal joins its lines with

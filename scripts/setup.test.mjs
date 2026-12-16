@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -7,6 +7,12 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+
+test('the root lockfile uses the format supported by the guardian on Bun 1.1.42', () => {
+  const lock = readFileSync(join(root, 'bun.lock'), 'utf8');
+  const version = /^\s*"lockfileVersion"\s*:\s*(\d+)\s*,/m.exec(lock)?.[1];
+  assert.equal(version, '0');
+});
 
 function bash(script, env) {
   return spawnSync('bash', ['--noprofile', '--norc', '-c', script], {
