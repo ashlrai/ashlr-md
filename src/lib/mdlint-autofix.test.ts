@@ -333,6 +333,25 @@ describe("invalid link at the end of a document without a final newline", () => 
     expect(fixed).toBe(expected);
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
+
+  it.each(["\n", "\r\n"])("fixes the link ending a wrapped task (%j)", (newline) => {
+    const prefix = [
+      "- Release checklist",
+      "  - [x] Read [draft](./draft.md)",
+      "  - [ ] Review changes before publishing",
+      "    and update ",
+    ].join(newline);
+    const doc = `${prefix}[draft](?)`;
+    const expected = `${prefix}[draft](TODO)`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range?.to.offset).toBe(doc.length);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
 });
 
 describe("invalid link in a table cell", () => {
