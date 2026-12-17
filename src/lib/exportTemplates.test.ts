@@ -170,7 +170,9 @@ describe("validateTemplateCss", () => {
   it("rejects CSS containing a <script> opening tag", () => {
     const result = validateTemplateCss("body {} <script>alert(1)</script>");
     expect(result).not.toBeNull();
-    expect(result).toMatch(/script/i);
+    expect(result).toMatch(
+      /Could not save template:.*<script>.*Remove the <script> tag/i,
+    );
   });
 
   it("rejects CSS containing </script> close tag", () => {
@@ -179,7 +181,8 @@ describe("validateTemplateCss", () => {
   });
 
   it("rejects CSS that would close the style element", () => {
-    expect(validateTemplateCss("body{} </STYLE><b>x</b>")).toMatch(/style/i);
+    const result = validateTemplateCss("body{} </STYLE><b>x</b>");
+    expect(result).toMatch(/Could not save template:.*<\/style>.*Remove <\/style>/i);
   });
 
   it("is case-insensitive for <script> detection", () => {
@@ -190,7 +193,9 @@ describe("validateTemplateCss", () => {
   it("rejects CSS with javascript: URIs", () => {
     const result = validateTemplateCss("a { content: javascript:void(0) }");
     expect(result).not.toBeNull();
-    expect(result).toMatch(/javascript/i);
+    expect(result).toMatch(
+      /Could not save template:.*javascript:.*Remove javascript:/i,
+    );
   });
 
   it("is case-insensitive for javascript: detection", () => {
@@ -201,7 +206,7 @@ describe("validateTemplateCss", () => {
   it("rejects @import url(http://…) to preserve offline integrity", () => {
     const result = validateTemplateCss("@import url('http://example.com/style.css');");
     expect(result).not.toBeNull();
-    expect(result).toMatch(/external|URL/i);
+    expect(result).toMatch(/Could not save template:.*external.*Remove the @import/i);
   });
 
   it("rejects @import url(https://…)", () => {

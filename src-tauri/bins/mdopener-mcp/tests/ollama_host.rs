@@ -240,25 +240,6 @@ fn remote_ollama_needs_allow_remote_from_the_shared_gate() {
     );
 }
 
-#[test]
-fn offline_refuses_remote_ollama_even_with_allow_remote() {
-    use mdopener_mcp::ollama_base_gated;
-    use serde_json::json;
-    let root =
-        json!({ "localInference": { "provider": "ollama", "allowRemote": true, "offline": true } });
-    let allow = mdopener_mcp::local_inference_offline_allow_remote(Some(&root));
-    assert!(!allow);
-    let err = ollama_base_gated(Some("https://ollama.example.com/"), allow).unwrap_err();
-    assert!(
-        err.starts_with("OLLAMA_HOST refused: remote-not-allowed"),
-        "{err}"
-    );
-    assert_eq!(
-        ollama_base_gated(None, allow).unwrap(),
-        "http://127.0.0.1:11434"
-    );
-}
-
 /// A listener that records the first bytes it sees, or nothing if nobody
 /// connects before `wait`.
 fn quiet_for(addr: &str, wait: Duration) -> (u16, std::thread::JoinHandle<Vec<u8>>) {

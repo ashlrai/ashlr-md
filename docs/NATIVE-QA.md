@@ -1,8 +1,16 @@
-# Original MD 0.5 Windows qualification
+# Original MD 0.5 native qualification
+
+Two non-required workflows run the original 0.5.0 release artifacts on hosted
+runners: `native-qa-windows.yml` on Windows and `native-qa.yml` on Linux. Both
+run on every push to `main`, when a release is published, and on manual
+dispatch. Neither promotes a release. Windows comes first; the
+[Linux probe](#linux-probe) is the last section.
+
+## Windows qualification
 
 The owner approved this bounded Windows install, synthetic document probe, and uninstall job on 2026-11-02. It started as a manual job; `native-qa-windows.yml` now also runs on every push to `main` and when a release is published, besides `workflow_dispatch`. It is not a release promotion, update, notarization, or Windows trust certification.
 
-## Fixed inputs and evidence
+### Fixed inputs and evidence
 
 The separate `native-qa-windows.yml` workflow uses a standard public `windows-2022` runner, with job-only `contents: read` and `actions: read`. The existing Linux job remains unchanged. No input selects arbitrary source, run, URL, installer or command. Original source is `721b976149ad402cac56205f28bf253603f76535`, release run is `41362219024`, and the original Windows ZIP artifact is `13105824003`.
 
@@ -10,7 +18,7 @@ Preparation reuses the reviewed bounded, fixed-repository metadata API and four-
 
 The preparation token exists only in its step, with no display or application process. The later worker receives an explicit environment allowlist and synthetic HOME, USERPROFILE, APPDATA, LOCALAPPDATA and temporary-directory environment values. Windows KnownFolder API consumers may still use the actual runner profile: the disposable hosted account, not environment variables alone, is the state-isolation boundary. Staging inherits the trusted disposable runner user's Windows ACL; POSIX mode bits are not represented as Windows access control, and this is not a hostile same-user sandbox. Reparse paths and existing staging are rejected. No credentials or personal documents are inputs.
 
-## Installer and native probe
+### Installer and native probe
 
 The original Tauri CLI 2.11.2 configuration has no Windows installer override; its default NSIS mode is current-user. The runner must have no existing Ashlr MD uninstall registration. `/S /NS /D=<owned path>` runs the normal silent installer without shortcuts or autorun. The final `/D=` path is deliberately unquoted as required by NSIS. No `/NCRC`, elevation, policy change, UAC or SmartScreen bypass is used. An unexpected prompt or security denial is a failure, not permission to suppress it.
 
@@ -20,13 +28,13 @@ The worker joins a non-inherited Windows Job Object with kill-on-close before sp
 
 The application receives the real synthetic Markdown file through startup arguments. The same Linux-qualified read-only DOM script checks the exact heading and Unicode paragraph inside `article.reading-surface`, excluding only its heading-link button from a cloned heading. It does not inject document content or invoke private app internals. The file must remain unchanged. At most bounded synthetic DOM fields and an 8 KiB driver-log tail are printed on failure.
 
-## Cleanup and limits
+### Cleanup and limits
 
 Uninstall runs in the worker's `finally` block and again if needed in an always-run cleanup step under a separate 90-second owned-job bound. `/S _?=<owned install path>` avoids the uninstaller's copy-and-relaunch behavior. Success requires the app executable and uninstall registration to be absent; the remaining uninstaller may then be removed with owned staging. Failed uninstall leaves evidence and fails the job rather than claiming cleanup. Abrupt runner loss is ultimately contained by disposal of the hosted VM, not a claimed successful uninstaller run.
 
 Preparation reads the stable updater feed (`releases/latest/download/latest.json` on github.com, not the rate-limited API) and requires a plain `X.Y.Z` version that is not the probed 0.5.0. Stable may advance; the invariant is that the original was never promoted to stable. The app's read-only update check is permitted; no update dialog is accepted, feed changed, package promoted or provider action requested. This job does not establish MSI behavior, SmartScreen reputation, Authenticode trust, macOS behavior, file-association interactions, upgrade/rollback, or successful Windows execution before the actual run completes. Standard public-runner compute is free; no larger runner, paid service, artifact upload or cache is introduced.
 
-## Sources
+### Sources
 
 - [Tauri external WebDriver setup](https://v2.tauri.app/develop/tests/webdriver/manual-setup/)
 - [Microsoft WebView2 WebDriver matching](https://learn.microsoft.com/en-us/microsoft-edge/webview2/how-to/webdriver)
@@ -36,7 +44,7 @@ Preparation reads the stable updater feed (`releases/latest/download/latest.json
 - [Windows Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
 - [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
 
-## Pinned compatibility fallback
+### Pinned compatibility fallback
 
 The observed hosted machine has WebView2 `131.0.2903.86` while its bundled
 EdgeDriver is `156.0.4314.42`. The token-free preflight may download only
@@ -69,7 +77,7 @@ output; it only warms cold machine CTL/chain caches so the pinned check is
 usually local, is never consulted, and is always terminated before provisioning
 returns. The pinned driver's own full verification and its bound are unchanged.
 
-## Failure diagnostics
+### Failure diagnostics
 
 A failed phase also prints one hosted-runner `::error` annotation, so the reason is
 readable from the run page and the check-run annotations API without the job log
@@ -120,7 +128,7 @@ logged. A missing or ambiguous observation is reported as unavailable, not proof
 that the app received its file. The exact startup content oracle remains unchanged;
 no second launch, UI bypass or application IPC injection substitutes for it.
 
-## Distinct real Open-file UI scenario
+### Distinct real Open-file UI scenario
 
 Run 41404877693 passed installation, original PE identity, native window launch,
 uninstall and staging cleanup, but the startup fixture was not opened. The optional
@@ -180,7 +188,7 @@ References: [WebDriver Element Click](https://www.w3.org/TR/webdriver/#element-c
 [ValuePattern](https://learn.microsoft.com/en-us/dotnet/api/system.windows.automation.valuepattern.setvalue),
 [InvokePattern](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/invoke-a-control-using-ui-automation).
 
-### One bounded dialog-identity observation
+#### One bounded dialog-identity observation
 
 Run 41407111469 passed UIA assembly preflight, but the real Open attempt stopped
 in the dialog-identification phase before filename or confirmation. That phase
@@ -230,7 +238,7 @@ The same run's always-run cleanup step succeeded. Its read-only AppData and Desk
 messages describe recovered WinError 5 removal attempts, covered by the existing
 single-retry tests, rather than an additional cleanup failure.
 
-## Current result
+### Current result
 
 Every run since 2026-11-18 has passed. The last failure, run 44391808816,
 stopped at "Prepare and verify original artifacts": the unauthenticated
@@ -244,3 +252,27 @@ run 44652172121 it logs a warning that the CLI startup scenario failed, then
 CLI startup remains failed.` So the real Open-file scenario is qualified on a
 hosted runner. The original 0.5.0 app still does not show its startup fixture,
 and the probe reports that as a warning annotation, not a job failure.
+
+## Linux probe
+
+`native-qa.yml` is a fixed-input qualification of original release run 41362219024, source `721b976149ad402cac56205f28bf253603f76535` (tag `v0.5.0`). It is not an installer/updater test or a release-readiness claim. The owner approved adding and running this read-only artifact-access job as a manual job on 2026-11-02; it now uses the same triggers as the Windows job, with the same read-only permissions. The approval does not authorize release promotion, write permissions or other test targets.
+
+### Approved scope
+
+One standard public GitHub-hosted ubuntu-22.04 QA job using the existing ephemeral GITHUB_TOKEN with **contents:read and actions:read only**, to retrieve original MD 0.5 Actions artifacts and run a bounded Linux AppImage/WebView smoke. No new credential, write permission, paid/larger runner, release/upload/feed change, user machine or provider action. Existing CI permissions remain unchanged.
+
+A new run needs explicit cross-run read access (`actions: read`) to retrieve the original ZIPs; the release gate's own `actions: read` is not inherited by another job. Do not embed signed URLs, transfer connector credentials, publish assets early or recreate credentials to avoid that approval.
+
+### What it does
+
+All four original ZIPs are read (~368 MB) so the existing authoritative four-leg provenance verifier is reused without relaxing its contract. ZIP API sizes/digests, exact tag/run/SHA/jobs/full CI and source public key are checked. Because 0.5.0 is a long-published, superseded release, the verifier's publish-time replay/downgrade check is turned off for this job only (`check_release_state=False` in `scripts/native-qa.py`). Only the named Linux AppImage/signature are materialized, without extracting archive paths. Its known qualified SHA256 and cryptographic updater signature must match before execution. Only the Linux updater signature is reverified in this probe; checking four ZIPs/provenance is not a fresh check of all four payload signatures. It executes that original AppImage, not a rebuild or extracted substitute. A standard external tauri-driver session must expose actual heading/Unicode paragraph DOM from the synthetic argv file. Failure/timeout remains failure; no sandbox-disable or FUSE fallback. The driver/application process group is cleaned up and temporary files removed.
+
+Fresh HOME/XDG/private DBus and an allowlisted app environment exclude CI tokens, provider keys and endpoint overrides. No external-image/link fixture or watched folder is configured. The app's ordinary public update metadata GET is permitted. The Linux job does not check which version the stable feed names (stable has advanced past 0.5.0, so the app may see a newer version); no Install dialog is accepted. Provider detection may GET local Ollama metadata; no generation is requested. Default indexing is off and activation/metrics state stays local. No OS firewall, TLS, proxy, Gatekeeper, CSP or signature policy changes. Authenticated preparation runs in its own workflow step and exits before the later token-free DBus/Xvfb/probe step starts. The probe refuses a token in its environment. This is not a hostile-code sandbox against the same runner UID or GitHub runner service. Fixed private staging is exclusively created; preparation publishes its path before verification so the always-cleanup step removes failed preparation too. A collision never receives an ownership output and is not removed.
+
+### Pins and limits
+
+Actions use existing repository commit pins; Rust 1.99.1, Python 3.12.14, tauri-driver 2.1.0 with its packaged lock, and the existing locked signature verifier. No JS/Python third-party dependency added. System packages follow Ubuntu 22.04's signed security repositories and their actual versions are printed; **these OS package versions are not hard-pinned/reproducible**, and no claim otherwise is made. Native probe is 120 seconds, workflow 20 minutes. No cache or artifact upload; small output remains job logs.
+
+The synthetic tests in `scripts/test-native-qa.py` verify oracle rejection, environment cleanup, ZIP/path safety and cleanup on fake-driver success/failure; they are not GUI evidence. The GUI evidence is the hosted job, which passes on `main`. Installing/uninstalling on Linux, actual updates/rollback, macOS trust/notarization and instrumented WKWebView tests remain separate.
+
+Sources: [download-artifact across runs](https://github.com/actions/download-artifact#download-artifacts-from-other-workflow-runs-or-repositories), [Tauri WebDriver setup](https://v2.tauri.app/develop/tests/webdriver/manual-setup/), [Tauri WebDriver in CI](https://v2.tauri.app/develop/tests/webdriver/ci/), [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).

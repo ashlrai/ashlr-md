@@ -723,6 +723,28 @@ describe("exportDocx", () => {
     expect(call![1]).toBeInstanceOf(Uint8Array);
   });
 
+  it("keeps the captured document's metadata while choosing a Word destination", async () => {
+    const convert = vi.fn().mockResolvedValue(new Blob(["DOCX"]));
+    vi.doMock("html-to-docx", () => ({ default: convert }));
+    let content = "---\ntitle: First\nauthor: Ada\nlang: fr\n---\n";
+    saveMock.mockImplementationOnce(async () => {
+      content = "# Another document";
+      return "/out/first.docx";
+    });
+    await mockDocGetState.withImplementation(
+      () => ({ path: null, fileName: null, content }),
+      async () => {
+        const { exportDocx } = await import("./export");
+        await exportDocx("First draft");
+      },
+    );
+    expect(convert.mock.calls[0][2]).toMatchObject({
+      title: "First",
+      creator: "Ada",
+      lang: "fr",
+    });
+  });
+
   it("sends any file name as an ASCII header the backend decodes", async () => {
     vi.doMock("html-to-docx", () => ({
       default: vi.fn().mockResolvedValue(new Blob(["x"])),
@@ -812,8 +834,7 @@ describe("exportPdf", () => {
         // Trigger onload on next tick.
         setTimeout(() => {
           if (typeof iframe.onload === "function") {
-            // biome-ignore lint/suspicious/noExplicitAny: test helper
-            (iframe.onload as any)();
+            iframe.onload(new Event("load"));
           }
         }, 0);
         return result;
@@ -947,7 +968,9 @@ describe("exportPdf", () => {
       return iframe;
     });
 
-    await expect(exportPdf("No doc")).rejects.toMatch("print frame");
+    await expect(exportPdf("No doc")).rejects.toMatch(
+      /print frame.*export as HTML and print from your browser/,
+    );
     vi.restoreAllMocks();
   });
 });
@@ -1341,10 +1364,9 @@ describe("buildExportHtml — notion-html profile", () => {
     expect(html).not.toContain("Document Title");
   });
 
-  it("throws for an unknown profile id", () => {
-    // biome-ignore lint/suspicious/noExplicitAny: testing bad input
-    expect(() => buildExportHtml("bad-profile" as any)).toThrow(
-      /Unknown export profile/,
+  it("throws for an unknown profile id and lists valid choices", () => {
+    expect(() => buildExportHtml("bad-profile" as ExportProfileId)).toThrow(
+      /Unknown export profile: "bad-profile"\. Choose one of: .*notion-html.*slack-html.*email-html/,
     );
   });
 });
@@ -1699,10 +1721,9 @@ describe("exportWithProfile", () => {
   });
 
   it("throws for unknown profile id", async () => {
-    // biome-ignore lint/suspicious/noExplicitAny: testing bad input
-    await expect(exportWithProfile("bad-profile" as any, "X")).rejects.toMatch(
-      /Unknown export profile/,
-    );
+    await expect(
+      exportWithProfile("bad-profile" as ExportProfileId, "X"),
+    ).rejects.toMatch(/Unknown export profile/);
   });
 
   it("names the page's language by the front matter's lang, else en", async () => {
@@ -2041,8 +2062,11 @@ describe("exportEpub", () => {
   it("hands epub-gen-memory images it can fetch under the app's CSP", async () => {
     // The app's connect-src refuses data: URLs and the web, as here.
     const realFetch = globalThis.fetch;
-    const blocked = vi.fn(() => Promise.reject(new TypeError("CSP: connect-src")));
-    globalThis.fetch = blocked as unknown as typeof fetch;
+    const blocked = Object.assign(
+      vi.fn<typeof fetch>(() => Promise.reject(new TypeError("CSP: connect-src"))),
+      realFetch,
+    );
+    globalThis.fetch = blocked;
     document.body.innerHTML = "";
     setupEpubDom(
       `<h1>Pictures</h1>
@@ -2090,12 +2114,65 @@ describe("exportEpub", () => {
     }
   });
 
+  it.each([
+    false,
+    true,
+  ])("isolates overlapping books' images (first export fails: %s)", async (failFirst) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const realFetch = globalThis.fetch;
+    const offline = Object.assign(
+      vi.fn<typeof fetch>().mockRejectedValue(new Error("offline")),
+      realFetch,
+    );
+    const gen = vi.fn(async ({ title }: { title: string }, chapters: EpubChapter[]) => {
+      await gate;
+      const page = new DOMParser().parseFromString(chapters[0].content, "text/html");
+      const url = page.querySelector("img")!.getAttribute("src")!;
+      const image = await (await fetch(url)).blob();
+      expect(await image.text()).toBe(title);
+      if (failFirst && title === "First") throw new Error("generation failed");
+      return new Blob(["EPUB"]);
+    });
+    vi.doMock("epub-gen-memory", () => ({ default: gen }));
+    globalThis.fetch = offline;
+    try {
+      const { exportEpub: fresh } = await import("./export");
+      const start = (name: string) => {
+        document.body.innerHTML = "";
+        setupEpubDom(`<img src="data:image/png,${name}">`);
+        return fresh(name);
+      };
+      const first = start("First");
+      await vi.waitFor(() => expect(gen).toHaveBeenCalledTimes(1));
+      const second = start("Second");
+      await vi.waitFor(() => expect(saveMock).toHaveBeenCalledTimes(2));
+      release();
+      const results = await Promise.allSettled([first, second]);
+      expect(results[0]).toEqual(
+        failFirst
+          ? { status: "rejected", reason: new Error("generation failed") }
+          : { status: "fulfilled", value: true },
+      );
+      expect(results[1]).toEqual({ status: "fulfilled", value: true });
+      expect(offline).not.toHaveBeenCalled();
+      expect(globalThis.fetch).toBe(offline);
+    } finally {
+      release();
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it("throws when epub-gen-memory is not installed", async () => {
     vi.doMock("epub-gen-memory", () => {
       throw new Error("module not found");
     });
     const { exportEpub: fresh } = await import("./export");
-    await expect(fresh("Missing")).rejects.toMatch("epub-gen-memory is not installed");
+    await expect(fresh("Missing")).rejects.toMatch(
+      /Could not export to EPUB: epub-gen-memory is not installed.*bun install --frozen-lockfile --ignore-scripts/,
+    );
     vi.resetModules();
   });
 
@@ -2145,6 +2222,37 @@ describe("exportEpub", () => {
     const call = invokeMock.mock.calls.find((c) => c[0] === "write_file_bytes");
     expect(call).toBeDefined();
     expect(call![1]).toBeInstanceOf(Uint8Array);
+  });
+
+  it("preserves byteOffset and byteLength for Uint8Array views from epub-gen-memory", async () => {
+    const backing = new Uint8Array([0, 1, 80, 75, 3, 4, 9, 9]);
+    const slice = backing.subarray(2, 6);
+    vi.doMock("epub-gen-memory", () => ({ default: vi.fn().mockResolvedValue(slice) }));
+
+    const { exportEpub: fresh } = await import("./export");
+    await fresh("Slice");
+
+    const call = invokeMock.mock.calls.find((c) => c[0] === "write_file_bytes");
+    const bytes = call?.[1];
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    if (bytes instanceof Uint8Array) {
+      expect(Array.from(bytes)).toEqual([80, 75, 3, 4]);
+    }
+  });
+
+  it("rejects non-callable epub-gen-memory exports and non-binary payloads", async () => {
+    vi.doMock("epub-gen-memory", () => ({ default: "not-a-function" }));
+    const { exportEpub: badMod } = await import("./export");
+    await expect(badMod("BadMod")).rejects.toMatch("epub-gen-memory is not installed");
+
+    vi.resetModules();
+    vi.doMock("epub-gen-memory", () => ({
+      default: vi.fn().mockResolvedValue("not-bytes"),
+    }));
+    const { exportEpub: badPayload } = await import("./export");
+    await expect(badPayload("BadPayload")).rejects.toThrow(
+      /unsupported binary payload.*export as HTML instead/i,
+    );
   });
 
   it("requests a .epub file filter in the save dialog", async () => {
@@ -2224,6 +2332,14 @@ describe("exportEpub", () => {
     });
     try {
       const { exportEpub: fresh } = await import("./export");
+      saveMock.mockImplementationOnce(async () => {
+        mockDocGetState.mockReturnValue({
+          path: "/other.md",
+          fileName: "other.md",
+          content: "# Other",
+        });
+        return "/out/my-doc.epub";
+      });
       await fresh("my-doc");
       expect(epubFn.mock.calls[0][0]).toMatchObject({
         title: "Field Notes",

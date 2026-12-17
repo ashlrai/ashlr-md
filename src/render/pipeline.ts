@@ -1,4 +1,4 @@
-import type { Root } from "hast";
+import type { Element, Root } from "hast";
 import { urlAttributes } from "html-url-attributes";
 import { defaultUrlTransform } from "react-markdown";
 import rehypeRaw from "rehype-raw";
@@ -9,7 +9,6 @@ import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
-import { visit } from "unist-util-visit";
 import { loadMath, mathRuntime } from "../lib/math";
 import { rehypeSourceLines } from "../lib/rehype-source-lines";
 import { rehypeTaskLines } from "../lib/rehype-task-lines";
@@ -19,6 +18,7 @@ import { remarkComments } from "../lib/remark-comments";
 import { remarkHighlights } from "../lib/remark-highlights";
 import { remarkWikilinks } from "../lib/remark-wikilinks";
 import { SANITIZE_SCHEMA } from "../lib/sanitizeSchema";
+import { walk } from "../lib/walk";
 
 // Same order as the read view: untrusted HTML must be sanitized BEFORE KaTeX,
 // which is added last once it is loaded (see ../lib/math).
@@ -45,6 +45,9 @@ let mathProcessor: typeof processor | undefined;
 // The classes rehype-katex renders.
 const MATH_CLASSES = ["language-math", "math-display", "math-inline"];
 
+// Looked up by property name; a Map so keys like `constructor` never match.
+const URL_ATTRIBUTES = new Map(Object.entries(urlAttributes));
+
 const unrendered = new WeakSet<Root>();
 
 /**
@@ -61,7 +64,7 @@ export function parseMarkdown(source: string): Root {
   const run = (math && mathProcessor) || processor;
   const tree = run.runSync(run.parse(source), { value: source });
   // Preserve react-markdown's default URL policy in addition to the sanitizer.
-  visit(tree, "element", (node) => {
+  walk(tree, "element", (node: Element) => {
     const classes = node.properties.className;
     if (
       !math &&
@@ -70,11 +73,11 @@ export function parseMarkdown(source: string): Root {
     ) {
       unrendered.add(tree);
     }
-    for (const [key, tags] of Object.entries(urlAttributes)) {
-      if (
-        Object.hasOwn(node.properties, key) &&
-        (tags === null || tags.includes(node.tagName))
-      ) {
+    // Walk the element's own properties (usually none or one) rather than
+    // every URL attribute name for every element.
+    for (const key in node.properties) {
+      const tags = URL_ATTRIBUTES.get(key);
+      if (tags !== undefined && (tags === null || tags.includes(node.tagName))) {
         node.properties[key] = defaultUrlTransform(String(node.properties[key] || ""));
       }
     }

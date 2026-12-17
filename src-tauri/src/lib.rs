@@ -26,6 +26,8 @@ mod local_inference_gate;
 #[doc(hidden)]
 pub use local_inference::{anthropic_client_builder, client_builder as local_client_builder};
 mod markdown_lines;
+mod mdopener_dir;
+mod private_fs;
 mod redact;
 mod review_store;
 mod run;
@@ -102,6 +104,7 @@ pub fn run() {
         .manage(deep_link::LinkViewModes::default())
         .manage(deep_link::LinkExports::default())
         .manage(deep_link::LinkHeadings::default())
+        .manage(deep_link::LinkRefusals::default())
         .manage(watcher::FileWatcher::default())
         .manage(ipc::DocMirror::default())
         .manage(ipc::RecentMirror::default())
@@ -134,6 +137,7 @@ pub fn run() {
             deep_link::take_link_view_mode,
             deep_link::take_link_export,
             deep_link::take_link_heading,
+            deep_link::take_link_refusals,
             watcher::watch_file,
             ai::ai_detect_ollama,
             ai::ai_generate,
@@ -159,7 +163,6 @@ pub fn run() {
             embed::embed_index,
             embed::embed_search,
             embed::embed_status,
-            default_handler::is_default_md_handler,
             default_handler::default_handler_status,
             default_handler::set_default_md_handler,
             default_handler::open_default_apps_help,
@@ -235,5 +238,32 @@ mod tests {
         assert_eq!(p.listening(), ["/b.md"]);
         p.queue(["/c.md".to_string()]);
         assert!(p.listening().is_empty());
+    }
+
+    /// A plain `#[tauri::command] fn` runs on the main thread, so a vault walk,
+    /// a file read or a keychain call froze the window until it returned.
+    /// These read-only or idempotent commands run on the async runtime. The
+    /// writes (`write_markdown_file`, `apply_file_patch`, pasted images) stay
+    /// on the main thread on purpose: their check-then-rename saves rely on
+    /// running one at a time.
+    #[test]
+    fn blocking_read_commands_stay_off_the_main_thread() {
+        let names = "read_markdown_file resolve_wikilink detect_vault_root \
+            read_image_data_url filter_existing list_markdown_files \
+            scan_markdown_files set_ai_key get_ai_key delete_ai_key";
+        let sources = [
+            include_str!("document.rs"),
+            include_str!("activity.rs"),
+            include_str!("secrets.rs"),
+        ];
+        for name in names.split_whitespace() {
+            let head = format!("pub fn {name}(");
+            let found = sources.iter().find_map(|src| {
+                let lines: Vec<&str> = src.lines().collect();
+                let at = lines.iter().position(|l| l.starts_with(&head))?;
+                Some(lines[at - 1] == "#[tauri::command(async)]")
+            });
+            assert_eq!(found, Some(true), "{name}");
+        }
     }
 }

@@ -128,7 +128,7 @@ fn check_unchanged(target: &Path, expected: &str, shown: &str) -> Result<(), Str
 /// ([`crate::doc_read::MAX_DOCUMENT_BYTES`]): a FIFO named `x.md` blocked the
 /// thread running the command forever, and a multi-gigabyte file (or a link
 /// to `/dev/zero`) was read whole into memory and sent to the webview.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_markdown_file(path: String) -> Result<MarkdownFile, String> {
     let p = Path::new(&path);
     let content = crate::doc_read::read_document_following(p, crate::doc_read::MAX_DOCUMENT_BYTES)
@@ -372,7 +372,7 @@ pub(crate) fn create_temp_sibling(
 
 /// Return the subset of `paths` that still exist as files on disk.
 /// Used by session restore to skip documents that were moved/deleted.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn filter_existing(paths: Vec<String>) -> Vec<String> {
     paths
         .into_iter()
@@ -415,7 +415,7 @@ fn path_targets_obsidian_dir(path: &str) -> bool {
 /// Walk up from `start` (a file or directory) looking for an Obsidian vault
 /// marker (`.obsidian/`). Returns the vault root directory, or `None` if none
 /// is found before the filesystem root.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn detect_vault_root(start: String) -> Option<String> {
     let p = Path::new(&start);
     // Start at the containing directory when `start` is a file.
@@ -450,7 +450,7 @@ pub fn detect_vault_root(start: String) -> Option<String> {
 /// `![[/etc/hosts]]` showed that file inline in the read view, with no
 /// click, and put it into exports and the clipboard; a click on
 /// `[[../../.aws/credentials]]` opened it in a tab, where agents read it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn resolve_wikilink(
     base_dir: String,
     target: String,
@@ -689,7 +689,7 @@ fn lower_components(p: &Path) -> Vec<String> {
 /// Read a local image and return it as a `data:` URL. Used by `![[image.png]]`
 /// embeds so we never have to expose a broad `asset://` filesystem scope to the
 /// webview — images flow through the same Rust trust boundary as every other read.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_image_data_url(path: String) -> Result<String, String> {
     let p = Path::new(&path);
     let mime = match p
@@ -705,18 +705,7 @@ pub fn read_image_data_url(path: String) -> Result<String, String> {
         Some("webp") => "image/webp",
         Some("bmp") => "image/bmp",
         Some("avif") => "image/avif",
-        // It used to end on "Unsupported image type for embed", naming neither
-        // the types that do embed nor the way forward.
-        other => {
-            let what = match other {
-                Some(ext) => format!("A .{ext} image"),
-                None => "An image with no extension".to_string(),
-            };
-            return Err(format!(
-                "{what} cannot be embedded; PNG, JPEG, GIF, SVG, WebP, BMP or AVIF \
-                 can. Convert it to one of those, then try again."
-            ));
-        }
+        _ => return Err("Unsupported image type for embed. Use .png, .jpg, .jpeg, .gif, .svg, .webp, .bmp or .avif, or convert the file (for example `sips -s format png in.heic --out in.png` on a Mac).".into()),
     };
     // Cap so a hostile/huge file can't balloon webview memory.
     const MAX_IMAGE_BYTES: u64 = 25 * 1024 * 1024;
@@ -836,7 +825,7 @@ pub fn apply_file_patch(
         crate::doc_read::read_document_following(&resolved, crate::doc_read::MAX_DOCUMENT_BYTES)
             .map_err(|e| format!("Could not read {resolved_str}: {e}"))?;
     let new_content = match content.matches(find.as_str()).count() {
-        0 => return Err("Patch context not found in the target file.".into()),
+        0 => return Err("Patch context not found in the target file. The file changed since the diff was made, or `find` does not match it character for character (whitespace included). Re-read the file and send a `find` copied from its current text.".into()),
         1 => content.replacen(find.as_str(), replace.as_str(), 1),
         n => return Err(format!(
             "Patch context is not unique ({n} matches). Include more surrounding context to disambiguate."
@@ -883,6 +872,25 @@ pub fn save_pasted_image(doc_path: String, bytes: Vec<u8>, ext: String) -> Resul
     Ok(format!("assets/{name}"))
 }
 
+/// The error when the OS reports no Downloads folder (Linux without XDG
+/// user-dirs configured is the usual case): the bare "Could not find your
+/// Downloads folder." gave no way forward.
+fn downloads_missing_error() -> String {
+    "Could not find your Downloads folder. Create a Downloads folder in your home \
+     directory (on Linux, `xdg-user-dirs-update` restores the standard folders), then \
+     paste again."
+        .to_string()
+}
+
+/// The error when `pasted-1.ext` through `pasted-100000.ext` are all taken in
+/// the paste folder: it named the folder but not what to do about it.
+fn no_free_name_error(subdir: &str) -> String {
+    format!(
+        "Could not find a free filename in {subdir}/. Delete old files from that \
+         folder, then paste again."
+    )
+}
+
 /// Save a pasted clipboard image into `<Downloads>/mdopener-paste/` and return
 /// its absolute path. This backs the opt-in "downloads" paste target, which
 /// works for an unsaved document too.
@@ -892,7 +900,7 @@ pub fn save_pasted_image(doc_path: String, bytes: Vec<u8>, ext: String) -> Resul
 /// resolved target must stay under the canonical Downloads directory.
 #[tauri::command]
 pub fn save_pasted_image_to_downloads(bytes: Vec<u8>, ext: String) -> Result<String, String> {
-    let downloads = dirs::download_dir().ok_or("Could not find your Downloads folder.")?;
+    let downloads = dirs::download_dir().ok_or_else(downloads_missing_error)?;
     let (target, _) = write_pasted_image_under(
         &downloads,
         "the Downloads folder",
@@ -916,10 +924,10 @@ fn write_pasted_image_under(
     ext: &str,
 ) -> Result<(std::path::PathBuf, String), String> {
     if bytes.is_empty() {
-        return Err("Pasted image is empty.".into());
+        return Err("Pasted image is empty (no image data arrived). Copy the image again, or save it as a file and drop it into the document.".into());
     }
     if bytes.len() > MAX_PASTE_IMAGE_BYTES {
-        return Err("Pasted image is too large (>25 MiB).".into());
+        return Err("Pasted image is too large (>25 MiB). Shrink or export it at a lower resolution, then paste it again.".into());
     }
 
     // Validate the extension against the allowlist (case-insensitive).
@@ -957,7 +965,7 @@ fn write_pasted_image_under(
         }
         n += 1;
         if n > 100_000 {
-            return Err(format!("Could not find a free filename in {subdir}/."));
+            return Err(no_free_name_error(subdir));
         }
     };
 
@@ -987,13 +995,56 @@ pub fn open_in_obsidian(app: tauri::AppHandle, path: String) -> Result<(), Strin
     let url = format!("obsidian://open?path={encoded}");
     app.opener()
         .open_url(url, None::<&str>)
-        .map_err(|e| format!("Could not open in Obsidian (is it installed?): {e}"))
+        .map_err(obsidian_open_error)
+}
+
+/// Why Obsidian did not open: it is not installed, or its `obsidian://`
+/// link handler is not registered. Names the check and the fix.
+fn obsidian_open_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "Could not open in Obsidian: {cause}. Install Obsidian from https://obsidian.md, \
+         open it once so it registers the obsidian:// link, then try again."
+    )
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_obsidian_open_failure_says_how_to_fix_it() {
+        let m = super::obsidian_open_error("no handler");
+        assert!(
+            m.starts_with("Could not open in Obsidian: no handler."),
+            "{m}"
+        );
+        assert!(
+            m.contains("https://obsidian.md") && m.contains("try again"),
+            "{m}"
+        );
+    }
+
     use super::*;
     use std::io::Write;
+
+    /// The paste-target failures used to stop at "Could not find your
+    /// Downloads folder." and "Could not find a free filename in assets/."
+    /// with no way forward; each now says what restores the write.
+    #[test]
+    fn paste_target_errors_name_the_fix() {
+        let missing = downloads_missing_error();
+        assert!(
+            missing.starts_with("Could not find your Downloads folder."),
+            "{missing}"
+        );
+        assert!(missing.contains("Create a Downloads folder"), "{missing}");
+        assert!(missing.contains("`xdg-user-dirs-update`"), "{missing}");
+        let full = no_free_name_error("assets");
+        assert!(
+            full.starts_with("Could not find a free filename in assets/."),
+            "{full}"
+        );
+        assert!(full.contains("Delete old files"), "{full}");
+        assert!(full.contains("paste again"), "{full}");
+    }
 
     /// Image embeds checked the size from `stat` and then read the file
     /// whole: an `x.png` link to `/dev/zero` (length 0) was read until memory
@@ -1041,19 +1092,6 @@ mod tests {
         let url = read_image_data_url(png.to_string_lossy().into_owned()).unwrap();
         assert_eq!(url, "data:image/png;base64,iVBORw==");
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// An image type embeds cannot read names the type and the types that
-    /// work. It used to end on "Unsupported image type for embed".
-    #[test]
-    fn an_unsupported_embed_names_the_types_that_work() {
-        let err = read_image_data_url("/tmp/pic.tiff".to_string()).unwrap_err();
-        assert!(err.contains(".tiff"), "{err}");
-        assert!(err.contains("PNG"), "{err}");
-        assert!(err.contains("AVIF"), "{err}");
-        assert!(err.contains("Convert"), "{err}");
-        let err = read_image_data_url("/tmp/pic".to_string()).unwrap_err();
-        assert!(err.contains("no extension"), "{err}");
     }
 
     /// `read_markdown_file` read whatever the path named, whole: a FIFO
@@ -1435,6 +1473,37 @@ mod tests {
         let err = write_markdown_file(s(&target), "{}".into(), None, None).unwrap_err();
         assert!(err.contains(".obsidian"), "got: {err}");
         assert!(!target.exists(), "must not have written the file");
+    }
+
+    #[test]
+    fn document_errors_say_why_and_what_to_do() {
+        let root = make_tree();
+        let notes = root.join("notes");
+        std::fs::write(notes.join("doc.md"), "hello").unwrap();
+        let miss =
+            apply_file_patch(s(&notes), "doc.md".into(), "absent".into(), "x".into()).unwrap_err();
+        assert!(
+            miss.contains("Patch context not found") && miss.contains("Re-read the file"),
+            "{miss}"
+        );
+
+        let img = notes.join("pic.heic");
+        std::fs::write(&img, "x").unwrap();
+        let bad = read_image_data_url(s(&img)).unwrap_err();
+        assert!(bad.contains(".png") && bad.contains("sips"), "{bad}");
+
+        let doc = notes.join("doc.md");
+        let empty = save_pasted_image(s(&doc), Vec::new(), "png".into()).unwrap_err();
+        assert!(
+            empty.contains("empty") && empty.contains("Copy the image again"),
+            "{empty}"
+        );
+        let huge = save_pasted_image(s(&doc), vec![0u8; MAX_PASTE_IMAGE_BYTES + 1], "png".into())
+            .unwrap_err();
+        assert!(
+            huge.contains("too large") && huge.contains("Shrink"),
+            "{huge}"
+        );
     }
 
     #[test]

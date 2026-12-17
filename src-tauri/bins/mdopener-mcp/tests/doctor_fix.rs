@@ -244,3 +244,42 @@ fn a_fix_made_stale_between_plan_and_apply_is_skipped() {
     assert_eq!(skipped.len(), 2, "{:?}", out.results);
     assert!(skipped.iter().all(|r| r.backup.is_none()));
 }
+
+#[test]
+fn doctor_errors_suggest_typos_name_commands_and_accept_debug() {
+    let home = tempfile::tempdir().unwrap();
+    let (code, _, err) = run(home.path(), &["doctor", "--fix", "--aply"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("Did you mean `--apply`?"), "{err}");
+    assert!(err.contains("`mdopener-mcp doctor --fix`"), "{err}");
+
+    let (code, _, err) = run(home.path(), &["doctor", "--apply"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("`mdopener-mcp doctor --fix --apply`"), "{err}");
+
+    let (_, err, code) = mdopener_mcp::doctor_fix::run(&["--fix".into()], None);
+    assert_eq!(code, 1);
+    assert!(err.contains("HOME=~ mdopener-mcp doctor --fix"), "{err}");
+
+    // `--debug` is accepted alongside doctor subcommands without failing.
+    for argv in [
+        &["--debug", "doctor", "--fix"][..],
+        &["doctor", "--fix", "--debug"],
+    ] {
+        let (code, out, err) = run(home.path(), argv);
+        assert_eq!(code, 0, "{argv:?}: {err}");
+        assert!(out.contains("nothing to repair"), "{argv:?}: {out}");
+        assert!(err.is_empty(), "{argv:?}: {err}");
+    }
+
+    // Non-directory ~/.mdopener and symlink entries give exact ls -ld commands.
+    let bad = tempfile::tempdir().unwrap();
+    std::fs::write(bad.path().join(".mdopener"), "not a dir").unwrap();
+    let plan = mdopener_mcp::doctor_fix::plan_fixes(&bad.path().join(".mdopener"));
+    assert_eq!(plan.report_only.len(), 1);
+    assert!(
+        plan.report_only[0].message.contains("ls -ld ~/.mdopener"),
+        "{:?}",
+        plan.report_only[0]
+    );
+}

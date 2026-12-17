@@ -11,14 +11,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { isDismissEscape } from "../../lib/keymap";
+import { baseName } from "../../lib/path";
 import { useReturnFocus } from "../../lib/useReturnFocus";
 import { useReviewStore } from "../../store/reviewStore";
 import "../../styles/review.css";
 
 function fileNameOf(path: string | null): string {
-  if (!path) return "inline content";
-  const sep = path.includes("\\") ? "\\" : "/";
-  return path.slice(path.lastIndexOf(sep) + 1) || path;
+  return path ? baseName(path) : "inline content";
 }
 
 export function ReviewPanel() {

@@ -44,6 +44,18 @@ use mdopener_mcp::{
 };
 use serde_json::Value;
 
+// The `~/.mdopener` layout, shared with the app crate and lib.rs (which
+// includes the same file for the session tools). This binary only asks for
+// the root and the ipc-port path.
+#[path = "../../../src/mdopener_dir.rs"]
+#[allow(dead_code)]
+mod mdopener_dir;
+// The panic hook and the stdout write every CLI binary shares
+// (mdopen includes the same file).
+#[path = "../../../src/cli_output.rs"]
+mod cli_output;
+use cli_output::{has_debug_flag, install_quiet_panic_hook, print_stdout};
+
 const HELP: &str = "mdopener-mcp: MCP server for Ashlr MD (stdio JSON-RPC 2.0)
 
 USAGE:
@@ -67,6 +79,7 @@ USAGE:
                                find Ollama and oMLX on loopback and print the exact model
                                pull command and config block; downloads and writes nothing
 
+Pass --debug to include full stack traces on internal errors (hidden by default).
 Other arguments are ignored with a warning on stderr.
 
 Register it with your MCP client by its full path, for example:
@@ -115,37 +128,26 @@ impl CliOutput<'_> {
     }
 }
 
-/// A panic said in one plain line, instead of the default
-/// "thread 'main' panicked at …, src/…:LINE:COL" (and its backtrace under
-/// RUST_BACKTRACE): a crash message that names internals, not a next step.
-/// `RUST_BACKTRACE=1` keeps the default hook — the Rust `--debug` switch —
-/// so the full report with location and backtrace is still reachable.
-fn install_quiet_panic_hook() {
-    let default = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if std::env::var_os("RUST_BACKTRACE").is_some_and(|v| v != "0") {
-            default(info);
-        } else {
-            eprintln!("mdopener-mcp: internal error: {}", panic_text(info.payload()));
-        }
-    }));
-}
-
-/// The message a `panic!` carried (`panic!("boom")` → "boom"), or "panic"
-/// for a non-string payload: no location, no backtrace.
-fn panic_text(payload: &(dyn std::any::Any + Send + 'static)) -> String {
-    if let Some(s) = payload.downcast_ref::<&str>() {
-        (*s).to_string()
-    } else if let Some(s) = payload.downcast_ref::<String>() {
-        s.clone()
-    } else {
-        "panic".to_string()
+fn strip_debug_flag(args: Vec<String>) -> (Vec<String>, bool) {
+    let debug = has_debug_flag(&args);
+    if !debug {
+        return (args, false);
     }
+    let mut after_sep = false;
+    let filtered = args
+        .into_iter()
+        .filter(|a| {
+            if a == "--" {
+                after_sep = true;
+                return true;
+            }
+            after_sep || a != "--debug"
+        })
+        .collect();
+    (filtered, true)
 }
 
 fn main() {
-    install_quiet_panic_hook();
-
     // Informational flags answer and exit instead of blocking on stdin.
     // Any other argument is still ignored, so an old client config that
     // passes one keeps working, but it is named on stderr (stdout carries
@@ -154,10 +156,12 @@ fn main() {
     // valid UTF-8, which stopped the server before it served anything. Such
     // an argument is ignored and named (lossily) like any other.
     let mut ignored = Vec::new();
-    let args: Vec<String> = std::env::args_os()
+    let raw_args: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
+    let (args, debug) = strip_debug_flag(raw_args);
+    install_quiet_panic_hook(debug);
     let json = args.iter().any(|a| a == "--json");
     let command: Vec<_> = args.iter().filter(|a| *a != "--json").collect();
     if command.len() == 1 && command[0] == "--export-tool-schema" {
@@ -174,8 +178,7 @@ fn main() {
     }
     // Companion handshake (docs/ashlr-handshake.md): one JSON line, before stdin.
     if mdopener_mcp::handshake::requested(&args) {
-        let app_running =
-            dirs::home_dir().is_some_and(|h| h.join(".mdopener").join("ipc-port").exists());
+        let app_running = mdopener_dir::ipc_port_path().is_some_and(|p| p.exists());
         let line = mdopener_mcp::handshake::build_with(
             env!("CARGO_PKG_VERSION"),
             app_running,
@@ -202,7 +205,7 @@ fn main() {
         std::process::exit(if code != 0 { code } else { status });
     }
     if args.first().is_some_and(|a| a == "doctor") {
-        let root = dirs::home_dir().map(|h| h.join(".mdopener"));
+        let root = mdopener_dir::root();
         let (out, err, code) = mdopener_mcp::doctor_fix::run(&args[1..], root.as_deref());
         if !err.is_empty() {
             eprint!("{err}");
@@ -238,23 +241,6 @@ fn main() {
     }
 
     serve(io::stdin().lock(), io::stdout().lock(), &RealIpcClient);
-}
-
-/// Write `text` to stdout and return the exit status. `print!` panicked
-/// when stdout could not be written (exit 101 and a backtrace): a reader
-/// that closed early (`mdopener-mcp --help | head -c1`) is not an error, so
-/// that exits 0 in silence, and any other failure (a full disk) is reported
-/// on stderr with exit 1.
-fn print_stdout(text: &str) -> i32 {
-    let mut out = io::stdout().lock();
-    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
-        Ok(()) => 0,
-        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => 0,
-        Err(e) => {
-            eprintln!("mdopener-mcp: cannot write to stdout: {e}");
-            1
-        }
-    }
 }
 
 /// Largest JSON-RPC message (one stdin line) the server reads: room for a
@@ -424,24 +410,55 @@ fn handle_line(line: &str, ipc: &dyn IpcClient) -> Option<String> {
             "Invalid Request: empty batch",
         ))),
         Value::Array(items) => {
-            let replies: Vec<Response> = items
+            let replies: Vec<String> = items
                 .into_iter()
                 .filter_map(|m| handle_message(m, ipc))
+                .map(|r| r.serialize())
                 .collect();
-            (!replies.is_empty()).then(|| serde_json::to_string(&replies).unwrap_or_default())
+            (!replies.is_empty()).then(|| format!("[{}]", replies.join(",")))
         }
-        single => handle_message(single, ipc).map(|r| to_line(&r)),
+        single => handle_message(single, ipc).map(|r| r.serialize()),
+    }
+}
+
+/// A reply to write back: a normal [`Response`] serialized through serde, or
+/// a pre-serialized line for a reply whose body never changes (`tools/list`:
+/// its large result used to be deep-cloned and re-serialized on every call).
+enum Reply {
+    Rpc(Response),
+    Raw(String),
+}
+
+impl Reply {
+    /// The reply as one JSON-RPC line — the same text serde produced before.
+    fn serialize(&self) -> String {
+        match self {
+            Reply::Rpc(r) => to_line(r),
+            Reply::Raw(s) => s.clone(),
+        }
     }
 }
 
 /// Answer one JSON-RPC message. A well-formed message without an `id` is a
 /// notification and gets no reply; a malformed one gets `-32600` carrying its
 /// `id` when it has one, so the client waiting on that id is not left hanging.
-fn handle_message(message: Value, ipc: &dyn IpcClient) -> Option<Response> {
+fn handle_message(message: Value, ipc: &dyn IpcClient) -> Option<Reply> {
     if let Some(invalid) = invalid_envelope(&message) {
-        return Some(invalid);
+        return Some(Reply::Rpc(invalid));
     }
     let id = message.get("id").cloned();
+    // tools/list's answer never changes: a pre-serialized reply keeps the
+    // call from cloning and re-serializing the whole registry every time.
+    // (A `tools/list` notification has no id and falls through to the typed
+    // parse, which answers nothing; so does a message without `jsonrpc`,
+    // which the parse refuses.)
+    if let Some(id) = id.as_ref() {
+        if message.get("jsonrpc").is_some()
+            && message.get("method").and_then(Value::as_str) == Some("tools/list")
+        {
+            return Some(Reply::Raw(mdopener_mcp::tools_list_reply(id)));
+        }
+    }
     match serde_json::from_value::<Request>(message) {
         Ok(req) => {
             let is_notification = id.is_none();
@@ -449,14 +466,14 @@ fn handle_message(message: Value, ipc: &dyn IpcClient) -> Option<Response> {
             if is_notification {
                 None
             } else {
-                response
+                response.map(Reply::Rpc)
             }
         }
-        Err(e) => Some(Response::err(
+        Err(e) => Some(Reply::Rpc(Response::err(
             id.unwrap_or(Value::Null),
             -32600,
             format!("Invalid Request: {e}"),
-        )),
+        ))),
     }
 }
 
@@ -466,7 +483,7 @@ fn to_line(response: &Response) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{panic_text, serve, serve_bounded, startup_notes, AGENTS_GUIDE, HELP};
+    use super::{serve, serve_bounded, startup_notes, AGENTS_GUIDE, HELP};
     use mdopener_mcp::IpcClient;
     use serde_json::Value;
 
@@ -489,19 +506,6 @@ mod tests {
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect()
-    }
-
-    /// A panic is said in one line carrying its own message, without the
-    /// "thread 'main' panicked at …, src/…:LINE" location: the crash text
-    /// named internals, not a next step.
-    #[test]
-    fn a_panic_reports_its_message_not_the_location() {
-        let payload = std::panic::catch_unwind(|| panic!("a plain panic")).unwrap_err();
-        assert_eq!(panic_text(&*payload), "a plain panic");
-        let payload = std::panic::catch_unwind(|| panic!("{}", 42)).unwrap_err();
-        assert_eq!(panic_text(&*payload), "42");
-        let payload = std::panic::catch_unwind(|| std::panic::panic_any(7)).unwrap_err();
-        assert_eq!(panic_text(&*payload), "panic");
     }
 
     #[test]
@@ -601,5 +605,27 @@ mod tests {
             assert!(!text.contains("see docs/AGENTS.md"), "{text}");
         }
         assert!(startup_notes(&[], true)[0].contains(AGENTS_GUIDE));
+    }
+
+    #[test]
+    fn strip_debug_flag_keeps_non_debug_args_and_respects_double_dash() {
+        let s = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            super::strip_debug_flag(s(&["--debug", "doctor", "--json"])),
+            (s(&["doctor", "--json"]), true)
+        );
+        assert_eq!(
+            super::strip_debug_flag(s(&["doctor", "--debug"])),
+            (s(&["doctor"]), true)
+        );
+        assert_eq!(
+            super::strip_debug_flag(s(&["doctor", "--json"])),
+            (s(&["doctor", "--json"]), false)
+        );
+        assert_eq!(
+            super::strip_debug_flag(s(&["--", "--debug"])),
+            (s(&["--", "--debug"]), false)
+        );
+        assert!(HELP.contains("--debug"), "{HELP}");
     }
 }

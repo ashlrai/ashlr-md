@@ -2,10 +2,10 @@ name: CI
 
 # One required aggregate check: Check (Linux). Pull requests run fast
 # typecheck, Biome, unit tests, crypto policy and pinned diff secret scans; merge queue
-# stays fast too. Full Linux/macOS suites validate every post-merge main push
-# plus daily/manual runs, and their aggregate fails on any required failure.
-# Codecov uploads stay daily/manual only; full suites do not block merging.
-# Run scripts/ci-local.sh before pushing.
+# stays fast too. Full Linux (parallel JS + Rust) and macOS suites validate every
+# post-merge main push plus daily/manual runs, and their aggregate fails on any
+# required failure. Codecov uploads stay daily/manual only; full suites do not
+# block merging. Run scripts/ci-local.sh before pushing.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -66,14 +66,34 @@ jobs:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock', 'bun.lockb') }}
 
+      # Restored after bun install so node_modules/.cache stays intact; only main
+      # pushes write new buildinfo so pull requests and forks stay read-only.
+      - name: Restore TypeScript incremental cache
+        id: tsc-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: node_modules/.cache/tsc.tsbuildinfo
+          key: ${{ runner.os }}-tsc-${{ hashFiles('tsconfig.json', 'bun.lock') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-tsc-${{ hashFiles('tsconfig.json', 'bun.lock') }}-
+
       - name: Typecheck
-        run: bun run typecheck
+        run: bun run typecheck --incremental --tsBuildInfoFile node_modules/.cache/tsc.tsbuildinfo
+
+      - name: Save TypeScript incremental cache
+        if: steps.tsc-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: node_modules/.cache/tsc.tsbuildinfo
+          key: ${{ runner.os }}-tsc-${{ hashFiles('tsconfig.json', 'bun.lock') }}-${{ github.sha }}
 
       - name: Lint (Biome)
         run: bunx biome check src
 
-      - name: CI gate and setup regression tests
-        run: node --test scripts/ci/gate.test.mjs scripts/ci/release-gate.test.mjs scripts/ci/assembly-workflow.test.mjs scripts/ci/select.test.mjs scripts/ci/first-failure.test.mjs scripts/ci/release-asset.test.mjs scripts/ci/os-gate.test.mjs scripts/ci/suite-failure.test.mjs scripts/setup.test.mjs
+      - name: CI gate, setup and package script regression tests
+        run: node --test scripts/ci/gate.test.mjs scripts/ci/release-gate.test.mjs scripts/ci/assembly-workflow.test.mjs scripts/ci/select.test.mjs scripts/ci/first-failure.test.mjs scripts/ci/release-asset.test.mjs scripts/ci/os-gate.test.mjs scripts/ci/suite-failure.test.mjs scripts/setup.test.mjs scripts/package-scripts.test.mjs
+
       - name: Dependency plan parser regressions
         run: |
           python3 scripts/test-apt-dependency-plan.py
@@ -83,9 +103,6 @@ jobs:
 
       - name: Unit tests
         run: bun run test:unit
-
-      - name: Check npm script file paths
-        run: node --test scripts/package-scripts.test.mjs
 
       - name: Check documentation links
         run: bun run check:doc-links
@@ -160,12 +177,13 @@ jobs:
           "$RUNNER_TEMP/gitleaks-bin/gitleaks" git . --log-opts="${base}..${HEAD_SHA}" --redact --no-banner --max-target-megabytes 5 --timeout 120
 
   linux-full:
-    name: Linux full suite
+    name: Linux full suite (JS)
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     # Runs bun install and tests (third-party code), so no id-token here.
     # The Codecov OIDC uploads live in the daily/manual-only codecov job.
+    # Typecheck and Biome already run in fast on ubuntu-22.04 for the same commit.
     permissions:
       contents: read
     steps:
@@ -188,20 +206,15 @@ jobs:
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
 
-      - name: Typecheck
-        run: bun run typecheck
-
-      - name: Lint (Biome)
-        run: bunx biome check src
-
-      # Run the suite once with lcov and JUnit on every full-suite event;
-      # fail if either report is missing.
+      # Run the full Rust-free unit project once with lcov and JUnit on every
+      # full-suite event; fail if either report is missing. The 4 CLI tests run
+      # in linux-rust against the cached debug binaries.
       - name: Unit tests
         id: unit
         run: |
           set -euo pipefail
           set +e
-          ./node_modules/.bin/vitest run --coverage --coverage.reporter=lcov --bail=1 --reporter=default --reporter=junit --reporter=json --outputFile.junit=junit.xml --outputFile.json=vitest-results.json
+          ./node_modules/.bin/vitest run --project unit --coverage --coverage.reporter=lcov --bail=1 --reporter=default --reporter=junit --reporter=json --outputFile.junit=junit.xml --outputFile.json=vitest-results.json
           status=$?
           set -e
           if [ "$status" -ne 0 ]; then
@@ -226,10 +239,32 @@ jobs:
       - name: Frontend build
         run: bunx vite build
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+  linux-rust:
+    name: Linux full suite (Rust)
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    # Runs tests and third-party crates, so no id-token here.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          components: clippy
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # 1.99.1
+        with:
+          toolchain: '1.99.1'
+          components: clippy, rustfmt
+
+      # Caches ~/.cargo AND target directories for both workspaces before any
+      # cargo command runs.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            src-tauri
+            scripts/release-signature-check
 
       # The release-assembly validator uses Python's stdlib tomllib (3.11+).
       - name: Set up Python for release validator tests
@@ -245,12 +280,6 @@ jobs:
           python3 scripts/test-assemble-updater.py
           cargo test --locked --manifest-path scripts/release-signature-check/Cargo.toml
 
-      # Caches ~/.cargo AND src-tauri/target (previously only the registry was
-      # cached, so every run recompiled the whole Tauri tree).
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: src-tauri
-
       # The wall budget and the idle-output cap are computed from
       # scripts/ci/apt-green-runs.json (the trailing green install steps).
       - name: Install Linux system dependencies
@@ -261,25 +290,40 @@ jobs:
           mkdir -p src-tauri/target/release
           touch src-tauri/target/release/mdopen \
                 src-tauri/target/release/mdopener-mcp
-          # tauri's context codegen needs frontendDist; the vite build only runs
-          # when frontend inputs changed, so keep a placeholder like macOS does.
+          # tauri's context codegen needs frontendDist; the frontend build runs
+          # in parallel in linux-full, so keep a placeholder like macOS does.
           mkdir -p dist && [ -f dist/index.html ] || echo '<!doctype html>' > dist/index.html
 
-      - name: Rust check (workspace)
-        run: cargo check --workspace --manifest-path src-tauri/Cargo.toml
-
-      # Linux-target clippy catches non-macOS cfg rot (dead code off macOS)
-      # that the macOS clippy cannot see. Only when Rust inputs changed (the
-      # classifier's `macos` output), or when the classifier did not succeed.
+      # Linux-target clippy (--all-targets) covers full workspace typechecking
+      # and catches non-macOS cfg rot without a separate cargo check pass.
       - name: Rust clippy (workspace, Linux)
         run: cargo clippy --workspace --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
       # Full workspace tests (Linux): md-opener lib incl. local_inference gate
       # tests, mdopener-mcp local_inference_probe, handshake_conformance (#178
-      # kit) and doctor_fix. Queue and pre-flip PRs when Rust inputs changed;
-      # nightly/manual always.
+      # kit) and doctor_fix.
       - name: Rust tests (workspace)
         run: cargo test --workspace --manifest-path src-tauri/Cargo.toml -- --test-threads=2
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Restore Bun install cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock', 'bun.lockb') }}
+          restore-keys: ${{ runner.os }}-bun-
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      # Runs the 4 Vitest CLI tests against the debug binaries already compiled
+      # above, keeping linux-full (JS) completely Rust-free.
+      - name: CLI tests
+        run: ./node_modules/.bin/vitest run --project cli --bail=1
 
       # Cargo.lock is platform-independent, so the CVE audit runs once here
       # (prebuilt binary, seconds) instead of `cargo install` on macOS.
@@ -337,9 +381,10 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # 1.99.1
         with:
-          components: clippy
+          toolchain: '1.99.1'
+          components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -357,9 +402,8 @@ jobs:
           # placeholder frontendDist so the macOS Rust check stays standalone.
           mkdir -p dist && [ -f dist/index.html ] || echo '<!doctype html>' > dist/index.html
 
-      - name: Rust check (workspace)
-        run: cargo check --workspace --manifest-path src-tauri/Cargo.toml
-
+      # clippy --all-targets covers full workspace typechecking without a
+      # separate cargo check pass.
       - name: Rust clippy (workspace)
         run: cargo clippy --workspace --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
@@ -393,13 +437,13 @@ jobs:
           git diff --no-color --no-ext-diff --no-textconv --text "${base}" "${HEAD_SHA}" > "${RUNNER_TEMP}/candidate.diff"
           perl .github/tests/secret-shape/scrub.pl --check --allow-fixtures < "${RUNNER_TEMP}/candidate.diff"
 
-  # The one required check. Every event needs the fast job and the secret
-  # scan; main push, scheduled and dispatch runs need both full-suite jobs. Any
+  # The one required check. Every event needs the fast job and both secret
+  # scans; main push, scheduled and dispatch runs need all full-suite jobs. Any
   # needed job that is not success (failure, cancelled or skipped) fails it.
   gate:
     name: Check (Linux)
     if: always()
-    needs: [fast, secret-scan, linux-full, macos-full, secret-shape]
+    needs: [fast, secret-scan, linux-full, linux-rust, macos-full, secret-shape]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
@@ -416,10 +460,10 @@ jobs:
             echo "::error::unexpected non-main push"; exit 1
           fi
           # Exact dependency keys: a missing or extra job fails closed.
-          printf '%s' "$NEEDS" | jq -e --argjson exp "[\"fast\", \"linux-full\", \"macos-full\", \"secret-scan\", \"secret-shape\"]" '(keys | sort) == $exp' > /dev/null || { echo "::error::gate dependency inventory changed"; exit 1; }
+          printf '%s' "$NEEDS" | jq -e --argjson exp "[\"fast\", \"linux-full\", \"linux-rust\", \"macos-full\", \"secret-scan\", \"secret-shape\"]" '(keys | sort) == $exp' > /dev/null || { echo "::error::gate dependency inventory changed"; exit 1; }
           full=false
           if [ "$EVENT" = "push" ] || [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then full=true; fi
-          bad="$(printf '%s' "$NEEDS" | jq -r --argjson full "$full" 'to_entries[] | select(.value.result != "success") | select(($full | not) and (.key == "linux-full" or .key == "macos-full") and .value.result == "skipped" | not) | "\(.key)=\(.value.result)"')"
+          bad="$(printf '%s' "$NEEDS" | jq -r --argjson full "$full" 'to_entries[] | select(.value.result != "success") | select(($full | not) and (.key == "linux-full" or .key == "linux-rust" or .key == "macos-full") and .value.result == "skipped" | not) | "\(.key)=\(.value.result)"')"
           if [ -n "$bad" ]; then echo "::error::Check (Linux): $bad"; exit 1; fi
           echo "Check (Linux) passed ($EVENT)"
 
@@ -428,7 +472,7 @@ jobs:
     # ci-efficiency). One line per failed job from the needs context only: no
     # logs or env, read-only token, passed through the pinned scrub.pl.
     name: Daily fixup queue
-    needs: [fast, secret-scan, linux-full, codecov, macos-full, secret-shape, gate]
+    needs: [fast, secret-scan, linux-full, linux-rust, codecov, macos-full, secret-shape, gate]
     if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -464,97 +508,52 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  classify:
-    name: Classify OS checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      run_os: ${{ steps.sel.outputs.run_os }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Decide whether Windows and macOS legs run
-        id: sel
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
-        run: node scripts/ci/select.mjs --os-gate --event "$EVENT" --base "$BASE" --head "$HEAD" >> "$GITHUB_OUTPUT"
-
   os-windows:
     name: Typecheck, lint, unit tests (windows)
-    needs: classify
-    if: needs.classify.outputs.run_os == 'true'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 0
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
-          no-cache: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-      - name: Restore Bun install cache
-        id: bun-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Cache Bun install
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock', 'bun.lockb') }}
           restore-keys: ${{ runner.os }}-bun-
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
-      - name: Save Bun install cache
-        if: steps.bun-cache.outputs.cache-hit != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock', 'bun.lockb') }}
-      - name: Typecheck, lint, and the unit tests this diff affects
-        env:
-          OS_TEST_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      - name: Typecheck, lint, and unit tests
         run: node scripts/ci/first-failure.mjs
 
   os-macos:
     name: Typecheck, lint, unit tests (macos)
-    needs: classify
-    if: needs.classify.outputs.run_os == 'true'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 0
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
-          no-cache: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-      - name: Restore Bun install cache
-        id: bun-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Cache Bun install
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock', 'bun.lockb') }}
           restore-keys: ${{ runner.os }}-bun-
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
-      - name: Save Bun install cache
-        if: steps.bun-cache.outputs.cache-hit != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock', 'bun.lockb') }}
-      - name: Typecheck, lint, and the unit tests this diff affects
-        env:
-          OS_TEST_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      - name: Typecheck, lint, and unit tests
         run: node scripts/ci/first-failure.mjs
 
   install-smoke-linux:
@@ -566,15 +565,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.3.14
-          no-cache: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # 1.99.1
         with:
-          toolchain: stable
+          toolchain: '1.99.1'
+          components: clippy, rustfmt
       - name: Restore Cargo cache
         id: cargo-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -583,7 +578,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          key: ${{ runner.os }}-install-smoke-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-install-smoke-cargo-${{ hashFiles('rust-toolchain.toml') }}-
       - name: Install this commit and run mdopen --version
         shell: bash
         run: bash scripts/ci/commit-install.sh
@@ -596,7 +593,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          key: ${{ runner.os }}-install-smoke-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('src-tauri/Cargo.lock') }}
       - name: Download the latest published release
         id: release
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -613,48 +610,33 @@ jobs:
 
   install-smoke-windows:
     name: install smoke (windows)
-    needs: classify
-    if: needs.classify.outputs.run_os == 'true'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.3.14
-          no-cache: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # 1.99.1
         with:
-          toolchain: stable
-      - name: Restore Cargo cache
-        id: cargo-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+          toolchain: '1.99.1'
+          components: clippy, rustfmt
+      - name: Cache Cargo
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          key: ${{ runner.os }}-install-smoke-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-install-smoke-cargo-${{ hashFiles('rust-toolchain.toml') }}-
       - name: Install this commit and run mdopen --version
         shell: bash
         run: bash scripts/ci/commit-install.sh
-      - name: Save Cargo cache
-        if: steps.cargo-cache.outputs.cache-hit != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            src-tauri/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
       - name: Download the latest published release
         id: release
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -668,48 +650,33 @@ jobs:
 
   install-smoke-macos:
     name: install smoke (macos)
-    needs: classify
-    if: needs.classify.outputs.run_os == 'true'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Install Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.3.14
-          no-cache: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # 1.99.1
         with:
-          toolchain: stable
-      - name: Restore Cargo cache
-        id: cargo-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+          toolchain: '1.99.1'
+          components: clippy, rustfmt
+      - name: Cache Cargo
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          key: ${{ runner.os }}-install-smoke-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-install-smoke-cargo-${{ hashFiles('rust-toolchain.toml') }}-
       - name: Install this commit and run mdopen --version
         shell: bash
         run: bash scripts/ci/commit-install.sh
-      - name: Save Cargo cache
-        if: steps.cargo-cache.outputs.cache-hit != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            src-tauri/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
       - name: Download the latest published release
         id: release
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -727,47 +694,68 @@ jobs:
     needs: [fast, install-smoke-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions: {}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts/ci/os-gate.sh
-          sparse-checkout-cone-mode: false
       - name: Require this OS
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: bash scripts/ci/os-gate.sh
+        run: |
+          set -euo pipefail
+          if [ -z "${NEEDS:-}" ]; then
+            echo "::error::OS gate has no needs context"
+            exit 1
+          fi
+          bad="$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key)=\(.value.result)"')"
+          if [ -n "$bad" ]; then
+            echo "::error::${bad//$'\n'/ }"
+            exit 1
+          fi
+          echo "OS gate passed"
 
   gate-windows:
     name: Gate (windows)
     if: always()
-    needs: [classify, os-windows, install-smoke-windows]
+    needs: [os-windows, install-smoke-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions: {}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts/ci/os-gate.sh
-          sparse-checkout-cone-mode: false
       - name: Require this OS
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: bash scripts/ci/os-gate.sh
+        run: |
+          set -euo pipefail
+          if [ -z "${NEEDS:-}" ]; then
+            echo "::error::OS gate has no needs context"
+            exit 1
+          fi
+          bad="$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key)=\(.value.result)"')"
+          if [ -n "$bad" ]; then
+            echo "::error::${bad//$'\n'/ }"
+            exit 1
+          fi
+          echo "OS gate passed"
 
   gate-macos:
     name: Gate (macos)
     if: always()
-    needs: [classify, os-macos, install-smoke-macos]
+    needs: [os-macos, install-smoke-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions: {}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts/ci/os-gate.sh
-          sparse-checkout-cone-mode: false
       - name: Require this OS
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: bash scripts/ci/os-gate.sh
+        run: |
+          set -euo pipefail
+          if [ -z "${NEEDS:-}" ]; then
+            echo "::error::OS gate has no needs context"
+            exit 1
+          fi
+          bad="$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key)=\(.value.result)"')"
+          if [ -n "$bad" ]; then
+            echo "::error::${bad//$'\n'/ }"
+            exit 1
+          fi
+          echo "OS gate passed"

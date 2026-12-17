@@ -12,9 +12,10 @@
  * the global key handler stay in sync.
  */
 
-const IS_MAC =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || "");
+import { isApplePlatform } from "./platform";
+
+/** Read once at load: the modifier does not change while the app runs. */
+const IS_MAC = isApplePlatform();
 
 interface ParsedShortcut {
   /** Requires the platform command modifier (⌘ on mac, Ctrl elsewhere). */

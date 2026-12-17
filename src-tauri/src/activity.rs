@@ -317,14 +317,19 @@ fn payload_for(
 // Commands
 // ---------------------------------------------------------------------------
 
-/// The refusal for a watch or scan of a path that is not a folder, and what
-/// to pick instead. It used to end on "Not a directory: {path}", so a file's
-/// path — which a caller may have — was refused with no way forward.
-fn not_a_folder(path: &str, doing: &str) -> String {
-    format!(
-        "{path} is not a folder, so it cannot be {doing}. Pick the folder that \
-         holds the notes (for a file, the folder containing it), then try again."
-    )
+/// Why the folder watch could not start, and what to do. The watcher's own
+/// text ("No path was found.", "OS file watch limit reached") named neither
+/// the folder nor a fix; on Linux the usual cause is the inotify limit.
+fn watch_failed(path: &str, e: &notify::Error) -> String {
+    let fix = if matches!(e.kind, notify::ErrorKind::MaxFilesWatch) {
+        "The system's file-watch limit is reached: close other apps that watch folders, or on Linux \
+         raise it with `sudo sysctl fs.inotify.max_user_watches=524288`."
+    } else if matches!(e.kind, notify::ErrorKind::PathNotFound) {
+        "The folder is gone: pick it again."
+    } else {
+        "Pick the folder again; if it keeps failing, restart Ashlr MD."
+    };
+    format!("Could not watch {path} for agent activity: {e}. {fix}")
 }
 
 /// Start watching `path` recursively for Markdown file creates, modifies,
@@ -340,7 +345,9 @@ pub fn watch_directory(
 ) -> Result<(), String> {
     let watch_root = PathBuf::from(&path);
     if !watch_root.is_dir() {
-        return Err(not_a_folder(&path, "watched"));
+        return Err(format!(
+            "Not a directory: {path}. Pick a folder that exists, or recreate it."
+        ));
     }
 
     // We borrow last_seen via the state in the closure by passing in an Arc.
@@ -365,13 +372,13 @@ pub fn watch_directory(
         let Ok(event) = res else { return };
         router.handle(&event);
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| watch_failed(&path, &e))?;
 
     // Activate the watch before storing (must be mut).
     let mut watcher = watcher;
     watcher
         .watch(&watch_root, RecursiveMode::Recursive)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| watch_failed(&path, &e))?;
 
     // Store — dropping the old watcher (if any) stops the previous watch.
     *state.dir.lock().unwrap() = Some(path);
@@ -424,17 +431,19 @@ pub struct MdFileScan {
 /// Recursively scan `path` for Markdown files (same extensions + skip rules),
 /// returning up to `limit` (default 100) sorted by mtime descending (newest
 /// first).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_markdown_files(path: String, limit: Option<usize>) -> Result<Vec<MdFileInfo>, String> {
     scan_markdown_files(path, limit).map(|scan| scan.files)
 }
 
 /// [`list_markdown_files`] that also says whether the walk was cut short.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scan_markdown_files(path: String, limit: Option<usize>) -> Result<MdFileScan, String> {
     let root = PathBuf::from(&path);
     if !root.is_dir() {
-        return Err(not_a_folder(&path, "scanned"));
+        return Err(format!(
+            "Not a directory: {path}. Pick a folder that exists, or recreate it."
+        ));
     }
     Ok(scan_newest(&root, limit.unwrap_or(100), MAX_SCAN_ENTRIES))
 }
@@ -593,7 +602,37 @@ impl Walk {
 
 #[cfg(test)]
 mod tests {
-    use super::{list_markdown_files, not_a_folder, scan_newest, ActivityFilePayload, EventRouter};
+    use super::{list_markdown_files, scan_newest, ActivityFilePayload, EventRouter};
+
+    #[test]
+    fn a_failed_folder_watch_names_the_folder_and_the_fix() {
+        use notify::{Error, ErrorKind};
+        let limit = super::watch_failed("/vault", &Error::new(ErrorKind::MaxFilesWatch));
+        assert!(
+            limit.starts_with("Could not watch /vault for agent activity: ")
+                && limit.contains("`sudo sysctl fs.inotify.max_user_watches=524288`"),
+            "{limit}"
+        );
+        let gone = super::watch_failed("/vault", &Error::new(ErrorKind::PathNotFound));
+        assert!(
+            gone.contains("The folder is gone: pick it again."),
+            "{gone}"
+        );
+        let other = super::watch_failed("/vault", &Error::generic("boom"));
+        assert!(other.contains("restart Ashlr MD"), "{other}");
+    }
+
+    #[test]
+    fn scanning_a_missing_folder_says_what_to_do() {
+        let Err(e) = super::scan_markdown_files("/no/such/folder-xyz".into(), None) else {
+            panic!("expected an error")
+        };
+        assert!(
+            e.starts_with("Not a directory: /no/such/folder-xyz")
+                && e.contains("Pick a folder that exists"),
+            "{e}"
+        );
+    }
     use std::path::{Path, PathBuf};
     use std::time::{Duration, UNIX_EPOCH};
 
@@ -965,18 +1004,5 @@ mod tests {
         let tmp = TempDir::new("zero");
         write_md(&tmp.0, "a.md", 5);
         assert!(scan_newest(&tmp.0, 0, 100).files.is_empty());
-    }
-
-    /// A file's path refused for a watch or a scan says what to pick: the
-    /// folder holding it. It used to end on "Not a directory: …".
-    #[test]
-    fn a_file_path_names_the_folder_to_pick() {
-        let msg = not_a_folder("/notes/plan.md", "watched");
-        assert!(msg.contains("/notes/plan.md"), "{msg}");
-        assert!(msg.contains("not a folder"), "{msg}");
-        assert!(msg.contains("watched"), "{msg}");
-        assert!(msg.contains("the folder containing it"), "{msg}");
-        let msg = not_a_folder("/notes/plan.md", "scanned");
-        assert!(msg.contains("scanned"), "{msg}");
     }
 }

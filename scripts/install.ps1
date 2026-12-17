@@ -15,7 +15,7 @@ function Get-AshlrReleaseInstaller {
     [string]$Repo = 'ashlrai/ashlr-md'
   )
   if ($Repo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') {
-    throw "ASHLR_GITHUB_REPO must look like owner/name."
+    throw "ASHLR_GITHUB_REPO ('$Repo') must look like owner/name. Set `$env:ASHLR_GITHUB_REPO = 'ashlrai/ashlr-md' (or run 'Remove-Item Env:ASHLR_GITHUB_REPO'), then re-run scripts/install.ps1."
   }
   $api = "https://api.github.com/repos/$Repo/releases/latest"
   $headers = @{
@@ -34,11 +34,11 @@ function Get-AshlrReleaseInstaller {
   } elseif ($msi.Count -eq 1) {
     $chosen = $msi[0]
   } else {
-    throw "The latest release has no single Windows installer. Found $($exe.Count) setup.exe and $($msi.Count) msi assets."
+    throw "The latest release has no single Windows installer (found $($exe.Count) setup.exe and $($msi.Count) msi assets). Download it yourself: https://github.com/$Repo/releases/latest"
   }
   $url = [string]$chosen.browser_download_url
   if ($url -notlike 'https://*') {
-    throw "Refusing a non-HTTPS download URL."
+    throw "Refusing a non-HTTPS download URL for security. Download the release manually from https://github.com/$Repo/releases/latest"
   }
   [pscustomobject]@{
     Tag = [string]$release.tag_name
@@ -50,7 +50,7 @@ function Get-AshlrReleaseInstaller {
 function Test-AshlrDownloadUrl {
   param([Parameter(Mandatory = $true)][string]$Url)
   if ($Url -notlike 'https://*') {
-    throw "Refusing a non-HTTPS download URL."
+    throw "Refusing a non-HTTPS download URL for security. Pass an https:// release asset URL, or download from https://github.com/ashlrai/ashlr-md/releases/latest"
   }
   try {
     $head = Invoke-WebRequest -Uri $Url -Method Head -MaximumRedirection 5
@@ -60,7 +60,7 @@ function Test-AshlrDownloadUrl {
   }
   $probe = Invoke-WebRequest -Uri $Url -Headers @{ Range = 'bytes=0-0' } -MaximumRedirection 5
   if ($probe.StatusCode -ne 200 -and $probe.StatusCode -ne 206) {
-    throw "Download URL returned HTTP $($probe.StatusCode)."
+    throw "Download URL returned HTTP $($probe.StatusCode): $Url. Check the asset still exists under the repo's releases page."
   }
 }
 
@@ -75,7 +75,7 @@ function Install-AshlrRelease {
     $proc = Start-Process -FilePath $dest -ArgumentList '/S' -Wait -PassThru
   }
   if ($null -eq $proc.ExitCode -or $proc.ExitCode -ne 0) {
-    throw "The installer exited $($proc.ExitCode)."
+    throw "The installer exited $($proc.ExitCode). Run it by hand to see why it failed: $dest"
   }
   Write-Host "Installation complete."
 }

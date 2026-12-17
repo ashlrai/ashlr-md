@@ -25,7 +25,7 @@
 //!   2. Open the "Default apps" Settings page (`ms-settings:defaultapps`) so
 //!      the user can confirm the choice with a single click.
 //!
-//! `is_default_md_handler` reads
+//! `default_handler_status` reads
 //!   `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.md\UserChoice`
 //! → `ProgId` and compares it against `WINDOWS_PROG_ID`.
 //!
@@ -44,8 +44,9 @@
 //! # Dev-mode note
 //!
 //! When running under `cargo tauri dev` the app is *not* bundled — on macOS
-//! `bundle_url()` returns `Err`, so `is_default_md_handler` returns `false`
-//! and `set_default_md_handler` returns a friendly error.  This is intentional.
+//! `bundle_url()` returns `Err`, so `default_handler_status` returns `unknown`
+//! (`dev-unbundled`) and `set_default_md_handler` returns a friendly error.
+//! This is intentional.
 
 // ---------------------------------------------------------------------------
 // Imports — platform-gated to avoid unused-import warnings on other targets.
@@ -133,10 +134,32 @@ fn find_helper_binary(app: &AppHandle) -> Option<PathBuf> {
 /// up to the `.app` directory.
 ///
 /// Returns `Err` when running unbundled under `cargo tauri dev`.
+/// The error when the app's own path cannot be found: the registry write or
+/// the bundle lookup has nowhere to start, and nothing the OS settings hold
+/// can fix it. The bare "Could not determine executable path" named no next
+/// step.
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+fn exe_path_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "Cannot determine the app's own executable path: {cause}. Reinstall Ashlr MD, \
+         then try again."
+    )
+}
+
+/// The error when the app's own path is not text the registry (or a file://
+/// URL) can hold: the fix is an install location with a plain-text name.
+/// Compiled for tests too so a non-Windows build still checks the wording.
+#[cfg(any(target_os = "windows", test))]
+fn exe_not_utf8_error() -> String {
+    "The app's executable path contains non-UTF-8 characters, so it cannot be \
+     registered. Move Ashlr MD to a folder with a plain-text name, then try \
+     again."
+        .to_string()
+}
+
 #[cfg(target_os = "macos")]
 fn bundle_url() -> Result<String, String> {
-    let exe =
-        std::env::current_exe().map_err(|e| format!("Could not determine executable path: {e}"))?;
+    let exe = std::env::current_exe().map_err(exe_path_error)?;
 
     // Production: exe → MacOS/ → Contents/ → Foo.app/
     if let Some(macos_dir) = exe.parent() {
@@ -176,7 +199,7 @@ mod win_reg_helpers {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let (key, _disp) = hkcu
             .create_subkey(path)
-            .map_err(|e| format!("registry create_subkey({path}): {e}"))?;
+            .map_err(|e| super::reg_create_error(path, &e))?;
         Ok(key)
     }
 
@@ -192,9 +215,36 @@ mod win_reg_helpers {
     pub fn write_sz(key_path: &str, value_name: &str, data: &str) -> Result<(), String> {
         let key = open_or_create(key_path)?;
         key.set_value(value_name, &data.to_string())
-            .map_err(|e| format!("registry set_value({key_path}\\{value_name}): {e}"))
+            .map_err(|e| super::reg_write_error(key_path, value_name, &e))
     }
 }
+
+/// The error when the ProgID's registry key cannot be created: what the write
+/// was for, then the manual fallback `open_default_apps_help` gives, so the
+/// user can still finish what the button set out to do.
+#[cfg(any(target_os = "windows", test))]
+fn reg_create_error(path: &str, e: &std::io::Error) -> String {
+    format!(
+        "Cannot register .md with Ashlr MD (registry create_subkey {path}): {e}. \
+         {WINDOWS_SET_BY_HAND}"
+    )
+}
+
+/// The error when a ProgID value cannot be written, in the same shape as
+/// [`reg_create_error`].
+#[cfg(any(target_os = "windows", test))]
+fn reg_write_error(key_path: &str, value_name: &str, e: &std::io::Error) -> String {
+    format!(
+        "Cannot register .md with Ashlr MD (registry set_value {key_path}\\{value_name}): \
+         {e}. {WINDOWS_SET_BY_HAND}"
+    )
+}
+
+/// The Windows manual-set steps, in the same words `open_default_apps_help`
+/// gives, for a registry write that did not finish.
+#[cfg(any(target_os = "windows", test))]
+const WINDOWS_SET_BY_HAND: &str =
+    "Set it by hand: Settings → Apps → Default apps → search for \".md\" → choose Ashlr MD.";
 
 // ---------------------------------------------------------------------------
 // Default-handler status — tri-state detection
@@ -255,13 +305,6 @@ impl DefaultHandlerStatus {
 #[tauri::command]
 pub fn default_handler_status(app: AppHandle) -> DefaultHandlerStatus {
     status_impl(app)
-}
-
-/// Legacy boolean command, retained for back-compat.  `true` only when the
-/// status is definitively `Default`.
-#[tauri::command]
-pub fn is_default_md_handler(app: AppHandle) -> bool {
-    status_impl(app).state == "default"
 }
 
 // --- macOS implementation ---
@@ -407,6 +450,20 @@ fn helper_failed_error(status: &std::process::ExitStatus, stderr: &str) -> Strin
     }
 }
 
+/// The error when the helper answered `{"ok":false}`: its own reason (or
+/// "it did not say why"), then the manual steps so the user can still finish.
+/// It used to echo the reason alone, or the bare "Could not set default app".
+#[cfg(any(target_os = "macos", test))]
+fn helper_refusal_error(why: Option<&str>) -> String {
+    let why = why
+        .map(|m| m.trim().trim_end_matches('.'))
+        .filter(|m| !m.is_empty())
+        .unwrap_or("it did not say why");
+    format!(
+        "Could not set Ashlr MD as the default for .md files: {why}. {MACOS_SET_BY_HAND}"
+    )
+}
+
 /// The error when `xdg-mime default` ran but refused: the .desktop file it
 /// names must exist, and the desktop's own file-association settings are the
 /// fallback.
@@ -439,12 +496,9 @@ fn set_default_impl(app: AppHandle) -> Result<(), String> {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
             // Graceful failure: helper exited 0 but reported ok:false.
             if v.get("ok").and_then(|x| x.as_bool()) == Some(false) {
-                let msg = v
-                    .get("error")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("Could not set default app")
-                    .to_string();
-                return Err(msg);
+                return Err(helper_refusal_error(
+                    v.get("error").and_then(|x| x.as_str()),
+                ));
             }
         }
     }
@@ -504,11 +558,8 @@ fn set_default_impl(app: AppHandle) -> Result<(), String> {
 /// Write the ProgID entries and `.md` → ProgID pointer under `HKCU\Software\Classes`.
 #[cfg(target_os = "windows")]
 fn register_windows_prog_id() -> Result<(), String> {
-    let exe =
-        std::env::current_exe().map_err(|e| format!("Could not determine executable path: {e}"))?;
-    let exe_str = exe
-        .to_str()
-        .ok_or("Executable path contains non-UTF-8 characters")?;
+    let exe = std::env::current_exe().map_err(exe_path_error)?;
+    let exe_str = exe.to_str().ok_or_else(exe_not_utf8_error)?;
 
     // HKCU\Software\Classes\AshlrMD.MarkdownFile  (default) = "Ashlr MD Markdown File"
     win_reg_helpers::write_sz(
@@ -697,6 +748,22 @@ mod tests {
         assert!(super::helper_missing_error().contains("Reinstall Ashlr MD"));
     }
 
+    /// A helper `{"ok":false}` ends on the manual steps too, carrying the
+    /// helper's reason (or that it gave none) instead of the bare "Could not
+    /// set default app" it used to answer.
+    #[test]
+    fn a_helper_refusal_ends_on_the_manual_steps() {
+        let err = super::helper_refusal_error(Some("macOS is too old."));
+        assert!(err.contains("macOS is too old"), "{err}");
+        assert!(!err.contains("old.."), "{err}");
+        assert!(err.ends_with("Change All."), "{err}");
+        let quiet = super::helper_refusal_error(None);
+        assert!(quiet.contains("it did not say why"), "{quiet}");
+        assert!(quiet.ends_with("Change All."), "{quiet}");
+        let blank = super::helper_refusal_error(Some("  . "));
+        assert!(blank.contains("it did not say why"), "{blank}");
+    }
+
     /// A refused `xdg-mime default` says which file must be installed, so the
     /// same command can be run by hand once it is.
     #[cfg(target_os = "linux")]
@@ -707,5 +774,34 @@ mod tests {
         assert!(err.contains("status 4"), "{err}");
         assert!(err.contains("/usr/share/applications"), "{err}");
         assert!(err.contains("file-association settings"), "{err}");
+    }
+
+    /// The app's own path failing says the only fix there is.
+    #[test]
+    fn an_exe_path_error_says_to_reinstall() {
+        let err = super::exe_path_error("lookup failed");
+        assert!(err.contains("lookup failed"), "{err}");
+        assert!(err.contains("Reinstall Ashlr MD"), "{err}");
+        assert!(err.ends_with("then try again."), "{err}");
+        let utf8 = super::exe_not_utf8_error();
+        assert!(utf8.contains("non-UTF-8"), "{utf8}");
+        assert!(utf8.contains("plain-text name"), "{utf8}");
+        assert!(utf8.ends_with("then try again."), "{utf8}");
+    }
+
+    /// A registry failure (Windows-only code, so a Linux CI box never
+    /// produces one) names what it was for and ends on the manual steps, in
+    /// the same words `open_default_apps_help` gives.
+    #[test]
+    fn a_registry_error_ends_on_the_manual_steps() {
+        let io = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "access denied");
+        let err = super::reg_create_error(r"Software\Classes\.md", &io);
+        assert!(err.contains("create_subkey Software\\Classes\\.md"), "{err}");
+        assert!(err.contains("access denied"), "{err}");
+        assert!(err.ends_with("choose Ashlr MD."), "{err}");
+        assert!(err.contains("Settings → Apps → Default apps"), "{err}");
+        let w = super::reg_write_error(r"Software\Classes\.md", "value", &io);
+        assert!(w.contains("set_value Software\\Classes\\.md\\value"), "{w}");
+        assert!(w.ends_with("choose Ashlr MD."), "{w}");
     }
 }

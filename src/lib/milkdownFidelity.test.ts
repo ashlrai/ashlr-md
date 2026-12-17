@@ -42,9 +42,12 @@ import {
   blockStyle,
   codeBlockText,
   dropEmptyLineBreaks,
+  keepCalloutMarkers,
+  keepNestedMarkers,
   keepSourceOnSave,
   keepSpellings,
   keepTableLayout,
+  keepTaskItemText,
   listSpread,
   type MdNode,
   type PmNode,
@@ -186,7 +189,9 @@ describe("WYSIWYG round trip: an edit inside a block rewrites only that block", 
     settle(ed);
     // `-` is written as Milkdown's `*` in the edited list, but tight: it
     // used to gain a blank line between every item.
-    const saved = ed.saved() as string;
+    const saved = ed.saved();
+    expect(saved).not.toBeNull();
+    if (saved === null) return;
     expect(saved.startsWith("Intro.\n\n")).toBe(true);
     expect(saved.endsWith("\n\nOutro.\n")).toBe(true);
     expect(saved).toMatch(
@@ -222,7 +227,9 @@ describe("WYSIWYG round trip: an edit inside a block rewrites only that block", 
     const ed = await open(raw);
     typeInto(ed.crepe, "x", 1, "!");
     settle(ed);
-    const saved = ed.saved() as string;
+    const saved = ed.saved();
+    expect(saved).not.toBeNull();
+    if (saved === null) return;
     // It used to be written `| x! | <br /> |`.
     expect(saved).not.toContain("<br");
     expect(saved).toMatch(/\| x! +\| +\|/);
@@ -235,7 +242,9 @@ describe("WYSIWYG round trip: an edit inside a block rewrites only that block", 
     const ed = await open(raw);
     typeInto(ed.crepe, "First", 0, "The ");
     settle(ed);
-    const saved = ed.saved() as string;
+    const saved = ed.saved();
+    expect(saved).not.toBeNull();
+    if (saved === null) return;
     // The edited paragraph's link is written inline; its definition stays
     // (another reference may use it), and the rest is as it was.
     expect(saved).toContain("The First [a](https://example.com/x) here.");
@@ -333,23 +342,27 @@ describe("WYSIWYG round trip: an edit inside a block rewrites only that block", 
 });
 
 describe("sourceRanges / spliceEdited", () => {
+  interface LabelNode extends PmNode<LabelNode> {
+    label: string;
+  }
+
   /** A stand-in top-level ProseMirror node, equal by label. */
-  const pm = (labels: string[]): PmNode => ({
+  const pm = (labels: string[]): LabelNode => ({
     childCount: labels.length,
-    child: (i: number) =>
-      ({
-        childCount: 0,
-        child: () => {
-          throw new Error("leaf");
-        },
-        eq: (o: PmNode) => (o as unknown as { label: string }).label === labels[i],
-        type: { name: "paragraph" },
-        content: { size: 0 },
-        label: labels[i],
-      }) as unknown as PmNode,
+    child: (i: number): LabelNode => ({
+      childCount: 0,
+      child: () => {
+        throw new Error("leaf");
+      },
+      eq: (o: LabelNode) => o.label === labels[i],
+      type: { name: "paragraph" },
+      content: { size: 0 },
+      label: labels[i],
+    }),
     eq: () => false,
     type: { name: "doc" },
     content: { size: 0 },
+    label: "",
   });
   const md = (ranges: [string, number, number][]) => ({
     type: "root",
@@ -678,5 +691,25 @@ describe("sourceRanges / spliceEdited", () => {
     expect(listSpread(true)).toBe(true);
     expect(listSpread("false")).toBe(false);
     expect(listSpread(undefined)).toBe(false);
+  });
+
+  it("ignores non-node or malformed AST inputs at the tree helpers' boundary", () => {
+    const malformed: unknown[] = [
+      null,
+      undefined,
+      "text",
+      42,
+      {},
+      { type: 123 },
+      { type: "root", children: "not-an-array" },
+      { type: "root", children: [null] },
+    ];
+    for (const bad of malformed) {
+      expect(() => keepNestedMarkers(bad, ["-", "*"])).not.toThrow();
+      expect(() => keepCalloutMarkers(bad, "> [!NOTE]\n> body")).not.toThrow();
+      expect(() => keepTaskItemText(bad, "- [ ] > [!TIP] x")).not.toThrow();
+      expect(() => keepSpellings(bad, "a &copy; b  \nc")).not.toThrow();
+      expect(() => dropEmptyLineBreaks(bad)).not.toThrow();
+    }
   });
 });

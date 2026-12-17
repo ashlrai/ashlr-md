@@ -51,8 +51,9 @@ People get a rendered page instead of raw syntax. Agents get `mdopen`, `mdopener
    ```
 
    You should see the installed versions, in plain text for `mdopen` and JSON
-   for `mdopener-mcp`. For local AI diagnostics, run `mdopener-mcp doctor --json`
-   and inspect its `checks` list.
+   for `mdopener-mcp`. The installer attempts to register the MCP server when
+   Claude Code is on `PATH`. For local AI diagnostics, run
+   `mdopener-mcp doctor --json` and inspect its `checks` list.
    [Windows CLI examples](./docs/EXAMPLES.md#windows-after-the-release-installer).
 
    After the app itself is installed, open the sample from the checkout:
@@ -78,6 +79,7 @@ Each command prints its full list with `--help`.
 | `-` | Read Markdown from stdin and open it |
 | `--` | Stop reading flags. Put it before a file whose name starts with a dash |
 | `--hook` | Claude Code hook. Reads the hook's JSON from stdin, not a file |
+| `--debug` | Include full stack traces on internal errors (hidden by default) |
 | `--help`, `-h` | Print help |
 | `--version`, `-V` | Print the version |
 
@@ -97,7 +99,9 @@ See the [agent guide](./docs/AGENTS.md) for the output contract.
 | `--export-tool-schema` | Print the tool names and input schemas as JSON |
 | `--help`, `--version` | Print help or the version |
 
-Other arguments to `mdopener-mcp` are ignored, with a warning on stderr.
+Add `--debug` to include full stack traces on internal errors (hidden by default).
+Unknown arguments at the top level are ignored with a warning on stderr.
+`doctor` and `setup` reject unknown options with exit code 2.
 
 ## MCP tools
 

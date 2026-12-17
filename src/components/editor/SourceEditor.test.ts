@@ -31,15 +31,11 @@ import {
   runInlineTransform,
 } from "../../ai/inline";
 import { useAIStore } from "../../store/aiStore";
+import { estimateTokens } from "./inlineAi";
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** 1 token ≈ 4 chars heuristic (mirrors the editor implementation). */
-function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4);
-}
 
 /** Build a minimal SSE ReadableStream from an array of text deltas. */
 function makeSSEStream(deltas: string[]): Response {

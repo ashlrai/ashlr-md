@@ -8,10 +8,16 @@
  * (`pending_files_listening`), after which Rust stops buffering. Buffering
  * used to stop at the first drain, so a file opened between that drain and
  * the listener being registered was neither buffered nor heard.
+ *
+ * A `mdopener://` link Rust refuses (not a Markdown file, file gone, unknown
+ * `mode` or `format`) opens nothing, so Rust keeps why and sends
+ * `link-refused`; the window takes the reasons (`take_link_refusals`) and
+ * shows them. Such a link used to do nothing, with no word of why.
  */
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { toast } from "../store/toastStore";
 import { applyLinkExport } from "./linkExport";
 import { applyLinkHeading, applyLinkViewMode } from "./linkViewMode";
 
@@ -36,10 +42,21 @@ export async function openOpenedFiles(
   }
 }
 
+/** How long a refused link's reason stays up: it is a few sentences. */
+const REFUSAL_TIMEOUT_MS = 12000;
+
+/** Show why each link refused since the last call was not opened. */
+async function showLinkRefusals(): Promise<void> {
+  const reasons = await invoke<string[] | null>("take_link_refusals").catch(() => null);
+  for (const why of reasons ?? []) toast.error(why, { timeout: REFUSAL_TIMEOUT_MS });
+}
+
 /**
  * Listen for live `file-opened` events, then open the files opened since the
  * mount drain that no listener heard. Opens run one after another, so a
- * file is never opened twice at once. Returns the unlisten function.
+ * file is never opened twice at once. Refused links are listened for and
+ * shown too, with those refused before the window was listening (a link that
+ * started the app). Returns the function that stops both listeners.
  */
 export async function listenForOpenedFiles(openPath: OpenPath): Promise<() => void> {
   let chain = Promise.resolve();
@@ -61,5 +78,10 @@ export async function listenForOpenedFiles(openPath: OpenPath): Promise<() => vo
   for (const p of missed) {
     if (!heard.has(p)) enqueue([p]);
   }
-  return unlisten;
+  const unlistenRefused = await listen("link-refused", () => void showLinkRefusals());
+  await showLinkRefusals();
+  return () => {
+    unlisten();
+    unlistenRefused();
+  };
 }

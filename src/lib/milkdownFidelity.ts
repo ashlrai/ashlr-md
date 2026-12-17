@@ -63,11 +63,18 @@ import {
 } from "@milkdown/kit/preset/gfm";
 import { Fragment, type Node as ProseNode } from "@milkdown/kit/prose/model";
 import { Plugin } from "@milkdown/kit/prose/state";
-import { type MarkdownNode, SerializerState } from "@milkdown/kit/transformer";
+import {
+  type MarkdownNode,
+  type RemarkParser,
+  SerializerState,
+} from "@milkdown/kit/transformer";
 import { $prose } from "@milkdown/kit/utils";
 import { decodeNamedCharacterReference } from "decode-named-character-reference";
+import type { Data, List, Parents, Root } from "mdast";
+import type { Info, State } from "mdast-util-to-markdown";
 import { notePendingEdit } from "./pendingEdits";
 import { escapeRegExp } from "./regex";
+import { isRecord } from "./values";
 
 /** A source range `[start, end)` in the original body. */
 export interface BlockRange {
@@ -79,7 +86,7 @@ export interface BlockRange {
 export interface MdNode {
   type: string;
   position?: { start: { offset?: number }; end: { offset?: number } };
-  children?: MdNode[];
+  children?: readonly MdNode[];
   /** A list's. */
   ordered?: boolean | null;
   /** A heading's level. */
@@ -89,13 +96,15 @@ export interface MdNode {
 }
 
 /** The parts of a ProseMirror node this module reads. */
-export interface PmNode {
+export interface PmNode<Self extends PmNode<Self> = DefaultPmNode> {
   childCount: number;
-  child(index: number): PmNode;
-  eq(other: PmNode): boolean;
+  child(index: number): Self;
+  eq(other: Self): boolean;
   type: { name: string };
   content: { size: number };
 }
+
+interface DefaultPmNode extends PmNode<DefaultPmNode> {}
 
 function range(n: MdNode): BlockRange | null {
   const start = n.position?.start.offset;
@@ -254,6 +263,16 @@ export interface SourceMap {
   end?: number;
 }
 
+/** Remark-stringify settings {@link blockStyle} extracts from a source block. */
+export interface BlockStyle {
+  setext?: boolean;
+  closeAtx?: boolean;
+  bullet?: "-" | "+" | "*";
+  bulletOther?: "-" | "*";
+  bulletOrdered?: "." | ")";
+  incrementListMarker?: boolean;
+}
+
 /**
  * How a block's source spells what the serializer has a choice about, as
  * remark-stringify settings: a bullet list's marker (`-`, `+` or `*`), an
@@ -263,8 +282,8 @@ export interface SourceMap {
  * these keeps its look; Milkdown wrote every bullet `*`, every ordered list
  * `1.` `2.` `3.`, every heading `#`.
  */
-export function blockStyle(original: string, node: MdNode): Record<string, unknown> {
-  const style: Record<string, unknown> = {};
+export function blockStyle(original: string, node: MdNode): BlockStyle {
+  const style: BlockStyle = {};
   const r = range(node);
   if (!r) return style;
   if (node.type === "heading") {
@@ -284,7 +303,8 @@ export function blockStyle(original: string, node: MdNode): Record<string, unkno
         .map((text) => /^(\d{1,9})([.)])/.exec(text))
         .filter((x): x is RegExpExecArray => x !== null);
       if (marks.length > 0) {
-        style.bulletOrdered = marks[0][2];
+        const delim = marks[0][2];
+        if (delim === "." || delim === ")") style.bulletOrdered = delim;
         if (marks.length > 1 && marks.every((x) => x[1] === marks[0][1])) {
           style.incrementListMarker = false;
         }
@@ -302,15 +322,15 @@ export function blockStyle(original: string, node: MdNode): Record<string, unkno
   return style;
 }
 
-export interface SpliceInput {
+export interface SpliceInput<N extends PmNode<N> = DefaultPmNode> {
   /** The body as it was loaded. */
   original: string;
   /** {@link sourceRanges} of `original` for `initial`. */
   map: SourceMap;
   /** The editor's tree as loaded. */
-  initial: PmNode;
+  initial: N;
   /** The editor's tree now. */
-  current: PmNode;
+  current: N;
   /** Serialize top-level nodes `[from, to)` of `current` (no trailing newline needed). */
   serializeRange: (from: number, to: number) => string;
   /**
@@ -328,7 +348,7 @@ export interface SpliceInput {
  * them and the text before the first and after the last block (the blank
  * line after front matter, a missing final newline) stay as they were.
  */
-export function spliceEdited(input: SpliceInput): string {
+export function spliceEdited<N extends PmNode<N>>(input: SpliceInput<N>): string {
   const { original, map, initial, current } = input;
   const { blocks } = map;
   const n = initial.childCount;
@@ -362,12 +382,12 @@ export function spliceEdited(input: SpliceInput): string {
   // front matter's blank line included), and from the first kept trailing
   // block (or from the end of the last block: a missing final newline, a
   // definition at the end).
-  const headEnd =
-    k === 0 ? (blocks[0]?.start ?? map.start ?? 0) : (blocks[k - 1] as BlockRange).end;
-  const tailStart =
-    m === 0
-      ? (blocks[n - 1]?.end ?? map.end ?? original.length)
-      : (blocks[n - m] as BlockRange).start;
+  const headBlock = k > 0 ? blocks[k - 1] : null;
+  const tailBlock = m > 0 ? blocks[n - m] : null;
+  const headEnd = headBlock ? headBlock.end : (blocks[0]?.start ?? map.start ?? 0);
+  const tailStart = tailBlock
+    ? tailBlock.start
+    : (blocks[n - 1]?.end ?? map.end ?? original.length);
   const head = original.slice(0, headEnd);
   const tail = original.slice(tailStart);
   // Original blocks replaced: [k, n - m). Their outer gaps are kept as they
@@ -421,7 +441,7 @@ export function spliceEdited(input: SpliceInput): string {
 }
 
 /** Whether `current` ends with an empty paragraph `initial` did not end with. */
-function addedTrailingParagraph(initial: PmNode, current: PmNode): boolean {
+function addedTrailingParagraph<N extends PmNode<N>>(initial: N, current: N): boolean {
   const last = current.child(current.childCount - 1);
   if (last.type.name !== "paragraph" || last.content.size !== 0) return false;
   const n = initial.childCount;
@@ -434,8 +454,8 @@ function addedTrailingParagraph(initial: PmNode, current: PmNode): boolean {
  * (`serializeBlock`), with the original text between them. Null when the
  * run's length changed, a block has no source range, or writes as nothing.
  */
-function pairedRun(
-  input: SpliceInput,
+function pairedRun<N extends PmNode<N>>(
+  input: SpliceInput<N>,
   k: number,
   to: number,
   cto: number,
@@ -443,24 +463,26 @@ function pairedRun(
   const { serializeBlock, original, map } = input;
   if (!serializeBlock || to - k !== cto - k || to <= k) return null;
   let out = "";
+  let prev: BlockRange | null = null;
   for (let i = k; i < to; i++) {
     const here = map.blocks[i];
     if (!here) return null;
     const text = serializeBlock(i).replace(/\n+$/, "");
     if (text === "") return null;
-    if (i > k) {
-      const prev = map.blocks[i - 1] as BlockRange;
-      const gap = keptGap(map, original, prev.end, here.start);
+    if (prev) {
+      const prevEnd = prev.end;
+      const gap = keptGap(map, original, prevEnd, here.start);
       if (gap !== null) out += gap;
       else {
         // Not kept as it was: a blank line, with the definitions in it.
         const defs = map.definitions
-          .filter((d) => d.start >= prev.end && d.end <= here.start)
+          .filter((d) => d.start >= prevEnd && d.end <= here.start)
           .map((d) => original.slice(d.start, d.end));
         out += defs.length ? `\n\n${defs.join("\n\n")}\n\n` : "\n\n";
       }
     }
     out += text;
+    prev = here;
   }
   return out;
 }
@@ -504,7 +526,7 @@ export function sourceKeeper(ctx: Ctx, original: string): (written: string) => s
   let map: ReturnType<typeof sourceRanges>;
   try {
     initial = ctx.get(editorViewCtx).state.doc;
-    const tree = ctx.get(remarkCtx).parse(original) as unknown as MdNode;
+    const tree: MdNode = ctx.get(remarkCtx).parse(original);
     const types: string[] = [];
     initial.forEach((node) => {
       types.push(node.type.name);
@@ -523,8 +545,8 @@ export function sourceKeeper(ctx: Ctx, original: string): (written: string) => s
       return spliceEdited({
         original,
         map: blocks,
-        initial: initial as unknown as PmNode,
-        current: current as unknown as PmNode,
+        initial,
+        current,
         serializeRange: (from, to) => {
           const nodes: ProseNode[] = [];
           for (let i = from; i < to; i++) nodes.push(current.child(i));
@@ -741,8 +763,8 @@ export function keepTableLayout(written: string, source: string): string {
       // A changed cell keeps the spaces either side of its text.
       const was = k !== null && k < src.cells.length ? src.cells[k] : "";
       if (t === "" || was.trim() === "") return t === "" ? " " : ` ${t} `;
-      const pad = /^(\s*)[\s\S]*?(\s*)$/.exec(was) as RegExpExecArray;
-      return `${pad[1]}${t}${pad[2]}`;
+      const pad = /^(\s*)[\s\S]*?(\s*)$/.exec(was);
+      return pad ? `${pad[1]}${t}${pad[2]}` : ` ${t} `;
     });
     // Without a leading pipe, an empty first cell would not be one.
     if (!src.lead && wt[0] === "") return wl[w];
@@ -847,10 +869,25 @@ export function listMarkers(original: string, node: MdNode): string[] {
 /** The node type {@link keepNestedMarkers} wraps a nested list in. */
 const LIST_SCOPE = "mdListScope";
 
-/** The parts of mdast-util-to-markdown's state {@link writeListScope} uses. */
-interface ToMarkdownState {
-  options: Record<string, unknown>;
-  handle: (node: unknown, parent: unknown, state: unknown, info: unknown) => string;
+type ListMarker = "-" | "+" | "*" | "." | ")";
+
+interface ListScopeNode {
+  type: typeof LIST_SCOPE;
+  marker: ListMarker;
+  children: [List];
+  data?: Data;
+}
+
+declare module "mdast" {
+  interface RootContentMap {
+    mdListScope: ListScopeNode;
+  }
+}
+
+function isListMarker(value: string): value is ListMarker {
+  return (
+    value === "-" || value === "+" || value === "*" || value === "." || value === ")"
+  );
 }
 
 /**
@@ -858,10 +895,10 @@ interface ToMarkdownState {
  * serializer's setting while it is written.
  */
 function writeListScope(
-  node: { marker: string; children: unknown[] },
-  parent: unknown,
-  state: ToMarkdownState,
-  info: unknown,
+  node: ListScopeNode,
+  parent: Parents | undefined,
+  state: State,
+  info: Info,
 ): string {
   const o = state.options;
   const saved = {
@@ -869,8 +906,9 @@ function writeListScope(
     bulletOther: o.bulletOther,
     bulletOrdered: o.bulletOrdered,
   };
-  if (node.marker === "." || node.marker === ")") o.bulletOrdered = node.marker;
-  else {
+  if (node.marker === "." || node.marker === ")") {
+    o.bulletOrdered = node.marker;
+  } else {
     o.bullet = node.marker;
     o.bulletOther = node.marker === "-" ? "*" : "-";
   }
@@ -890,21 +928,23 @@ function writeListScope(
  * node that sets it while the list is written.
  */
 export function keepNestedMarkers(tree: unknown, markers: string[]): void {
-  const lists: { parent: SpelledNode; index: number }[] = [];
+  if (!isSpelledNode(tree)) return;
+  const lists: { children: SpelledNode[]; index: number }[] = [];
   const walk = (node: SpelledNode) => {
-    (node.children ?? []).forEach((kid, index) => {
-      if (kid.type === "list") lists.push({ parent: node, index });
+    const kids = node.children;
+    if (!kids) return;
+    kids.forEach((kid, index) => {
+      if (kid.type === "list") lists.push({ children: kids, index });
       walk(kid);
     });
   };
-  walk(tree as SpelledNode);
+  walk(tree);
   if (lists.length !== markers.length) return;
   // The first is the block's own list, written with the block's style.
   for (let i = lists.length - 1; i > 0; i--) {
-    const { parent, index } = lists[i];
+    const { children, index } = lists[i];
     const marker = markers[i];
-    const children = parent.children as SpelledNode[];
-    if (marker === "") continue;
+    if (!isListMarker(marker)) continue;
     children[index] = { type: LIST_SCOPE, marker, children: [children[index]] };
   }
 }
@@ -917,6 +957,7 @@ export function keepNestedMarkers(tree: unknown, markers: string[]): void {
  * text (an `html` node).
  */
 export function keepCalloutMarkers(tree: unknown, source: string): void {
+  if (!isSpelledNode(tree)) return;
   const walk = (node: SpelledNode) => {
     for (const kid of node.children ?? []) walk(kid);
     if (node.type !== "blockquote") return;
@@ -937,7 +978,7 @@ export function keepCalloutMarkers(tree: unknown, source: string): void {
       ...(rest ? [{ type: "text", value: rest }] : []),
     );
   };
-  walk(tree as SpelledNode);
+  walk(tree);
 }
 
 /**
@@ -950,6 +991,7 @@ export function keepCalloutMarkers(tree: unknown, source: string): void {
  * (an `html` node), only when the source has it right after a task box.
  */
 export function keepTaskItemText(tree: unknown, source: string): void {
+  if (!isSpelledNode(tree)) return;
   const walk = (node: SpelledNode) => {
     for (const kid of node.children ?? []) walk(kid);
     if (node.type !== "listItem" || typeof node.checked !== "boolean") return;
@@ -971,19 +1013,29 @@ export function keepTaskItemText(tree: unknown, source: string): void {
       ...(rest ? [{ type: "text", value: rest }] : []),
     );
   };
-  walk(tree as SpelledNode);
+  walk(tree);
 }
 
 /** The parts of an mdast node {@link keepSpellings} reads and writes. */
 interface SpelledNode {
   type: string;
-  value?: string;
-  url?: string;
+  value?: unknown;
+  url?: unknown;
   /** A task list item's box: `true` or `false` (`null` for another item). */
-  checked?: boolean | null;
+  checked?: unknown;
   /** A {@link LIST_SCOPE} node's. */
-  marker?: string;
+  marker?: unknown;
   children?: SpelledNode[];
+}
+
+/** Validate an unknown AST boundary value before walking or mutating it. */
+function isSpelledNode(value: unknown): value is SpelledNode {
+  return (
+    isRecord(value) &&
+    typeof value.type === "string" &&
+    (value.children === undefined ||
+      (Array.isArray(value.children) && value.children.every(isSpelledNode)))
+  );
 }
 
 /**
@@ -1002,6 +1054,7 @@ interface SpelledNode {
  * Each is put in as raw text (an `html` node, which is written as it is).
  */
 export function keepSpellings(tree: unknown, source: string): void {
+  if (!isSpelledNode(tree)) return;
   const spaces = /( {2,})\r?\n/.exec(source);
   const breakText = spaces && !/\\\r?\n/.test(source) ? `${spaces[1]}\n` : null;
   const refs = characterReferences(source);
@@ -1009,8 +1062,9 @@ export function keepSpellings(tree: unknown, source: string): void {
   const counts = new Map<string, number>();
   const seen = new Map<string, number>();
   if (refs) {
-    for (const t of textNodes(tree as SpelledNode)) {
-      for (const m of (t.value ?? "").matchAll(refs.pattern)) {
+    for (const t of textNodes(tree)) {
+      if (typeof t.value !== "string") continue;
+      for (const m of t.value.matchAll(refs.pattern)) {
         counts.set(m[0], (counts.get(m[0]) ?? 0) + 1);
       }
     }
@@ -1041,7 +1095,7 @@ export function keepSpellings(tree: unknown, source: string): void {
     }
     node.children = out;
   };
-  walk(tree as SpelledNode, false);
+  walk(tree, false);
 }
 
 /**
@@ -1053,8 +1107,9 @@ export function keepSpellings(tree: unknown, source: string): void {
 function bareLink(node: SpelledNode, source: string): string | null {
   if (node.type !== "link" || node.children?.length !== 1) return null;
   const child = node.children[0];
-  const text = child.type === "text" ? child.value : undefined;
-  const url = node.url;
+  const text =
+    child.type === "text" && typeof child.value === "string" ? child.value : undefined;
+  const url = typeof node.url === "string" ? node.url : undefined;
   if (!text || !url || /\s/.test(text)) return null;
   if (url !== text && url !== `http://${text}` && url !== `mailto:${text}`) return null;
   if (!source.includes(text)) return null;
@@ -1166,12 +1221,9 @@ function withReferences(
   return out;
 }
 
-/** The editor's remark processor: callable for a copy, as unified's are. */
-interface Processor {
-  (): Processor;
-  data(key: string): unknown;
-  data(key: string, value: unknown): Processor;
-  stringify(tree: unknown): string;
+/** Validate that a Milkdown serializer tree is an mdast Root before stringifying. */
+function isMdastRoot(node: MarkdownNode): node is MarkdownNode & Root {
+  return node.type === "root" && Array.isArray(node.children);
 }
 
 /**
@@ -1185,18 +1237,18 @@ function styledSerializer(
   ctx: Ctx,
   original: string,
 ): (doc: ProseNode, source: MdNode) => string {
-  const copies = new Map<string, Processor>();
+  const copies = new Map<string, RemarkParser>();
   return (doc, source) => {
     const style = blockStyle(original, source);
     const key = JSON.stringify(style);
     let processor = copies.get(key);
     if (!processor) {
-      const remark = ctx.get(remarkCtx) as unknown as Processor;
-      const settings = (remark.data("settings") ?? {}) as Record<string, unknown>;
-      processor = remark().data("settings", { ...settings, ...style });
+      const remark = ctx.get(remarkCtx);
+      const settings = remark.data("settings") ?? {};
+      processor = remark.copy().data("settings", { ...settings, ...style });
       // An extension, as the options the editor gave remark-stringify
       // replace the settings' handlers.
-      const extensions = (remark.data("toMarkdownExtensions") ?? []) as unknown[];
+      const extensions = remark.data("toMarkdownExtensions") ?? [];
       processor.data("toMarkdownExtensions", [
         ...extensions,
         { handlers: { [LIST_SCOPE]: writeListScope } },
@@ -1215,6 +1267,7 @@ function styledSerializer(
       if (source.type === "list")
         keepNestedMarkers(tree, listMarkers(original, source));
     }
+    if (!isMdastRoot(tree)) return ctx.get(serializerCtx)(doc);
     return restyled(processor.stringify(tree), original, source);
   };
 }
@@ -1352,7 +1405,8 @@ export function keepEmptyTableCells(ctx: Ctx): void {
 function isBreakTag(node: SpelledNode): boolean {
   return (
     node.type === "html" &&
-    ["<br />", "<br>", "<br >", "<br/>"].includes((node.value ?? "").trim())
+    typeof node.value === "string" &&
+    ["<br />", "<br>", "<br >", "<br/>"].includes(node.value.trim())
   );
 }
 
@@ -1363,6 +1417,7 @@ function isBreakTag(node: SpelledNode): boolean {
  * plugin removed every one, so `a<br>b` showed and saved as `ab`.
  */
 export function dropEmptyLineBreaks(tree: unknown): void {
+  if (!isSpelledNode(tree)) return;
   const walk = (node: SpelledNode) => {
     const kids = node.children;
     if (!kids) return;
@@ -1376,7 +1431,7 @@ export function dropEmptyLineBreaks(tree: unknown): void {
     }
     for (const kid of kids) walk(kid);
   };
-  walk(tree as SpelledNode);
+  walk(tree);
 }
 
 /**

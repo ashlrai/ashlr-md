@@ -94,22 +94,6 @@ export function isInsideFencedCode(doc: string, pos: number): boolean {
 }
 
 /**
- * Return the text of the current line up to `pos`.
- */
-export function lineTextBefore(doc: string, pos: number): string {
-  const lineStart = doc.lastIndexOf("\n", pos - 1) + 1;
-  return doc.slice(lineStart, pos);
-}
-
-/**
- * Return true when the cursor is on a table row line (line starts with `|`).
- */
-export function isOnTableRow(doc: string, pos: number): boolean {
-  const before = lineTextBefore(doc, pos);
-  return before.trimStart().startsWith("|");
-}
-
-/**
  * Return true when the current line is a complete table row (ends with `|`)
  * and the cursor is at the very end of the line.
  */

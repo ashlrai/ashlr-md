@@ -332,6 +332,65 @@ pub(crate) async fn fetch_embeddings_at(
     fetch_embeddings_at_gated(local_inference::offline(), client, base, model, inputs).await
 }
 
+/// The transport error when `/api/embed` cannot even be sent: Ollama is down
+/// or OLLAMA_HOST is wrong. The bare "embed request failed: error sending
+/// request" named no next step.
+pub(crate) fn embed_transport_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "embed request failed: {cause}. Check that Ollama is running (`ollama serve`) \
+         and that OLLAMA_HOST points at it."
+    )
+}
+
+/// [`embed_transport_error`] for the legacy `/api/embeddings` fallback.
+pub(crate) fn legacy_embed_transport_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "legacy embed failed: {cause}. Check that Ollama is running (`ollama serve`) \
+         and that OLLAMA_HOST points at it."
+    )
+}
+
+/// The error when `/api/embed` answered with something that is not the
+/// response's JSON shape: whatever listens at OLLAMA_HOST is not Ollama (a
+/// proxy, another server), or Ollama is too old for the endpoint.
+pub(crate) fn embed_decode_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "embed decode failed: {cause}. Whatever answered at OLLAMA_HOST did not return \
+         the expected JSON; check OLLAMA_HOST and that it runs a current Ollama \
+         (`ollama --version`)."
+    )
+}
+
+/// [`embed_decode_error`] for the legacy `/api/embeddings` fallback.
+pub(crate) fn legacy_embed_decode_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "legacy embed decode failed: {cause}. Whatever answered at OLLAMA_HOST did not \
+         return the expected JSON; check OLLAMA_HOST and that it runs a current Ollama \
+         (`ollama --version`)."
+    )
+}
+
+/// The error when the background scoring task itself failed (it panicked or
+/// the runtime rejected it): a bug, not something the query can fix.
+pub(crate) fn scoring_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "scoring failed: {cause}. Retry the search; if it keeps failing, restart \
+         Ashlr MD and reindex from Settings."
+    )
+}
+
+/// What a failed `/api/embed` status means for the user, and the command that
+/// fixes it. The status alone ("embed http 404") named no next step.
+pub(crate) fn embed_http_error(status: u16, model: &str) -> String {
+    let fix = match status {
+        404 => format!("the embedding model is not installed; run `ollama pull {model}`"),
+        401 | 403 => "Ollama refused the request; check OLLAMA_HOST points at your own Ollama".to_string(),
+        500..=599 => format!("Ollama failed to run `{model}`; run `ollama run {model}` to see why, or restart it with `ollama serve`"),
+        _ => "check that OLLAMA_HOST points at a running Ollama".to_string(),
+    };
+    format!("embed http {status}: {fix}")
+}
+
 /// [`fetch_embeddings_at`] with the offline flag explicit.
 pub(crate) async fn fetch_embeddings_at_gated(
     offline: bool,
@@ -346,7 +405,7 @@ pub(crate) async fn fetch_embeddings_at_gated(
         .json(&serde_json::json!({ "model": model, "input": inputs }))
         .send()
         .await
-        .map_err(|e| format!("embed request failed: {}", e.without_url()))?;
+        .map_err(|e| embed_transport_error(e.without_url()))?;
 
     if resp.status().as_u16() == 404 {
         // Legacy endpoint — embed one at a time.
@@ -357,23 +416,23 @@ pub(crate) async fn fetch_embeddings_at_gated(
                 .json(&serde_json::json!({ "model": model, "prompt": input }))
                 .send()
                 .await
-                .map_err(|e| format!("legacy embed failed: {}", e.without_url()))?;
+                .map_err(|e| legacy_embed_transport_error(e.without_url()))?;
             let body: EmbedSingleResponse = r
                 .json()
                 .await
-                .map_err(|e| format!("legacy embed decode failed: {}", e.without_url()))?;
+                .map_err(|e| legacy_embed_decode_error(e.without_url()))?;
             out.push(body.embedding);
         }
         return Ok(out);
     }
 
     if !resp.status().is_success() {
-        return Err(format!("embed http {}", resp.status()));
+        return Err(embed_http_error(resp.status().as_u16(), model));
     }
     let body: EmbedBatchResponse = resp
         .json()
         .await
-        .map_err(|e| format!("embed decode failed: {}", e.without_url()))?;
+        .map_err(|e| embed_decode_error(e.without_url()))?;
     Ok(body.embeddings)
 }
 
@@ -652,7 +711,7 @@ pub async fn embed_search(
         scored
     })
     .await
-    .map_err(|e| format!("scoring failed: {e}"))?;
+    .map_err(scoring_error)?;
 
     Ok(matches)
 }
@@ -679,6 +738,52 @@ pub async fn embed_status(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Transport and decode failures used to stop at the bare reqwest text
+    /// ("embed request failed: error sending request") with no next step;
+    /// each now names the cause and the command or setting that fixes it.
+    #[test]
+    fn embed_transport_and_decode_errors_name_the_fix() {
+        let transport = embed_transport_error("error sending request");
+        assert!(transport.contains("embed request failed"), "{transport}");
+        assert!(transport.contains("`ollama serve`"), "{transport}");
+        assert!(transport.contains("OLLAMA_HOST"), "{transport}");
+        let legacy = legacy_embed_transport_error("error sending request");
+        assert!(legacy.contains("legacy embed failed"), "{legacy}");
+        assert!(legacy.contains("`ollama serve`"), "{legacy}");
+        let decode = embed_decode_error("expected value at line 1 column 1");
+        assert!(decode.contains("embed decode failed"), "{decode}");
+        assert!(decode.contains("OLLAMA_HOST"), "{decode}");
+        assert!(decode.contains("`ollama --version`"), "{decode}");
+        let legacy_decode = legacy_embed_decode_error("expected value");
+        assert!(
+            legacy_decode.contains("legacy embed decode failed"),
+            "{legacy_decode}"
+        );
+        assert!(legacy_decode.contains("OLLAMA_HOST"), "{legacy_decode}");
+    }
+
+    /// A failed scoring task said only "scoring failed: ..."; it now says to
+    /// retry and how to rebuild the index when retrying is not enough.
+    #[test]
+    fn a_scoring_failure_names_the_next_step() {
+        let m = scoring_error("task panicked");
+        assert!(m.starts_with("scoring failed: task panicked"), "{m}");
+        assert!(m.contains("Retry the search"), "{m}");
+        assert!(m.contains("reindex"), "{m}");
+    }
+
+    #[test]
+    fn embed_http_errors_name_the_fix() {
+        let m = embed_http_error(404, "nomic-embed-text");
+        assert!(
+            m.starts_with("embed http 404") && m.contains("`ollama pull nomic-embed-text`"),
+            "{m}"
+        );
+        assert!(embed_http_error(500, "x").contains("`ollama serve`"));
+        assert!(embed_http_error(403, "x").contains("OLLAMA_HOST"));
+        assert!(embed_http_error(418, "x").contains("OLLAMA_HOST"));
+    }
 
     /// Indexing read every library file whole: a FIFO hung it, and a link to
     /// `/dev/zero` or a huge file was read until memory ran out.

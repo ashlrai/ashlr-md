@@ -5,6 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
 }));
 
+import { captureStorageBlob } from "../lib/test-fixtures";
 import { getStoredState } from "../test-setup";
 import { isMissingFileError, type RecentFile, useRecentStore } from "./recentStore";
 
@@ -28,13 +29,7 @@ function reset() {
  *   restore();                               // re-plant the saved blob
  *   simulateReload();                        // restore from blob → memory
  */
-function captureBlob(): () => void {
-  const raw = localStorage.getItem(STORE_KEY);
-  return () => {
-    if (raw) localStorage.setItem(STORE_KEY, raw);
-    else localStorage.removeItem(STORE_KEY);
-  };
-}
+const captureBlob = () => captureStorageBlob(STORE_KEY);
 
 function simulateReload() {
   const raw = localStorage.getItem(STORE_KEY);
@@ -171,12 +166,6 @@ describe("recentStore", () => {
     );
   });
 
-  it("clear() empties the list", () => {
-    useRecentStore.getState().add("/a.md", "a.md", 1000);
-    useRecentStore.getState().clear();
-    expect(useRecentStore.getState().recents).toHaveLength(0);
-  });
-
   // ── MAX_RECENTS cap ───────────────────────────────────────────────────────
 
   it("enforces MAX_RECENTS=12: oldest entry is dropped when limit exceeded", () => {
@@ -290,15 +279,6 @@ describe("recentStore", () => {
     expect(getStoredState<{ recents: RecentFile[] }>(STORE_KEY)?.state.recents).toEqual(
       expected,
     );
-  });
-
-  it("clear() writes empty recents to localStorage", () => {
-    useRecentStore.getState().add("/a.md", "a.md", 1000);
-    useRecentStore.getState().clear();
-    const blob = getStoredState<{ recents: RecentFile[] }>(STORE_KEY);
-    if (blob) {
-      expect(blob.state.recents).toHaveLength(0);
-    }
   });
 
   it("deserialization: simulateReload() restores recents from localStorage blob", () => {

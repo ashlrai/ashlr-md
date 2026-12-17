@@ -265,6 +265,56 @@ describe("restoreSession", () => {
     expect(tabHoldsPath(again[0], "/v/readme.MD")).toBe(true);
   });
 
+  it("shows one document: tabs open in the background with their own view modes", async () => {
+    const paths = ["/v/a.md", "/v/b.md", "/v/c.md"];
+    disk(Object.fromEntries(paths.map((p) => [p, `# ${p}`])));
+    useSessionStore.getState().save(
+      [
+        { path: paths[0], viewMode: "edit" },
+        { path: paths[1], viewMode: "source" },
+        { path: paths[2], viewMode: "read" },
+      ],
+      paths[1],
+    );
+    const shown: Array<string | null> = [];
+    const stop = useDocumentStore.subscribe((s, p) => {
+      if (s.activeId !== p.activeId) shown.push(s.path);
+    });
+    await restoreSession();
+    stop();
+
+    // One document was ever in view, and one file watch was issued.
+    expect(shown).toEqual([paths[1]]);
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "watch_file")).toHaveLength(
+      1,
+    );
+    const s = useDocumentStore.getState();
+    expect(s.tabs.map((t) => [t.path, t.viewMode])).toEqual([
+      [paths[0], "edit"],
+      [paths[1], "source"],
+      [paths[2], "read"],
+    ]);
+    expect(s.viewMode).toBe("source");
+    expect(s.isLoading).toBe(false);
+  });
+
+  it("shows the last tab opened when no active path was saved", async () => {
+    disk({ "/v/a.md": "a", "/v/b.md": "b" });
+    useSessionStore.getState().save(
+      [
+        { path: "/v/a.md", viewMode: "read" },
+        { path: "/v/b.md", viewMode: "edit" },
+      ],
+      null,
+    );
+    await restoreSession();
+    expect(useDocumentStore.getState()).toMatchObject({
+      path: "/v/b.md",
+      viewMode: "edit",
+      isLoading: false,
+    });
+  });
+
   it("keeps the session when the existence check fails", async () => {
     invokeMock.mockRejectedValue(new Error("ipc down"));
     useSessionStore.getState().save([{ path: "/v/a.md", viewMode: "read" }], "/v/a.md");

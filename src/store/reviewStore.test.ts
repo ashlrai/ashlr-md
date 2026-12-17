@@ -115,7 +115,7 @@ describe("reviewStore", () => {
   });
 
   it("submitVerdict keeps the panel open with the error when recording fails", async () => {
-    invokeMock.mockRejectedValueOnce("Review rev-001 not found");
+    invokeMock.mockRejectedValueOnce("IPC connection dropped");
     useReviewStore.getState().registerReview(makePending());
     useReviewStore.getState().setDraftComment("minor nits");
     await useReviewStore.getState().submitVerdict("approved");
@@ -124,7 +124,8 @@ describe("reviewStore", () => {
     expect(s.draftComment).toBe("minor nits");
     expect(s.submitting).toBe(false);
     expect(s.submitError).toContain("not recorded");
-    expect(s.submitError).toContain("Review rev-001 not found");
+    expect(s.submitError).toContain("IPC connection dropped");
+    expect(s.submitError).toContain("Try again");
 
     // The human retries, and this time it is recorded.
     invokeMock.mockResolvedValueOnce(undefined);
@@ -133,6 +134,30 @@ describe("reviewStore", () => {
     expect(s.pending).toBeNull();
     expect(s.submitError).toBeNull();
     expect(invokeMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("submitVerdict on a review that already ended says dismiss, not retry", async () => {
+    // "not found" means the review was decided, timed out or superseded; a
+    // retry can never record it, so the message points at dismissing instead.
+    invokeMock.mockRejectedValueOnce("Review rev-001 not found");
+    useReviewStore.getState().registerReview(makePending());
+    await useReviewStore.getState().submitVerdict("approved");
+    const s = useReviewStore.getState();
+    expect(s.submitError).toContain("Review rev-001 not found");
+    expect(s.submitError).toContain("already ended");
+    expect(s.submitError).toContain("dismiss");
+    expect(s.submitError).not.toContain("Try again");
+  });
+
+  it("submitVerdict translates an OS reason into plain words and a fix", async () => {
+    invokeMock.mockRejectedValueOnce(
+      "Could not record the verdict: Permission denied (os error 13)",
+    );
+    useReviewStore.getState().registerReview(makePending());
+    await useReviewStore.getState().submitVerdict("approved");
+    const s = useReviewStore.getState();
+    expect(s.submitError).toContain("you do not have permission");
+    expect(s.submitError).toContain("chmod");
   });
 
   it("submitVerdict leaves a review that replaced it while in flight alone", async () => {
@@ -176,13 +201,25 @@ describe("reviewStore", () => {
   it("a dismissal that fails to record is reported to the human", async () => {
     // Silently swallowed, the agent kept waiting and then saw `timeout`.
     toastError.mockClear();
-    invokeMock.mockRejectedValue("review not found");
+    invokeMock.mockRejectedValue("IPC connection dropped");
     useReviewStore.getState().registerReview(makePending());
     useReviewStore.getState().dismiss("rev-001");
     expect(useReviewStore.getState().pending).toBeNull();
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
     expect(String(toastError.mock.calls[0][0])).toContain("not recorded");
+    expect(String(toastError.mock.calls[0][0])).toContain("IPC connection dropped");
+    expect(String(toastError.mock.calls[0][0])).toContain("time out");
+  });
+
+  it("a dismissal of an already-ended review says the agent has its answer", async () => {
+    toastError.mockClear();
+    invokeMock.mockRejectedValue("review not found");
+    useReviewStore.getState().registerReview(makePending());
+    useReviewStore.getState().dismiss("rev-001");
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
     expect(String(toastError.mock.calls[0][0])).toContain("review not found");
+    expect(String(toastError.mock.calls[0][0])).toContain("already has its answer");
+    expect(String(toastError.mock.calls[0][0])).not.toContain("time out instead");
   });
 
   it("a timeout that fails to record is only logged", async () => {

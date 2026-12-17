@@ -15,8 +15,8 @@
  * Normal blockquotes (no recognised marker) pass through completely unchanged.
  */
 
-import type { Root } from "mdast";
-import { visit } from "unist-util-visit";
+import type { Blockquote, Root } from "mdast";
+import { walk } from "./walk";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -44,7 +44,7 @@ const LABEL_TO_TYPE: Record<string, CalloutType> = {
 /** Returns the plugin function (call with no arguments or as a remark plugin). */
 export function remarkCallouts() {
   return (tree: Root) => {
-    visit(tree, "blockquote", (node) => {
+    walk(tree, "blockquote", (node: Blockquote) => {
       // Safety: blockquote must have at least one child paragraph.
       if (!node.children || node.children.length === 0) return;
 

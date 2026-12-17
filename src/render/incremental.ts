@@ -7,9 +7,9 @@ import { toString as hastText } from "hast-util-to-string";
 import type { ReactNode } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { Components } from "react-markdown";
-import { visit } from "unist-util-visit";
 import { diffLines, splitLines } from "../editor/lineDiff";
 import { mathRuntime } from "../lib/math";
+import { walk } from "../lib/walk";
 import { mathUnrendered, parseMarkdown } from "./pipeline";
 
 const blockParser = parser.configure(GFM);
@@ -146,7 +146,7 @@ export class IncrementalMarkdown {
       } else {
         const tree = parseMarkdown(chunk.source);
         const headings: Entry["headings"] = [];
-        visit(tree, "element", (node) => {
+        walk(tree, "element", (node: Element) => {
           if (/^h[1-6]$/.test(node.tagName)) {
             headings.push({ node, text: hastText(node), fixed: !!node.properties.id });
           }
@@ -185,7 +185,7 @@ export class IncrementalMarkdown {
           let index = 0;
           const previousHeadings = entry.headings;
           const headings: Entry["headings"] = [];
-          visit(entry.tree, "element", (node) => {
+          walk(entry.tree, "element", (node: Element) => {
             if (/^h[1-6]$/.test(node.tagName)) {
               headings.push({ ...previousHeadings[index++], node });
             }
@@ -198,7 +198,7 @@ export class IncrementalMarkdown {
         // Only trusted plugin-generated metadata is shifted. Raw HTML cannot
         // supply these attributes through the sanitizer.
         const delta = chunk.line - Math.max(0, entry.line);
-        visit(entry.tree, "element", (node) => {
+        walk(entry.tree, "element", (node: Element) => {
           for (const key of ["dataSourceLine", "dataTaskLine"]) {
             const value = node.properties[key];
             if (typeof value === "number") node.properties[key] = value + delta;
@@ -266,17 +266,23 @@ export class IncrementalMarkdown {
       this.stats.blockStructureUnchanged = true;
       // With no existing review, file-reference changes cannot create one.
       // A bare leading word + delimiter/EOL could become a severity marker;
-      // keep those edits on the full review-analysis path.
+      // keep those edits on the full review-analysis path. A `confidence` line
+      // feeds the summary's confidence numbers without being marker-shaped
+      // (reviewDoc.ts), so editing one must re-scan too.
       const candidate = /^[A-Za-z]+[ \t]*(?:[:)|\u2014\u2013-]|$)/;
+      const confidence = /\bconfidence\b/i;
       this.stats.reviewSignalsUnchanged = changes.every((change) => {
         const oldStart = this.source.lastIndexOf("\n", change.fromA - 1) + 1;
         const newStart = source.lastIndexOf("\n", change.fromB - 1) + 1;
         const oldEnd = this.source.indexOf("\n", change.toA);
         const newEnd = source.indexOf("\n", change.toB);
+        const before = this.source.slice(oldStart, oldEnd < 0 ? undefined : oldEnd);
+        const after = source.slice(newStart, newEnd < 0 ? undefined : newEnd);
         return (
-          !candidate.test(
-            this.source.slice(oldStart, oldEnd < 0 ? undefined : oldEnd),
-          ) && !candidate.test(source.slice(newStart, newEnd < 0 ? undefined : newEnd))
+          !candidate.test(before) &&
+          !candidate.test(after) &&
+          !confidence.test(before) &&
+          !confidence.test(after)
         );
       });
       let oldEnd = 0;

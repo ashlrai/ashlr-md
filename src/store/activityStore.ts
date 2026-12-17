@@ -14,6 +14,7 @@ import {
   type MdFileInfo,
   scanMarkdownFiles,
 } from "../lib/activity";
+import { errorText } from "../lib/errorText";
 import { notifyAgentActivity } from "../lib/notify";
 import { useActivationStore } from "./activationStore";
 import { useDocumentStore } from "./documentStore";
@@ -150,8 +151,6 @@ interface ActivityState {
   removeFile: (path: string) => void;
   /** Clear the unseen badge (drawer viewed). */
   markAllSeen: () => void;
-  /** Stop watching: clear folder, files, and unseen. */
-  clearWatch: () => void;
 }
 
 /** Strip the event-only `kind` field down to a plain {@link MdFileInfo}. */
@@ -284,7 +283,7 @@ export const useActivityStore = create<ActivityState>()(
         } catch (e) {
           if (generation === scans) heard = null;
           if (get().watchedDir !== dir || generation !== scans) return;
-          set({ lastError: e instanceof Error ? e.message : String(e) });
+          set({ lastError: errorText(e) });
         }
       },
 
@@ -338,17 +337,6 @@ export const useActivityStore = create<ActivityState>()(
       },
 
       markAllSeen: () => set({ unseen: [] }),
-
-      clearWatch: () =>
-        set({
-          watchedDir: null,
-          files: [],
-          unseen: [],
-          lastError: null,
-          truncated: false,
-          scanCut: false,
-          depthCut: false,
-        }),
     }),
     {
       name: "mdopener-activity",

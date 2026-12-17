@@ -25,8 +25,6 @@ use std::time::{Duration, Instant};
 #[path = "../../../src/local_inference_gate.rs"]
 pub(crate) mod gate;
 
-pub const CAPABILITY: &str = "local-inference-probe";
-pub const CONFIG_CHECK_ID: &str = "local-inference-config";
 pub const MAX_BODY_BYTES: usize = 256 * 1024;
 pub const CHUNK_BYTES: usize = 16 * 1024;
 const MAX_HEADER_BYTES: usize = 16 * 1024;
@@ -354,6 +352,42 @@ fn exchange<S: Read + Write>(
     }
 }
 
+/// Human-readable, value-free summary line for a probe result.
+pub fn doctor_detail(p: &ProbeResult) -> String {
+    let provider = p.provider.clone().unwrap_or_default();
+    match p.status {
+        "not-configured" => {
+            "not configured (no localInference in ~/.ashlr/config.json)".to_string()
+        }
+        "reachable" => format!("{provider}: reachable, {} model(s)", p.model_count),
+        "remote-not-probed" => format!(
+            "{provider}: remote endpoint, not probed (doctor checks loopback endpoints only). To configure a local loopback server, run `mdopener-mcp setup --local`."
+        ),
+        "config-invalid" => format!(
+            "config invalid: {}. Fix localInference in ~/.ashlr/config.json, or run `mdopener-mcp setup --local` to print a valid block.",
+            p.reason.clone().unwrap_or_default()
+        ),
+        "unreachable" => {
+            let start = match provider.as_str() {
+                "ollama" => "start it with `ollama serve` (or open the Ollama app), then re-run `mdopener-mcp doctor`",
+                "omlx" => "start it with `omlx serve --model-dir <folder>`, then re-run `mdopener-mcp doctor`",
+                _ => "start your local server or check localInference.baseUrl in ~/.ashlr/config.json (run `mdopener-mcp setup --local`), then re-run `mdopener-mcp doctor`",
+            };
+            format!(
+                "{provider}: unreachable ({}); {start}",
+                p.reason.clone().unwrap_or_default()
+            )
+        }
+        _ => format!(
+            "{provider}: bad response ({}{}); another service may be on that port or localInference.baseUrl is wrong. Check ~/.ashlr/config.json or run `mdopener-mcp setup --local`.",
+            p.reason.clone().unwrap_or_default(),
+            p.http_status
+                .map(|c| format!(", HTTP {c}"))
+                .unwrap_or_default()
+        ),
+    }
+}
+
 /// `mdopener-mcp doctor [--json]` (without `--fix`): the local inference
 /// check. Exit code 0: a warning never fails doctor.
 pub fn doctor(json: bool) -> (String, i32) {
@@ -362,26 +396,7 @@ pub fn doctor(json: bool) -> (String, i32) {
         "not-configured" | "reachable" => "ok",
         _ => "warn",
     };
-    let provider = p.provider.clone().unwrap_or_default();
-    let detail = match p.status {
-        "not-configured" => {
-            "not configured (no localInference in ~/.ashlr/config.json)".to_string()
-        }
-        "reachable" => format!("{provider}: reachable, {} model(s)", p.model_count),
-        "remote-not-probed" => format!("{provider}: remote endpoint, not probed (loopback only)"),
-        "config-invalid" => format!("config invalid: {}", p.reason.clone().unwrap_or_default()),
-        "unreachable" => format!(
-            "{provider}: unreachable ({}); start the server, for example `ollama serve`",
-            p.reason.clone().unwrap_or_default()
-        ),
-        _ => format!(
-            "{provider}: bad response ({}{})",
-            p.reason.clone().unwrap_or_default(),
-            p.http_status
-                .map(|c| format!(", HTTP {c}"))
-                .unwrap_or_default()
-        ),
-    };
+    let detail = doctor_detail(&p);
     if json {
         let status = envelope_status(p.status, level);
         let v = serde_json::json!({

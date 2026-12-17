@@ -21,6 +21,7 @@ import {
   openDefaultAppsHelp,
   setDefaultMdHandler,
 } from "../lib/defaultHandler";
+import { errorText } from "../lib/errorText";
 import { isDefaultPromptSnoozed, useSettingsStore } from "../store/settingsStore";
 
 // ---------------------------------------------------------------------------
@@ -145,11 +146,7 @@ export function DefaultHandlerBanner() {
         s.state === "default" ? { kind: "success" } : { kind: "pending-confirm" },
       );
     } catch (e) {
-      const message =
-        typeof e === "string"
-          ? e
-          : ((e as Error)?.message ?? "An unknown error occurred.");
-      setAction({ kind: "error", message });
+      setAction({ kind: "error", message: errorText(e) });
     }
   }, []);
 
