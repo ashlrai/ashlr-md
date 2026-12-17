@@ -158,6 +158,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - "leaves a document containing only a [42] citation untouched"
 - [table] "repairs an invalid link and preserves a valid link exactly (valid destination %j)"
 - [table] "fixes an adjacent invalid link without changing its valid namesake (valid first: %s)"
+- [table] "preserves a multiline link title beside an invalid destination (%j)"
 - [table] "fixes an invalid link next to a valid image in either order (destination %j)"
 - [table] "replaces the invalid href and keeps the described image exactly (%s)"
 - [table] "preserves a reference-style image after an invalid link whose text matches the image reference (%j)"

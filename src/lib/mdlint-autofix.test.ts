@@ -7876,6 +7876,23 @@ describe("rule:invalid-link-target", () => {
   });
 
   it.each([
+    "\n",
+    "\r\n",
+  ])("preserves a multiline link title beside an invalid destination (%j)", (newline) => {
+    const frontmatter = ["---", "title: Guide", "---", "", ""].join(newline);
+    const valid = `[guide](./guide.md "Setup${newline}and troubleshooting")`;
+    const doc = `${frontmatter}See ${valid}[guide](#).${newline}`;
+    const expected = `${frontmatter}See ${valid}[guide](TODO).${newline}`;
+    const violations = lintDocument(doc);
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed)).toEqual([]);
+  });
+
+  it.each([
     "",
     "#",
     "?",
