@@ -32297,6 +32297,7 @@ describe("autofix: unchanged plain prose when neither fixable rule applies", () 
   });
 
   it.each([
+    ["a numeric citation at the end of the text", "See the original report [1]"],
     ["a bracketed word", "A note [draft] mid-sentence.\n"],
     ["a bracketed word, a space, then parens", "See [guide] (not a link) here.\n"],
     ["an unclosed link", "Read [guide](docs/a.md then stop.\n"],
