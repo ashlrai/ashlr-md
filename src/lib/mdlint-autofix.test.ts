@@ -2956,6 +2956,21 @@ describe("autofix: undescribed image on the second line", () => {
     expect(applyAllFixes(doc, violations)).toBe(expected);
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
+
+  it.each(["\n", "\r\n"])("preserves a first-line code example with %j", (nl) => {
+    const image = "![](images/map.png)";
+    const firstLine = `Image syntax: \`${image}\`.`;
+    const doc = `${firstLine}${nl}${image}${nl}`;
+    const expected = `${firstLine}${nl}![TODO: describe image](images/map.png)${nl}`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(violations[0].range?.from.offset).toBe(firstLine.length + nl.length);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
 });
 
 describe("autofix: undescribed image at the start of a line", () => {
