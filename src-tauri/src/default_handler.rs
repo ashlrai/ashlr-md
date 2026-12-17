@@ -428,8 +428,8 @@ fn helper_missing_error() -> String {
         .to_string()
 }
 
-/// The error when the helper cannot even be run.
-#[cfg(any(target_os = "macos", test))]
+/// The error when the helper cannot even be run (only the macOS path runs it).
+#[cfg(target_os = "macos")]
 fn helper_exec_error(bin: &std::path::Path, e: &std::io::Error) -> String {
     format!(
         "Could not run mdopener-setdefault ({}): {e}. Reinstall Ashlr MD, then \
