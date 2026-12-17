@@ -7416,7 +7416,12 @@ pub fn tool_edit_canvas(id: Value, args: &Value) -> Response {
     let save = args["save"].as_bool().unwrap_or(true);
     if save {
         if let Err(e) = replace_file(std::path::Path::new(&path), serialised.as_bytes()) {
-            return tool_error(id, format!("Failed to write {path}: {e}"));
+            return tool_error(id, format!(
+                    "Could not write {path}: {e}. The canvas was not changed. Make the file and its \
+                     folder writable (`chmod u+w` and the path, or `ls -ld` on the folder to see \
+                     who owns it), free disk space if it is full, then call edit_canvas again."
+                ),
+            );
         }
     }
 
@@ -7502,7 +7507,7 @@ struct RawCanvas {
 fn parse_canvas_json(raw: &str) -> Result<RawCanvas, String> {
     let v: Value = serde_json::from_str(raw).map_err(|e| format!("Invalid JSON: {e}"))?;
     let Value::Object(mut rest) = v else {
-        return Err("Canvas must be a JSON object".into());
+        return Err("the top level must be a JSON object like {\"nodes\": [], \"edges\": []}".into());
     };
     let nodes = take_canvas_items(&mut rest, "nodes")?;
     let edges = take_canvas_items(&mut rest, "edges")?;

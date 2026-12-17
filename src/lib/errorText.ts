@@ -54,6 +54,32 @@ const LOCKED: Plain = {
   fix: "Close it there, then try again.",
 };
 
+const NOT_A_FOLDER: Plain = {
+  reason: "part of the path is a file, not a folder",
+  fix: "Check the path for a typo or a file where a folder should be, then try again.",
+};
+const TOO_MANY_OPEN: Plain = {
+  reason: "too many files are open at once",
+  fix: "Quit other apps or close some documents, then try again.",
+};
+const NAME_TOO_LONG: Plain = {
+  reason: "the file name or path is too long",
+  fix: "Shorten the name or move the file closer to the top of the drive, then try again.",
+};
+const IO_ERROR: Plain = {
+  reason:
+    "the disk could not be read or written (a drive that was unplugged or is failing)",
+  fix: "Reconnect the drive, or copy the file to your Desktop, then try again.",
+};
+const OUT_OF_QUOTA: Plain = {
+  reason: "your disk quota is used up",
+  fix: "Delete something you no longer need, or save to another drive.",
+};
+const BAD_NAME: Plain = {
+  reason: "the file name has a character Windows does not allow",
+  fix: 'Rename it without \\ / : * ? " < > |, then try again.',
+};
+
 /**
  * The plain reason for OS error `code`. The numbers mean different things
  * on Windows (5 is "access denied" there, an I/O error elsewhere), so the
@@ -64,7 +90,10 @@ function plainOsError(code: number, on: Platform): Plain | null {
   if (on === "windows") {
     if (code === 3) return GONE;
     if (code === 5) return NO_PERMISSION_WINDOWS;
+    if (code === 4) return TOO_MANY_OPEN;
     if (code === 19) return READ_ONLY;
+    if (code === 123) return BAD_NAME;
+    if (code === 206) return NAME_TOO_LONG;
     if (code === 32 || code === 33) return LOCKED;
     if (code === 39 || code === 112) return DISK_FULL;
     return null;
@@ -72,7 +101,12 @@ function plainOsError(code: number, on: Platform): Plain | null {
   // macOS answers EPERM for a folder its privacy settings keep the app out of.
   if (code === 1) return on === "mac" ? BLOCKED_BY_MACOS : NO_PERMISSION;
   if (code === 13) return NO_PERMISSION;
+  if (code === 5) return IO_ERROR;
+  if (code === 20) return NOT_A_FOLDER;
   if (code === 21) return IS_FOLDER;
+  if (code === 24 || code === 23) return TOO_MANY_OPEN;
+  if (code === (on === "mac" ? 63 : 36)) return NAME_TOO_LONG;
+  if (code === (on === "mac" ? 69 : 122)) return OUT_OF_QUOTA;
   if (code === 28) return DISK_FULL;
   if (code === 30) return READ_ONLY;
   return null;

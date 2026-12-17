@@ -780,7 +780,7 @@ pub fn mcp_persist_session(
 fn generate_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
     getrandom::getrandom(&mut bytes).map_err(|e| {
-        format!("Could not generate the IPC token ({e}): the system random source failed")
+        format!("Could not generate the IPC token ({e}): the system random source failed. Agents cannot reach Ashlr MD until it starts; quit and reopen the app, and restart your Mac if it happens again")
     })?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
@@ -839,7 +839,7 @@ fn ipc_start_failed(why: &str) -> String {
 fn start_server(app: AppHandle) -> Result<u16, String> {
     // Bind to any free loopback port.
     let server =
-        Server::http("127.0.0.1:0").map_err(|e| format!("Could not start the IPC server: {e}"))?;
+        Server::http("127.0.0.1:0").map_err(|e| format!("Could not start the IPC server: {e}. Agents cannot reach Ashlr MD until it starts; quit and reopen the app, and check that nothing blocks loopback connections (a firewall or VPN)"))?;
 
     let port = server
         .server_addr()
@@ -857,7 +857,7 @@ fn start_server(app: AppHandle) -> Result<u16, String> {
     std::thread::Builder::new()
         .name("mdopener-ipc".into())
         .spawn(move || run_server(server, app, bearer))
-        .map_err(|e| format!("Could not start the IPC server thread: {e}"))?;
+        .map_err(|e| format!("Could not start the IPC server thread: {e}. Agents cannot reach Ashlr MD until it starts; quit other apps to free memory, then reopen the app"))?;
 
     Ok(port)
 }

@@ -184,7 +184,7 @@ describe("DiffBlock (mounted)", () => {
     await click(button("Apply"));
     await click(button("Yes"));
     expect(toasts()).toContain(
-      "Patch not found: the document may have already changed.",
+      "Patch not found: the document no longer contains the lines it replaces, so it may already be applied or edited. Reload the diff from the current text.",
     );
     expect(useDocumentStore.getState().content).toBe("# Title\n\nsomething else\n");
     expect(host.querySelector(".diff-applied-label")).toBeNull();
@@ -197,7 +197,7 @@ describe("DiffBlock (mounted)", () => {
     await click(button("Apply"));
     await click(button("Yes"));
     expect(toasts()).toContain(
-      "Patch anchor is ambiguous: include more context lines.",
+      "Patch anchor is ambiguous: those lines appear more than once. Add unchanged lines above and below the change so it matches one place.",
     );
     expect(useDocumentStore.getState().content).toBe(twice);
   });
@@ -242,7 +242,7 @@ describe("DiffBlock (mounted)", () => {
     await click(button("Apply"));
     await click(button("Yes"));
     expect(toasts()).toContain(
-      "Open a document first so the patch target can be located.",
+      "Open a document first: the patch names its file relative to the open one. Open the document, then apply again.",
     );
     expect(invokeMock).not.toHaveBeenCalled();
   });
