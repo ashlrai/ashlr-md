@@ -14,7 +14,6 @@ describe("settingsStore — updating a setting", () => {
     const settings = useSettingsStore.getState();
     settings.setTheme("midnight");
     settings.setContentWidth(800);
-    settings.setLinterConfig({ disabledRules: ["MD001"] });
     settings.setCustomSnippets([{ label: "note", template: "Note: $0" }]);
 
     const before = getStoredState<Record<string, unknown>>("mdopener-settings");
@@ -248,8 +247,8 @@ describe("settingsStore — loading a damaged, partial or newer settings file", 
   };
 
   it("keeps the defaults for values of the wrong type", async () => {
-    // The default merge took them as they were: a null linterConfig threw
-    // in the linter settings, a string font size reached the CSS.
+    // The default merge took them as they were: a string font size reached
+    // the CSS.
     const s = await load(
       JSON.stringify({
         state: {
@@ -257,7 +256,6 @@ describe("settingsStore — loading a damaged, partial or newer settings file", 
           fontSize: "huge",
           contentWidth: 5000,
           loadRemoteImages: null,
-          linterConfig: null,
           userTemplates: { id: "x" },
           customSnippets: [{ label: "ok", template: "t" }, { label: 3 }],
           disabledProfileIds: ["slack-html", "gone", 7],
@@ -270,13 +268,10 @@ describe("settingsStore — loading a damaged, partial or newer settings file", 
     expect(s.fontSize).toBe(17);
     expect(s.contentWidth).toBe(960);
     expect(s.loadRemoteImages).toBe(true);
-    expect(s.linterConfig).toEqual({ disabledRules: [] });
     expect(s.userTemplates).toEqual([]);
     expect(s.customSnippets).toEqual([{ label: "ok", template: "t" }]);
     expect(s.disabledProfileIds).toEqual(["slack-html"]);
     expect(typeof s.setTheme).toBe("function");
-    s.toggleLinterRule("MD001");
-    expect(useSettingsStore.getState().linterConfig.disabledRules).toEqual(["MD001"]);
   });
 
   it("gives a setting missing from the file its default, and keeps a newer version's keys", async () => {
@@ -464,14 +459,6 @@ describe("settingsStore — user actions survive a relaunch", () => {
     expect((await relaunch()).disabledProfileIds).toEqual(["slack-html", "email-html"]);
     useSettingsStore.getState().toggleExportProfile("slack-html");
     expect((await relaunch()).disabledProfileIds).toEqual(["email-html"]);
-  });
-
-  it("toggling a linter rule off and on again", async () => {
-    const s = useSettingsStore.getState();
-    s.toggleLinterRule("MD013");
-    expect((await relaunch()).linterConfig.disabledRules).toEqual(["MD013"]);
-    useSettingsStore.getState().toggleLinterRule("MD013");
-    expect((await relaunch()).linterConfig.disabledRules).toEqual([]);
   });
 
   it("adds, edits and removes a custom snippet by label", async () => {

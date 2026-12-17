@@ -6,7 +6,6 @@ import {
   newTemplateId,
 } from "../lib/exportTemplateIds";
 import type { ExportProfileId, ExportTemplate } from "../lib/exportTemplates";
-import type { LintRuleConfig } from "../lib/mdlint";
 import type { UserSnippet } from "../lib/snippets";
 import { clamp, isRecord } from "../lib/values";
 import { toast } from "./toastStore";
@@ -96,25 +95,6 @@ interface SettingsState {
    * @default "doc-relative"
    */
   pasteImageTarget: PasteImageTarget;
-
-  // ── Linter preferences ─────────────────────────────────────────────────────
-
-  /**
-   * Per-vault linter rule configuration.
-   * `disabledRules` lists rule IDs the user has explicitly turned off.
-   * All rules not in this list are enabled by default.
-   */
-  linterConfig: LintRuleConfig;
-
-  /** Replace the full linter config (used by the settings panel). */
-  setLinterConfig: (config: LintRuleConfig) => void;
-
-  /**
-   * Toggle a single rule on or off by id.
-   * If the rule is currently disabled, it is re-enabled (removed from the list).
-   * If the rule is currently enabled, it is disabled (added to the list).
-   */
-  toggleLinterRule: (ruleId: string) => void;
 
   // ── Export template registry ────────────────────────────────────────────────
 
@@ -228,10 +208,6 @@ function checkedSetting(key: string, v: unknown): unknown {
         : undefined;
     case "pasteImageTarget":
       return v === "doc-relative" || v === "downloads" ? v : undefined;
-    case "linterConfig": {
-      const rules = isRecord(v) ? strings(v.disabledRules) : undefined;
-      return rules ? { disabledRules: rules } : undefined;
-    }
     case "activeTemplateId":
       return typeof v === "string" ? v : undefined;
     case "userTemplates":
@@ -269,8 +245,7 @@ function checkedSetting(key: string, v: unknown): unknown {
  * The persisted settings merged into the defaults (`persist`'s `merge`).
  * Every value is checked against the type the store reads: the default
  * merge took whatever the stored JSON held, so a damaged or hand-edited
- * file, or a newer version that changed a value's type, put a `null`
- * `linterConfig` (the linter settings threw on `disabledRules`), a string
+ * file, or a newer version that changed a value's type, put a string
  * `fontSize` or an unknown `theme` into the app. A value of the wrong type
  * keeps its default; a key missing (a setting added since, such as
  * `loadRemoteImages`) takes its default. Keys this version does not know
@@ -408,20 +383,6 @@ export const useSettingsStore = create<SettingsState>()(
         set({ defaultPromptSnoozedUntil: Date.now() + days * DAY_MS }),
       neverAskDefault: () => set({ defaultPromptSnoozedUntil: NEVER_ASK_DEFAULT }),
 
-      // ── Linter preferences ───────────────────────────────────────────────
-      linterConfig: { disabledRules: [] },
-
-      setLinterConfig: (config) => set({ linterConfig: config }),
-
-      toggleLinterRule: (ruleId) =>
-        set((s) => {
-          const disabled = s.linterConfig.disabledRules;
-          const next = disabled.includes(ruleId)
-            ? disabled.filter((id) => id !== ruleId)
-            : [...disabled, ruleId];
-          return { linterConfig: { disabledRules: next } };
-        }),
-
       // ── Export template registry ──────────────────────────────────────────
       userTemplates: [],
       activeTemplateId: NO_TEMPLATE_ID,
@@ -498,7 +459,8 @@ export const useSettingsStore = create<SettingsState>()(
       // prompt to the "never ask" sentinel so prior choices are honored.
       // v2 adds userTemplates + activeTemplateId (default to empty / "none").
       // v3 adds pasteImageTarget (default to "doc-relative").
-      // v4 adds linterConfig (default to all rules enabled).
+      // v4 added linterConfig (the linter was removed since; a persisted
+      // `linterConfig` key is kept as an unknown key and ignored).
       // v5 adds epubEnabled (default true).
       // v6 adds customSnippets (default []).
       // v7 adds disabledProfileIds (default [] = all profiles enabled).
@@ -511,7 +473,6 @@ export const useSettingsStore = create<SettingsState>()(
           userTemplates?: ExportTemplate[];
           activeTemplateId?: string;
           pasteImageTarget?: PasteImageTarget;
-          linterConfig?: { disabledRules: string[] };
           epubEnabled?: boolean;
           customSnippets?: UserSnippet[];
           disabledProfileIds?: ExportProfileId[];
@@ -529,9 +490,6 @@ export const useSettingsStore = create<SettingsState>()(
         }
         if (version < 3) {
           s.pasteImageTarget = s.pasteImageTarget ?? "doc-relative";
-        }
-        if (version < 4) {
-          s.linterConfig = s.linterConfig ?? { disabledRules: [] };
         }
         if (version < 5) {
           s.epubEnabled = s.epubEnabled ?? true;
