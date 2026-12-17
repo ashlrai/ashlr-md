@@ -1,4 +1,5 @@
 import type React from "react";
+import { CloseIconSmall } from "../closeIcons";
 import "../../styles/tabbar.css";
 import { tabFolderHints } from "../../lib/tabNames";
 import { useDocumentStore } from "../../store/documentStore";
@@ -12,18 +13,6 @@ export function tabElementId(id: string): string {
 }
 
 /** Small × glyph for the per-tab close button. */
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
-      <path
-        d="M3 3l6 6M9 3l-6 6"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 /** The tab Left/Right/Home/End moves to from tab `from` of `count`, wrapping. */
 function arrowTarget(key: string, from: number, count: number): number | null {
@@ -140,7 +129,7 @@ export function TabBar() {
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => closeTab(tab.id)}
             >
-              <CloseIcon />
+              <CloseIconSmall />
             </button>
           </div>
         );

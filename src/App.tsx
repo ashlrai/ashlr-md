@@ -9,6 +9,7 @@ import { startDocTypeSync } from "./lib/docTypeSync";
 import { errorText, launchOpenError, listenError } from "./lib/errorText";
 import { listenForOpenedFiles, openOpenedFiles } from "./lib/fileOpens";
 import { handleGlobalKeyDown } from "./lib/globalKeys";
+import { MARKDOWN_EXT } from "./lib/path";
 import {
   openAtLaunch,
   type SessionRestore,
@@ -37,8 +38,6 @@ import "./styles/global.css";
 import "./styles/markdown.css";
 import "./styles/command-palette.css";
 import "./styles/diff.css";
-
-const MD_EXT = /\.(md|markdown|mdown|mkd|mdx)$/i;
 
 // The launch open runs once per app start. React.StrictMode runs the effect
 // below twice in development; a second restore finishing after the first run
@@ -139,7 +138,7 @@ export default function App() {
           setDragOver(true);
         } else if (p.type === "drop") {
           setDragOver(false);
-          const md = p.paths.find((path) => MD_EXT.test(path)) ?? p.paths[0];
+          const md = p.paths.find((path) => MARKDOWN_EXT.test(path)) ?? p.paths[0];
           if (md)
             void openPath(md).catch((e) => {
               toast.error(`Could not open the dropped file: ${errorText(e)}`);

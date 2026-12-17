@@ -173,6 +173,22 @@ describe("missing image alt text followed by punctuation", () => {
 });
 
 describe("invalid link at the start of a document", () => {
+  it.each(["\n", "\r\n"])("fixes only the first-line link before a matching code example (%j)", (nl) => {
+    const link = "[draft](?)";
+    const prefix = "Read the café notes in ";
+    const remainder = ` before editing.${nl}Copy \`${link}\` as an example.${nl}See [draft](./draft.md) for context.`;
+    const doc = `${prefix}${link}${remainder}`;
+    const expected = `${prefix}[draft](TODO)${remainder}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range?.from).toMatchObject({ line: 1, offset: prefix.length });
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"])("replaces the href and preserves the complete remainder (%j)", (nl) => {
     const remainder = [
       " Continue reading café 🚀.",
@@ -192,8 +208,12 @@ describe("invalid link at the start of a document", () => {
     expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
     expect(violations[0].range?.from.offset).toBe(0);
     expect(applyFix(doc, violations[0])).toBe(expected);
-    expect(applyAllFixes(doc, violations)).toBe(expected);
-    expect(lintDocument(expected, { rules })).toEqual([]);
+    const once = applyAllFixes(doc, violations);
+    expect(once).toBe(expected);
+
+    const remaining = lintDocument(once, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(once, remaining)).toBe(once);
   });
 });
 
@@ -303,7 +323,32 @@ it.each([
   expect(applyAllFixes(fixed, remaining)).toBe(fixed);
 });
 
+it("changes only the destination when a Unicode link label contains the same text", () => {
+  const doc = "See [Cafe\u0301 の目次 (#) 📚](#), then [目次](./guide.md).\n";
+  const expected = "See [Cafe\u0301 の目次 (#) 📚](TODO), then [目次](./guide.md).\n";
+  const rules = [ruleInvalidLinkTarget];
+  const violations = lintDocument(doc, { rules });
+
+  expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+  expect(applyFix(doc, violations[0])).toBe(expected);
+  const fixed = applyAllFixes(doc, violations);
+  expect(fixed).toBe(expected);
+  expect(lintDocument(fixed, { rules })).toEqual([]);
+});
+
 describe("invalid link at the end of a document without a final newline", () => {
+  it("preserves a UTF-8 BOM and the rest of a single-line document", () => {
+    const doc = "\uFEFFSee [guide](./guide.md), then open [draft](?).";
+    const expected = "\uFEFFSee [guide](./guide.md), then open [draft](TODO).";
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"])("replaces the href without adding a newline (%j)", (newline) => {
     const doc = ["# Café 🚀", "", "Read [draft](#)"].join(newline);
     const expected = ["# Café 🚀", "", "Read [draft](TODO)"].join(newline);
@@ -452,6 +497,24 @@ describe("valid link followed by bare [sic]", () => {
 });
 
 describe("broken link followed by plain prose", () => {
+  it("fixes a link immediately after multibyte text and preserves an identical code example", () => {
+    const link = "[draft](#)";
+    const prefix = `Example: \`${link}\`. Cafe\u0301 東京🚀`;
+    const suffix = ", then continue.\n";
+    const doc = `${prefix}${link}${suffix}`;
+    const expected = `${prefix}[draft](TODO)${suffix}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect(from.offset).toBe(prefix.length);
+    expect(doc.slice(from.offset, to.offset)).toBe(link);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"])('fixes a link while preserving bare [sic] on either side (%j)', (newline) => {
     const doc = `Quoted [sic], see [draft](#), then [sic] again.${newline}`;
     const expected = `Quoted [sic], see [draft](TODO), then [sic] again.${newline}`;
@@ -464,7 +527,7 @@ describe("broken link followed by plain prose", () => {
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
 
-  it.each([" ", "\t", " \t ", " \t\r\n \t "])(
+  it.each([" ", "\t", " \t ", " \t\r\n \t ", "\u00a0\t\n\u2003"])(
     "replaces a whitespace-only destination %j while preserving the label and prose",
     (destination) => {
       const doc = `Before the [release guide](${destination}), continue reading.\n\nKeep this paragraph.\n`;
@@ -608,6 +671,24 @@ describe("whitespace-only image alt text with a titled source", () => {
       }
     },
   );
+});
+
+describe("empty alt text in a footnote at the end of the document", () => {
+  it.each(["\n", "\r\n"])("preserves the indentation and the missing final newline (%j)", (newline) => {
+    const prefix = ["See the chart[^chart].", "", "[^chart]: Quarterly revenue.", "    "].join(
+      newline,
+    );
+    const doc = `${prefix}![](charts/revenue.png)`;
+    const expected = `${prefix}![TODO: describe image](charts/revenue.png)`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
 });
 
 describe("empty or whitespace-only image description", () => {
@@ -894,6 +975,23 @@ describe("image with descriptive alt text", () => {
     expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
     const fixed = applyAllFixes(doc, violations);
     expect(fixed).toBe(`See ${image} and [the draft](TODO).\n`);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
+  it("preserves the complete relative image syntax between two autofixes", () => {
+    const image = String.raw`![Trail map showing the \[North Loop\] detour](<../maps/north loop.svg?view=print#detour> "Trail map")`;
+    const doc = `See [the trail guide]() and ${image} beside ![](legend.svg).\n`;
+    const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "invalid-link-target",
+      "missing-alt-text",
+    ]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(
+      `See [the trail guide](TODO) and ${image} beside ![TODO: describe image](legend.svg).\n`,
+    );
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
 });
@@ -1470,6 +1568,35 @@ describe("empty link on a line with trailing spaces", () => {
 });
 
 describe("empty link and image description on separate lines", () => {
+  it("fixes a table link and a quoted list image across mixed line endings", () => {
+    const doc =
+      "| Draft | Published |\r\n" +
+      "| --- | --- |\r\n" +
+      "| [draft](#) | [guide](./guide.md) |\r\n" +
+      "\n" +
+      "> Figures\n" +
+      '> - ![](chart.png "Results")\r\n' +
+      "> - ![Overview](overview.png)";
+    const expected =
+      "| Draft | Published |\r\n" +
+      "| --- | --- |\r\n" +
+      "| [draft](TODO) | [guide](./guide.md) |\r\n" +
+      "\n" +
+      "> Figures\n" +
+      '> - ![TODO: describe image](chart.png "Results")\r\n' +
+      "> - ![Overview](overview.png)";
+    const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId, range }) => [ruleId, range?.from.line])).toEqual([
+      ["invalid-link-target", 3],
+      ["missing-alt-text", 6],
+    ]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each([
     ["\n", true],
     ["\n", false],
@@ -1853,6 +1980,27 @@ describe("two undescribed images on one line", () => {
 });
 
 describe("undescribed image surrounded by Unicode prose", () => {
+  it.each(["\n", "\r\n"])(
+    "fixes the image after Unicode prose with lookalike image punctuation (%j)",
+    (newline) => {
+      const prefix = `前文 👩🏽‍💻${newline}${newline}cafe\u0301 ！［］（chart.png）`;
+      const image = "![](chart.png)";
+      const doc = `${prefix}${image}`;
+      const expected = `${prefix}![TODO: describe image](chart.png)`;
+      const rules = [ruleMissingAltText];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      const { from, to } = violations[0].range!;
+      expect(from.offset).toBe(prefix.length);
+      expect(to.offset).toBe(doc.length);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
+
   it.each(["\n", "\r\n"])("preserves the prose exactly with %j line endings", (nl) => {
     const rules = [ruleMissingAltText];
     const doc = `前文 👩🏽‍💻 cafe\u0301 ![](chart.png) مرحبا 🌍 後文${nl}`;
@@ -2058,6 +2206,20 @@ describe("invalid link beside ordinary text", () => {
     expect(lintDocument(expected, { rules: [ruleInvalidLinkTarget] })).toEqual([]);
   });
 
+  it("preserves matching whitespace in prose after a whitespace-only href", () => {
+    const whitespace = " \t    ";
+    const doc = `Read [the guide](${whitespace}) before${whitespace}continuing.\r\n`;
+    const expected = `Read [the guide](TODO) before${whitespace}continuing.\r\n`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each(["", "#", "  "])("is unchanged by a second autofix for destination %j", (href) => {
     const rules = [ruleInvalidLinkTarget];
     const doc = `Please read [the guide](${href}) before continuing.\n`;
@@ -2163,6 +2325,26 @@ describe("invalid link inside a fenced code block", () => {
 });
 
 describe("invalid link surrounded by Unicode prose", () => {
+  it("uses source offsets after literal and entity-encoded Unicode", () => {
+    const before = "Cafe\u0301 東京 🚀 &#x1F680; \\[draft] ";
+    const link = "[draft](#)";
+    const doc = `${before}${link} for details.\r\n`;
+    const expected = `${before}[draft](TODO) for details.\r\n`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect([from.offset, to.offset]).toEqual([
+      before.length,
+      before.length + link.length,
+    ]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("fixes only the visible link after Unicode prose and inline math", () => {
     const before = "日本語 🧭 cafe\u0301 $é + [guide](#)$ → ";
     const doc = `${before}[guide](#) مرحبًا\r\n`;
@@ -2232,6 +2414,22 @@ describe("autofix preserves multiple bracketed prose annotations", () => {
 
     expect(violations).toEqual([]);
     expect(applyAllFixes(doc, violations)).toBe(doc);
+  });
+
+  it.each(["\n", "\r\n"])("preserves [sic] and [TODO] between two default fixes (%j)", (nl) => {
+    const frontmatter = ["---", "title: Notes", "---", "", ""].join(nl);
+    const prose = 'The café sign read "cofee" [sic].  Verify the quote [TODO].';
+    const doc = `${frontmatter}[draft]()${nl}${nl}${prose}${nl}${nl}Review the draft.   ${nl}`;
+    const expected = `${frontmatter}[draft](TODO)${nl}${nl}${prose}${nl}${nl}Review the draft.${nl}`;
+    const violations = lintDocument(doc);
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "invalid-link-target",
+      "no-trailing-spaces",
+    ]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed)).toEqual([]);
   });
 });
 
@@ -2956,6 +3154,21 @@ describe("autofix: undescribed image on the second line", () => {
     expect(applyAllFixes(doc, violations)).toBe(expected);
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
+
+  it.each(["\n", "\r\n"])("preserves a first-line code example with %j", (nl) => {
+    const image = "![](images/map.png)";
+    const firstLine = `Image syntax: \`${image}\`.`;
+    const doc = `${firstLine}${nl}${image}${nl}`;
+    const expected = `${firstLine}${nl}![TODO: describe image](images/map.png)${nl}`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(violations[0].range?.from.offset).toBe(firstLine.length + nl.length);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
 });
 
 describe("autofix: undescribed image at the start of a line", () => {
@@ -3213,8 +3426,11 @@ describe("autofix: whitespace-only image description", () => {
     ["mixed spaces and tabs", " \t  \t "],
     ["vertical tab and form feed", "\v\f"],
     ["a non-breaking space", "\u00a0"],
+    ["a medium mathematical space", "\u205f"],
     ["an ideographic space", "\u3000"],
     ["a byte order mark", "\ufeff"],
+    ["a Unicode line separator", "\u2028"],
+    ["a Unicode paragraph separator", "\u2029"],
     ["a line break inside the brackets", " \n "],
     ["a CRLF and mixed whitespace inside the brackets", " \t\r\n\u00a0 "],
   ])("replaces %s with the placeholder and preserves the destination", (_kind, blank) => {
@@ -4583,6 +4799,20 @@ describe("autofix: undescribed image inside a list item", () => {
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
 
+  it("fixes the rendered image after an identical example in list item code", () => {
+    const doc =
+      "3) `![](../img/chart.svg)` renders as ![](../img/chart.svg).\n4) Next item.\n";
+    const expected =
+      "3) `![](../img/chart.svg)` renders as ![TODO: describe image](../img/chart.svg).\n4) Next item.\n";
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("fixes whitespace-only alt text in a checked task without including its marker in the range", () => {
     const doc =
       '- [x] Review ![ \t ](chart.png "Chart") today.\r\n- [ ] Next task.\r\n';
@@ -4786,6 +5016,24 @@ describe("autofix: undescribed image inside a list item", () => {
 // ─── 2. Rule: invalid-link-target ────────────────────────────────────────────
 
 describe("rule:invalid-link-target", () => {
+  it.each([
+    "\n",
+    "\r\n",
+  ])("fixes the link in a final table row without adding a newline (%j)", (newline) => {
+    const header = ["| Example | Link |", "| --- | --- |"].join(newline);
+    const prefix = `${header}${newline}| \`[draft](#)\` | `;
+    const doc = `${prefix}[draft](#)`;
+    const expected = `${prefix}[draft](TODO)`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("preserves Unicode separators in prose around an invalid link", () => {
     const before = "Café\u2028𠮷野「";
     const after = "」\u2029ثم تابع.";
@@ -5152,9 +5400,14 @@ describe("rule:invalid-link-target", () => {
       "日本 [a](TODO) と [b](TODO) 後\r\n",
     ],
     [
-      "both cells of one table row",
+      "two links in one table cell",
       "| Step | Link |\n| --- | --- |\n| [setup]() then [guide](#) | ok |\n",
       "| Step | Link |\n| --- | --- |\n| [setup](TODO) then [guide](TODO) | ok |\n",
+    ],
+    [
+      "links in separate cells of one table row",
+      "| Step | Link |\r\n| :--- | ---: |\r\n| Read [setup]() first | Then [guide](#) \\| review |\r\n",
+      "| Step | Link |\r\n| :--- | ---: |\r\n| Read [setup](TODO) first | Then [guide](TODO) \\| review |\r\n",
     ],
     [
       "one heading line",
@@ -7797,6 +8050,23 @@ describe("rule:invalid-link-target", () => {
   });
 
   it.each([
+    "\n",
+    "\r\n",
+  ])("preserves a multiline link title beside an invalid destination (%j)", (newline) => {
+    const frontmatter = ["---", "title: Guide", "---", "", ""].join(newline);
+    const valid = `[guide](./guide.md "Setup${newline}and troubleshooting")`;
+    const doc = `${frontmatter}See ${valid}[guide](#).${newline}`;
+    const expected = `${frontmatter}See ${valid}[guide](TODO).${newline}`;
+    const violations = lintDocument(doc);
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed)).toEqual([]);
+  });
+
+  it.each([
     "",
     "#",
     "?",
@@ -7854,6 +8124,24 @@ describe("rule:invalid-link-target", () => {
     expect(fixed).toBe(`Intro café.\n\n${expected}\n`);
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
+
+  it.each(["\n", "\r\n"])(
+    "preserves a reference-style image after an invalid link whose text matches the image reference (%j)",
+    (nl) => {
+      const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+      const image = "![Revenue chart][chart]";
+      const definition = '[chart]: <images/revenue chart.png?v=2#q4> "Quarterly revenue"';
+      const doc = [`See [chart](?) ${image}.`, "", definition, ""].join(nl);
+      const expected = [`See [chart](TODO) ${image}.`, "", definition, ""].join(nl);
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
 
   it.each([
     "\n",
@@ -14826,23 +15114,35 @@ describe("chained violations and multi-line fixes", () => {
     "```",
     "~~~",
   ])("preserves link and image examples inside a %s fence", (fence) => {
+    const example = "[draft]() and ![](diagram.png)";
     const code = [
       `${fence}markdown`,
+      example,
       "[example]() and [anchor](#)",
       "![](example.png) and ![   ](other.jpg)",
       fence,
     ].join("\n");
-    const doc = `Before [link]().\n\n${code}\n\nAfter ![](image.png).\n`;
     const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+
+    const fencedOnly = `${code}\n`;
+    const fencedViolations = lintDocument(fencedOnly, { rules });
+    expect(fencedViolations).toEqual([]);
+    expect(applyAllFixes(fencedOnly, fencedViolations)).toBe(fencedOnly);
+
+    const doc = `${code}\n\nSee ${example}.\n`;
     const violations = lintDocument(doc, { rules });
-    expect(violations.map((violation) => violation.ruleId).sort()).toEqual([
+    expect(violations.map((violation) => violation.ruleId)).toEqual([
       "invalid-link-target",
       "missing-alt-text",
+    ]);
+    expect(violations.map((violation) => violation.range?.from.offset)).toEqual([
+      doc.lastIndexOf("[draft]()"),
+      doc.lastIndexOf("![](diagram.png)"),
     ]);
 
     const fixed = applyAllFixes(doc, violations);
     expect(fixed).toBe(
-      `Before [link](TODO).\n\n${code}\n\nAfter ![TODO: describe image](image.png).\n`,
+      `${code}\n\nSee [draft](TODO) and ![TODO: describe image](diagram.png).\n`,
     );
     expect(lintDocument(fixed, { rules })).toHaveLength(0);
   });
@@ -18005,6 +18305,24 @@ describe("autofix: undescribed image at the end of a document", () => {
 // ─── Invalid link as the last thing in a document with no final newline ──────
 
 describe("autofix: invalid link in a document without a final newline", () => {
+  it.each([
+    "\n",
+    "\r\n",
+  ])("fixes a destination that spans the final line break (%j)", (newline) => {
+    const prefix = `Intro.${newline}${newline}See `;
+    const doc = `${prefix}[draft]( ${newline}  )`;
+    const expected = `${prefix}[draft](TODO)`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range?.to.offset).toBe(doc.length);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("fixes a final link alongside another default-rule violation without adding a newline", () => {
     const doc = "---\ntitle: Guide\n---\n\nRead this.   \nSee [draft]()";
     const expected = "---\ntitle: Guide\n---\n\nRead this.\nSee [draft](TODO)";
@@ -21259,6 +21577,21 @@ describe("autofix idempotence for undescribed images: exact output", () => {
   const rules = [ruleMissingAltText];
   const fixPass = (text: string) => applyAllFixes(text, lintDocument(text, { rules }));
 
+  it.each(["\n", "\r\n"])(
+    "preserves a titled, angle-bracket image destination across two passes (%j)",
+    (newline) => {
+      const destination = '<images/quarterly chart.png?size=2#detail> "Quarterly results"';
+      const doc = `Results${newline}${newline}See ![](${destination}) for details.`;
+      const expected =
+        `Results${newline}${newline}See ![TODO: describe image](${destination}) for details.`;
+      const once = fixPass(doc);
+
+      expect(once).toBe(expected);
+      expect(fixPass(once)).toBe(once);
+      expect(lintDocument(once, { rules })).toEqual([]);
+    },
+  );
+
   it.each([
     "\n",
     "\r\n",
@@ -21349,6 +21682,17 @@ describe("autofix: valid anchor-link preservation (default rules)", () => {
     const fixed = fixDefault(doc);
     expect(fixed).toBe(`${head}See [bad](TODO) or [good](#good-section) today.\n`);
     expect(fixDefault(fixed)).toBe(fixed);
+  });
+
+  it("preserves a titled, angle-bracketed fragment beside a bare hash", () => {
+    const link = '[questions](<#faq> "Frequently asked questions")';
+    const clean = `---\ntitle: Guide\n---\n\n# Guide\n\nRead ${link}.\n\n## FAQ\n\nFind answers here.\n`;
+    const doc = clean.replace(`${link}.`, `${link} or [draft](#).`);
+    const expected = clean.replace(`${link}.`, `${link} or [draft](TODO).`);
+
+    expect(fixDefault(clean)).toBe(clean);
+    expect(lintDocument(doc).map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(fixDefault(doc)).toBe(expected);
   });
 });
 
@@ -21685,6 +22029,21 @@ describe("rule:missing-alt-text undescribed image beside a described image in a 
     const remaining = lintDocument(expected, { rules });
     expect(remaining).toEqual([]);
     expect(applyAllFixes(expected, remaining)).toBe(expected);
+  });
+
+  it.each([
+    ["without a final newline", ""],
+    ["with a final newline", "\n"],
+  ])("fills empty alt text in the last table cell %s", (_name, ending) => {
+    const doc =
+      '| Item | Preview |\n| --- | --- |\n| Chart | ![](chart.png "Quarterly chart")';
+    const expected =
+      '| Item | Preview |\n| --- | --- |\n| Chart | ![TODO: describe image](chart.png "Quarterly chart")';
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc + ending, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyAllFixes(doc + ending, violations)).toBe(expected + ending);
   });
 
   it.each([
@@ -22808,6 +23167,22 @@ describe("autofix: [1] prose preservation across block contexts", () => {
 
 describe("autofix: valid link and described image no-op", () => {
   const pair = [ruleInvalidLinkTarget, ruleMissingAltText];
+
+  it.each([
+    ["\n", "\r\n"],
+    ["\r\n", "\n"],
+  ])("preserves adjacent valid link and image lines with endings %j and %j during a fix", (linkEnding, imageEnding) => {
+    const intact =
+      `[Setup guide](./docs/setup.md)${linkEnding}` +
+      `![Diagram of the editor layout](images/editor.png)${imageEnding}`;
+    const doc = `[Draft]()\n\n${intact}`;
+    const violations = lintDocument(doc, { rules: pair });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(`[Draft](TODO)\n\n${intact}`);
+    expect(lintDocument(fixed, { rules: pair })).toEqual([]);
+  });
 
   it.each([
     ["LF", "\n"],
@@ -26199,6 +26574,7 @@ describe("autofix: undescribed image with a Unicode path", () => {
     ["accented Latin", "images/café/résumé.png"],
     ["decomposed accents", "images/cafe\u0301/re\u0301sume\u0301.png"],
     ["CJK", "图片/截图.png"],
+    ["fullwidth punctuation", "画像［資料］/売上（速報）＃１.png"],
     ["emoji", "img/🚀 launch.png"],
     ["percent-encoded Unicode", "img/caf%C3%A9.png?v=2#top"],
   ])("inserts the placeholder and preserves the path (%s)", (_kind, path) => {
@@ -28334,6 +28710,19 @@ describe("invalid-link-target autofix: invalid link in a blockquote — marker v
 describe("autofix: undescribed image in a document with no final newline", () => {
   const rules = [ruleMissingAltText];
 
+  it.each(["\n", "\r\n"])("fixes the final image and leaves its fenced example intact (%j)", (nl) => {
+    const image = "![](images/chart.png)";
+    const example = ["```markdown", image, "```", "", ""].join(nl);
+    const doc = `${example}${image}`;
+    const expected = `${example}![TODO: describe image](images/chart.png)`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it("preserves mixed line endings and an unterminated final image", () => {
     const doc = 'Report: café\r\n\nSee ![](images/chart.png "Revenue")';
     const expected =
@@ -29797,6 +30186,19 @@ describe("autofix: invalid link surrounded by mixed-script Unicode prose", () =>
     expect(applyFix(doc, violations[0])).toBe(fixed);
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
+
+  it("preserves bidi isolation and narrow no-break spaces in prose", () => {
+    const before = "اقرأ 📖\u202f\u2066"; // Start a left-to-right isolate for the link.
+    const after = "\u2069\u202fثم تابع القراءة."; // End the isolate and resume RTL prose.
+    const doc = `${before}[cafe\u0301](\u202f)${after}`;
+    const expected = `${before}[cafe\u0301](TODO)${after}`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
 });
 
 
@@ -30057,6 +30459,29 @@ describe("combined invalid link + undescribed image: idempotence", () => {
       "[docs](TODO) ![TODO: describe image](pic.png)\n",
     );
   });
+
+  it.each(["\n", "\r\n"])(
+    "fixes the live link and image beside identical inline code (%j)",
+    (newline) => {
+      const doc =
+        "Keep `[draft](#)` as an example, read [draft](#), then compare " +
+        "`![](chart.png)` with ![](chart.png) before continuing." +
+        newline;
+      const expected =
+        "Keep `[draft](#)` as an example, read [draft](TODO), then compare " +
+        "`![](chart.png)` with ![TODO: describe image](chart.png) before continuing." +
+        newline;
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+        "invalid-link-target",
+        "missing-alt-text",
+      ]);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
 });
 
 describe("original #862: invalid link paragraphs", () => {
@@ -31190,6 +31615,24 @@ describe("Original PR 1089: autofix preserves described images with Unicode alt 
 
 describe("Original PR 1112: invalid-link-target autofix: invalid link on the second line", () => {
   it.each([
+    "\n",
+    "\r\n",
+  ])("preserves the first line's matching code example and hard break (%j)", (newline) => {
+    const firstLine = "Café example: `[draft](#)`  ";
+    const doc = `${firstLine}${newline}[draft](#)`;
+    const expected = `${firstLine}${newline}[draft](TODO)`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId, range }) => [ruleId, range?.from.line])).toEqual([
+      ["invalid-link-target", 2],
+    ]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
+  it.each([
     ["empty", ""],
     ["whitespace-only", "   "],
     ["lone fragment", "#"],
@@ -31985,6 +32428,20 @@ describe("Original PR 1148 restoration", () => {
 
 // ─── Undescribed image on a CRLF line ────────────────────────────────────────
 describe("autofix: undescribed image on a CRLF line", () => {
+  it("preserves a CRLF inside the image title as well as surrounding lines", () => {
+    const destination = 'images/chart.png "Quarterly results\r\nby region"';
+    const doc = `Opening line.\r\nSee ![](${destination}) for details.\r\nClosing line.\r\n`;
+    const expected = `Opening line.\r\nSee ![TODO: describe image](${destination}) for details.\r\nClosing line.\r\n`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each([
     ["empty alt", "![](images/chart.png)"],
     ["whitespace alt", '![   ](images/chart.png "Chart")'],
@@ -32084,6 +32541,7 @@ describe("autofix: unchanged plain prose when neither fixable rule applies", () 
   });
 
   it.each([
+    ["a numeric citation at the end of the text", "See the original report [1]"],
     ["a bracketed word", "A note [draft] mid-sentence.\n"],
     ["a bracketed word, a space, then parens", "See [guide] (not a link) here.\n"],
     ["an unclosed link", "Read [guide](docs/a.md then stop.\n"],
@@ -32822,9 +33280,10 @@ describe("original PR 1222: undescribed image destination punctuation", () => {
   it.each([
     ["query, fragment and percent-escapes", "images/caf%C3%A9.png?size=2&v=1#top"],
     ["balanced parentheses", "img/chart_(v2).png"],
+    ["escaped closing parenthesis", "img/chart\\).png"],
     ["commas, semicolons and tildes", "a,b;c~d.png"],
     ["angle brackets with spaces", "<my images/chart (1).png>"],
-  ])("keeps a destination with punctuation unchanged (%s)", (_name, destination) => {
+  ])("fixes empty alt text once and keeps the source (%s)", (_name, destination) => {
     const rules = [ruleMissingAltText];
     const doc = `Intro.\n\n![](${destination} "Title") then *prose*.\nTail.\n`;
     const violations = lintDocument(doc, { rules });
@@ -32834,7 +33293,9 @@ describe("original PR 1222: undescribed image destination punctuation", () => {
     expect(fixed).toBe(
       `Intro.\n\n![TODO: describe image](${destination} "Title") then *prose*.\nTail.\n`,
     );
-    expect(lintDocument(fixed, { rules })).toEqual([]);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(fixed);
   });
 });
 
@@ -32942,6 +33403,7 @@ describe("autofix: Unicode image paths", () => {
   it.each(["\n", "\r\n"].flatMap((nl) => [
     [nl, "images/東京/cafe\u0301-🚀.png"],
     [nl, "<images/図 表.png?名前=値#詳細>"],
+    [nl, "<images/売上\u202f速報.png>"], // Narrow no-break space in the filename.
     [nl, "images/東京/売上%28速報%29.png?size=2#図"],
   ]))("preserves the exact path and surrounding text (%j, %s)", (nl, path) => {
     const rules = [ruleMissingAltText];
@@ -32980,11 +33442,19 @@ describe("autofix idempotence for an undescribed reference-style image", () => {
     expect(once.endsWith(`[chart]: images/chart.png "Chart"${nl}`)).toBe(true);
   });
 
-  it("is also stable under the full built-in rule set", () => {
+  it("repairs an invalid link beside the reference image once under the full built-in rule set", () => {
     // Valid front matter keeps the unrelated frontmatter-required autofix out of the comparison.
-    const doc = `---\ntitle: T\ntags: []\n---\n\n# T\n\nSee ![][chart] here.\n\n[chart]: images/chart.png\n`;
-    const once = applyAllFixes(doc, lintDocument(doc, { rules: BUILTIN_RULES }));
-    const twice = applyAllFixes(once, lintDocument(once, { rules: BUILTIN_RULES }));
+    const doc = `---\ntitle: T\ntags: []\n---\n\n# T\n\nSee ![][chart] and read [the draft](#).\n\n[chart]: images/chart.png\n`;
+    const options = { rules: BUILTIN_RULES };
+    const violations = lintDocument(doc, options);
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const once = applyAllFixes(doc, violations);
+    expect(once).toBe(doc.replace("[the draft](#)", "[the draft](TODO)"));
+
+    const remaining = lintDocument(once, options);
+    expect(remaining).toEqual([]);
+    const twice = applyAllFixes(once, remaining);
     expect(twice).toBe(once);
   });
 });
@@ -33206,7 +33676,7 @@ describe("autofix preserves populated link and image descriptions", () => {
 
 describe("rule:missing-alt-text empty alt text inside a blockquote", () => {
   it.each(["\n", "\r\n"])(
-    "describes a linked image and preserves the blockquote marker and link target (%j)",
+    "fixes a linked image in a blockquote and stays unchanged on a second pass (%j)",
     (newline) => {
       const doc = `> [![](chart.png)](./report.md)${newline}> See the full report.${newline}`;
       const expected = `> [![TODO: describe image](chart.png)](./report.md)${newline}> See the full report.${newline}`;
@@ -33217,7 +33687,10 @@ describe("rule:missing-alt-text empty alt text inside a blockquote", () => {
       expect(applyFix(doc, violations[0])).toBe(expected);
       const fixed = applyAllFixes(doc, violations);
       expect(fixed).toBe(expected);
-      expect(lintDocument(fixed, { rules })).toEqual([]);
+      const remaining = lintDocument(fixed, { rules });
+      expect(remaining).toEqual([]);
+      const fixedAgain = applyAllFixes(fixed, remaining);
+      expect(fixedAgain).toBe(fixed);
     },
   );
 
@@ -33283,22 +33756,24 @@ describe("rule:missing-alt-text empty alt text inside a blockquote", () => {
 });
 
 describe("invalid link in a list item", () => {
-  it.each(["\n", "\r\n"])(
-    "keeps the nested list marker and continuation indentation inside a wrapped link label (%j)",
-    (newline) => {
-      const before = ["- Release checklist", "  1. Read the [release"].join(newline);
-      const after = ["  2. Publish the release.", "- Follow up", ""].join(newline);
-      const doc = `${before}${newline}     guide](#) before publishing.${newline}${after}`;
-      const expected = `${before}${newline}     guide](TODO) before publishing.${newline}${after}`;
-      const rules = [ruleInvalidLinkTarget];
-      const violations = lintDocument(doc, { rules });
+  it.each([
+    ["\n", "#"],
+    ["\r\n", "#"],
+    ["\n", " \t "],
+    ["\r\n", " \t "],
+  ])("keeps a wrapped link label and its list text (newline %j, destination %j)", (newline, destination) => {
+    const before = ["- Release checklist", "  1. Read the [release"].join(newline);
+    const after = ["  2. Publish the release.", "- Follow up", ""].join(newline);
+    const doc = `${before}${newline}     guide](${destination}) before publishing.${newline}${after}`;
+    const expected = `${before}${newline}     guide](TODO) before publishing.${newline}${after}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
 
-      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
-      expect(applyFix(doc, violations[0])).toBe(expected);
-      expect(applyAllFixes(doc, violations)).toBe(expected);
-      expect(lintDocument(expected, { rules })).toEqual([]);
-    },
-  );
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
 
   it.each(["\n", "\r\n"])(
     "keeps a tab after a numbered marker and preserves inline code (%j)",
@@ -33403,6 +33878,37 @@ describe("missing image alt text in a nested task list", () => {
     expect(applyFix(doc, violations[0])).toBe(expected);
     expect(applyAllFixes(doc, violations)).toBe(expected);
     expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
+  it.each([
+    "\n",
+    "\r\n",
+  ])("fixes a broken link and missing image description in one nested task (%j)", (nl) => {
+    const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+    const doc = [
+      "1. Report",
+      "   - [ ] Compare [draft](?) with ![](images/chart.png).",
+      "   - [x] Read [guide](./guide.md).",
+      "",
+    ].join(nl);
+    const expected = [
+      "1. Report",
+      "   - [ ] Compare [draft](TODO) with ![TODO: describe image](images/chart.png).",
+      "   - [x] Read [guide](./guide.md).",
+      "",
+    ].join(nl);
+
+    const violations = lintDocument(doc, { rules });
+    expect(violations.map(({ ruleId }) => ruleId).sort()).toEqual([
+      "invalid-link-target",
+      "missing-alt-text",
+    ]);
+    const once = applyAllFixes(doc, violations);
+    expect(once).toBe(expected);
+
+    const remaining = lintDocument(once, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(once, remaining)).toBe(once);
   });
 });
 

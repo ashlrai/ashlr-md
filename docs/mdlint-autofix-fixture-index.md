@@ -6,11 +6,12 @@ Generated from [mdlint-autofix.test.ts](../src/lib/mdlint-autofix.test.ts).
 Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations;
 [table] declarations run once per row. Search the test file for a name.
 
-## Link fixtures (300)
+## Link fixtures (302)
 
 `describe("rule:invalid-link-target")`
 
 ```text
+- [table] "fixes the link in a final table row without adding a newline (%j)"
 - "preserves Unicode separators in prose around an invalid link"
 - [table] "fixes a line-start href after a soft break while preserving literal href mentions in prose (%j)"
 - [table] "fixes a link in a nested blockquote without changing its markers (%j)"
@@ -157,8 +158,10 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - "leaves a document containing only a [42] citation untouched"
 - [table] "repairs an invalid link and preserves a valid link exactly (valid destination %j)"
 - [table] "fixes an adjacent invalid link without changing its valid namesake (valid first: %s)"
+- [table] "preserves a multiline link title beside an invalid destination (%j)"
 - [table] "fixes an invalid link next to a valid image in either order (destination %j)"
 - [table] "replaces the invalid href and keeps the described image exactly (%s)"
+- [table] "preserves a reference-style image after an invalid link whose text matches the image reference (%j)"
 - [table] "leaves a described HTTPS image and the prose around it unchanged with %j line endings"
 - [table] "preserves a described image whose source has a fragment (%s)"
 - "preserves a described image with an HTTPS source and its query, fragment and title"

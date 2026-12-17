@@ -6,7 +6,8 @@ import { useUiStore } from "../store/uiStore";
 import { OpenIcon } from "./icons";
 
 function dirOf(path: string): string {
-  const parts = path.split("/");
+  const sep = path.includes("\\") ? "\\" : "/";
+  const parts = path.split(sep);
   parts.pop();
   return parts.join("/").replace(/^.*\/(?=[^/]+\/[^/]+$)/, "…/");
 }

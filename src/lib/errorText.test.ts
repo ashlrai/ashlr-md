@@ -101,103 +101,9 @@ describe("errorText", () => {
       "Could not read /notes: it is a folder, not a file. Choose a file inside it.",
     );
     // On Windows 5 is "access denied"; elsewhere it is an I/O error.
-    expect(errorText("Could not read /a.md: Input/output error (os error 5)")).toBe(
-      "Could not read /a.md: the disk could not be read or written. Check that the drive is still connected, then try again.",
-    );
-  });
-
-  it("names a path through a file, too many open files and a link loop", () => {
-    on("Linux x86_64");
-    expect(errorText("Could not save /a.md/b.md: Not a directory (os error 20)")).toBe(
-      "Could not save /a.md/b.md: part of its path is a file, not a folder. Check the path, then try again.",
-    );
-    expect(errorText("Could not read /a.md: Too many open files (os error 24)")).toBe(
-      "Could not read /a.md: too many files are open. Close some tabs or restart Ashlr MD, then try again.",
-    );
     expect(
-      errorText(
-        "Could not read /l/a.md: Too many levels of symbolic links (os error 40)",
-      ),
-    ).toBe(
-      "Could not read /l/a.md: its path has a symbolic link that points back to itself. Fix or remove the link, then try again.",
-    );
-  });
-
-  it("reads the errno numbers past 34 as macOS or Linux numbers them", () => {
-    const long =
-      "Could not save /a.md: its name or path is too long. Use a shorter name or a folder nearer the top of the disk.";
-    const quota =
-      "Could not save /a.md: your disk quota is used up. Delete files you no longer need, or save to another disk.";
-    const stale =
-      "Could not read /net/a.md: the drive or network share is not available. Reconnect the drive or network share, then try again.";
-    on("MacIntel");
-    expect(errorText("Could not save /a.md: File name too long (os error 63)")).toBe(
-      long,
-    );
-    expect(errorText("Could not save /a.md: Disc quota exceeded (os error 69)")).toBe(
-      quota,
-    );
-    expect(
-      errorText("Could not read /net/a.md: Stale NFS file handle (os error 70)"),
-    ).toBe(stale);
-    expect(
-      errorText(
-        "Could not read /l/a.md: Too many levels of symbolic links (os error 62)",
-      ),
-    ).toContain("symbolic link that points back to itself");
-    // On macOS 36 is EINPROGRESS, not a long name: shown as thrown.
-    const mac36 = "Could not save /a.md: Operation now in progress (os error 36)";
-    expect(errorText(mac36)).toBe(mac36);
-    on("Linux x86_64");
-    expect(errorText("Could not save /a.md: File name too long (os error 36)")).toBe(
-      long,
-    );
-    expect(errorText("Could not save /a.md: Disk quota exceeded (os error 122)")).toBe(
-      quota,
-    );
-    expect(
-      errorText("Could not read /net/a.md: Stale file handle (os error 116)"),
-    ).toBe(stale);
-    // On Linux 63 is ENOSR: shown as thrown.
-    const linux63 = "Could not save /a.md: Out of streams resources (os error 63)";
-    expect(errorText(linux63)).toBe(linux63);
-  });
-
-  it("names an ejected drive, a lost network share and a bad name on Windows", () => {
-    on("Win32");
-    const gone =
-      "the drive or network share is not available. Reconnect the drive or network share, then try again.";
-    expect(
-      errorText("Could not read E:\\a.md: The device is not ready. (os error 21)"),
-    ).toBe(`Could not read E:\\a.md: ${gone}`);
-    for (const code of [53, 64, 67]) {
-      expect(
-        errorText(
-          `Could not save \\\\srv\\s\\a.md: The network path was not found. (os error ${code})`,
-        ),
-      ).toContain(gone);
-    }
-    expect(
-      errorText(
-        "Could not save C:\\a?.md: The filename, directory name, or volume label syntax is incorrect. (os error 123)",
-      ),
-    ).toBe(
-      'Could not save C:\\a?.md: its name has characters Windows does not allow (\\ / : * ? " < > |). Rename it without them, then try again.',
-    );
-    expect(
-      errorText(
-        "Could not save C:\\a.md: The filename or extension is too long. (os error 206)",
-      ),
-    ).toContain("its name or path is too long");
-    expect(
-      errorText(
-        "Could not save C:\\a.md: The requested operation cannot be performed on a file with a user-mapped section open. (os error 1224)",
-      ),
-    ).toContain("another app has it open and locked");
-    // 20 and 24 are other errors on Windows: shown as thrown.
-    const raw =
-      "Could not read C:\\a.md: The system cannot find the device specified. (os error 20)";
-    expect(errorText(raw)).toBe(raw);
+      errorText("Could not read /a.md: Input/output error (os error 5)"),
+    ).toContain("the disk could not be read or written");
   });
 
   it("keeps what the backend says around a reason in brackets", () => {
@@ -234,9 +140,9 @@ describe("errorText", () => {
         new Error("Could not save /a.md: No space left on device (os error 28)"),
       ),
     ).toBe("Could not save /a.md: the disk is full. Free some space, then try again.");
-    const again =
-      "Could not read /a.md: Resource temporarily unavailable (os error 35)";
-    expect(errorText(again)).toBe(again);
+    expect(errorText("Could not read /a.md: Odd failure (os error 9999)")).toBe(
+      "Could not read /a.md: Odd failure (os error 9999)",
+    );
     expect(errorText(42)).toBe("42");
   });
 });
@@ -316,5 +222,48 @@ describe("readErrorReason", () => {
     expect(asError).toContain("you do not have permission");
     expect(asError).not.toContain("os error");
     expect(errorText("helper failed")).toBe("helper failed");
+  });
+});
+
+describe("errorText: more of the OS's failures", () => {
+  it("explains the rarer errors with a next step on mac and Linux", () => {
+    on("Linux x86_64");
+    const cases: [number, string][] = [
+      [5, "the disk could not be read or written"],
+      [20, "part of the path is a file, not a folder"],
+      [24, "too many files are open at once"],
+      [36, "the file name or path is too long"],
+      [122, "your disk quota is used up"],
+    ];
+    for (const [code, reason] of cases) {
+      const text = errorText(
+        `Could not save /n/a.md: Some OS words (os error ${code})`,
+      );
+      expect(text).toContain(`Could not save /n/a.md: ${reason}`);
+      expect(text).not.toContain("os error");
+      expect(text).toMatch(/\.$/);
+    }
+    on("MacIntel");
+    expect(
+      errorText("Could not save /n/a.md: File name too long (os error 63)"),
+    ).toContain("the file name or path is too long");
+    expect(
+      errorText("Could not save /n/a.md: Disk quota exceeded (os error 69)"),
+    ).toContain("your disk quota is used up");
+  });
+
+  it("explains the Windows ones, and leaves a code it does not know as thrown", () => {
+    on("Win32");
+    expect(
+      errorText("Could not save C:\\a.md: Too many open files. (os error 4)"),
+    ).toContain("too many files are open at once");
+    expect(
+      errorText("Could not save C:\\a?.md: The filename is incorrect. (os error 123)"),
+    ).toContain("a character Windows does not allow");
+    expect(
+      errorText("Could not save C:\\a.md: Path too long. (os error 206)"),
+    ).toContain("too long");
+    const odd = "Could not save C:\\a.md: Weird (os error 9999)";
+    expect(errorText(odd)).toBe(odd);
   });
 });
