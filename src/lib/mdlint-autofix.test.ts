@@ -30407,6 +30407,29 @@ describe("combined invalid link + undescribed image: idempotence", () => {
       "[docs](TODO) ![TODO: describe image](pic.png)\n",
     );
   });
+
+  it.each(["\n", "\r\n"])(
+    "fixes the live link and image beside identical inline code (%j)",
+    (newline) => {
+      const doc =
+        "Keep `[draft](#)` as an example, read [draft](#), then compare " +
+        "`![](chart.png)` with ![](chart.png) before continuing." +
+        newline;
+      const expected =
+        "Keep `[draft](#)` as an example, read [draft](TODO), then compare " +
+        "`![](chart.png)` with ![TODO: describe image](chart.png) before continuing." +
+        newline;
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+        "invalid-link-target",
+        "missing-alt-text",
+      ]);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
 });
 
 describe("original #862: invalid link paragraphs", () => {
