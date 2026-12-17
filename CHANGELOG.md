@@ -14,6 +14,8 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ## [Unreleased]
 
+## [0.7.8] - 2026-12-17
+
 ### Fixed
 
 - Typing in a long document does less work per keystroke (about 29 ms of CPU down to 13 ms on a 10,000-line note). The closed Outline no longer re-reads every heading on each keystroke, the status bar's word count and task progress update after a short pause in typing (and at once for another document or tab), and the first-run agent-doc banner no longer analyses the document after the first run.
@@ -3911,7 +3913,8 @@ callouts), WYSIWYG + source editing, PDF/DOCX/HTML export, local-first tiered
 AI, agent hand-off (`mdopen` CLI · `mdopener://` · MCP server), the macOS `.md`
 default handler, and smart agent-output rendering.
 
-[Unreleased]: https://github.com/ashlrai/ashlr-md/compare/v0.7.7...HEAD
+[Unreleased]: https://github.com/ashlrai/ashlr-md/compare/v0.7.8...HEAD
+[0.7.8]: https://github.com/ashlrai/ashlr-md/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/ashlrai/ashlr-md/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/ashlrai/ashlr-md/compare/v0.7.5...v0.7.6
 [0.7.5]: https://github.com/ashlrai/ashlr-md/compare/v0.7.4...v0.7.5
