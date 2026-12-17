@@ -28399,6 +28399,19 @@ describe("invalid-link-target autofix: invalid link in a blockquote — marker v
 describe("autofix: undescribed image in a document with no final newline", () => {
   const rules = [ruleMissingAltText];
 
+  it.each(["\n", "\r\n"])("fixes the final image and leaves its fenced example intact (%j)", (nl) => {
+    const image = "![](images/chart.png)";
+    const example = ["```markdown", image, "```", "", ""].join(nl);
+    const doc = `${example}${image}`;
+    const expected = `${example}![TODO: describe image](images/chart.png)`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it("preserves mixed line endings and an unterminated final image", () => {
     const doc = 'Report: café\r\n\nSee ![](images/chart.png "Revenue")';
     const expected =
