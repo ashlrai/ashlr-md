@@ -2327,6 +2327,22 @@ describe("autofix preserves multiple bracketed prose annotations", () => {
     expect(violations).toEqual([]);
     expect(applyAllFixes(doc, violations)).toBe(doc);
   });
+
+  it.each(["\n", "\r\n"])("preserves [sic] and [TODO] between two default fixes (%j)", (nl) => {
+    const frontmatter = ["---", "title: Notes", "---", "", ""].join(nl);
+    const prose = 'The café sign read "cofee" [sic].  Verify the quote [TODO].';
+    const doc = `${frontmatter}[draft]()${nl}${nl}${prose}${nl}${nl}Review the draft.   ${nl}`;
+    const expected = `${frontmatter}[draft](TODO)${nl}${nl}${prose}${nl}${nl}Review the draft.${nl}`;
+    const violations = lintDocument(doc);
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "invalid-link-target",
+      "no-trailing-spaces",
+    ]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed)).toEqual([]);
+  });
 });
 
 describe("autofix on a document without links or images", () => {
