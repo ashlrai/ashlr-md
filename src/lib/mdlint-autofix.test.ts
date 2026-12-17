@@ -26498,6 +26498,7 @@ describe("autofix: undescribed image with a Unicode path", () => {
     ["accented Latin", "images/café/résumé.png"],
     ["decomposed accents", "images/cafe\u0301/re\u0301sume\u0301.png"],
     ["CJK", "图片/截图.png"],
+    ["fullwidth punctuation", "画像［資料］/売上（速報）＃１.png"],
     ["emoji", "img/🚀 launch.png"],
     ["percent-encoded Unicode", "img/caf%C3%A9.png?v=2#top"],
   ])("inserts the placeholder and preserves the path (%s)", (_kind, path) => {
