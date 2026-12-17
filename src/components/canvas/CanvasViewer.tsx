@@ -82,7 +82,9 @@ export function CanvasViewer({ content }: { content: string }) {
     (edit: CanvasEdit, source: string, tabId: string | null) => {
       const store = useDocumentStore.getState();
       if (store.activeId !== tabId || store.content !== source) {
-        toast.error("Not applied: the canvas changed while you were editing it. Make the edit again.");
+        toast.error(
+          "Not applied: the canvas changed while you were editing it. Make the edit again.",
+        );
         return false;
       }
       try {
