@@ -2,6 +2,7 @@
 // Spec: https://jsoncanvas.org/spec/1.0/
 // Dependency-free and pure — no React, no Tauri.
 
+import { errorText } from "./errorText";
 import { clamp } from "./values";
 
 // ---------------------------------------------------------------------------
@@ -208,7 +209,7 @@ export function parseCanvas(raw: string): CanvasParseResult {
   try {
     parsed = JSON.parse(raw);
   } catch (e) {
-    const why = e instanceof Error ? e.message : String(e);
+    const why = errorText(e);
     return {
       ok: false,
       error: `it is not valid JSON (${why}). A .canvas file must hold a JSON object with "nodes" and "edges" arrays. Fix the JSON and reload.`,
