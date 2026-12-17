@@ -13815,6 +13815,29 @@ fn edit_canvas_on_invalid_json_names_the_file_and_the_next_step() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
 }
 
+/// A non-object entry in `nodes` was answered with the whole value
+/// ("nodes[0] must be an object, got 5"), unlike every other argument error,
+/// which names the type with its value. It now says "a number (5)".
+#[test]
+fn edit_canvas_on_non_object_node_names_its_type() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("odd.canvas");
+    std::fs::write(&path, r#"{"nodes":[5],"edges":[]}"#).unwrap();
+    let resp = mdopener_mcp::tool_edit_canvas(
+        id(1),
+        &json!({ "path": path, "ops": [{ "type": "delete_node", "id": "n1" }] }),
+    );
+    let err = tool_error_text(&resp);
+    assert!(
+        err.contains("nodes[0] must be an object, got a number (5). The file was left unchanged"),
+        "{err}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        r#"{"nodes":[5],"edges":[]}"#
+    );
+}
+
 /// The edit_canvas description listed `saved` and `content` without saying
 /// what they hold, and called each op atomic when the whole call is: an
 /// agent could not tell that `save: false` is a dry run whose result is in

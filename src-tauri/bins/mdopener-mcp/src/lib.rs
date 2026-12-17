@@ -4714,7 +4714,7 @@ pub fn handle_resource_read(id: Value, uri: &str, ipc: &dyn IpcClient) -> Respon
                     "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": text }]
                 }),
             ),
-            Err(e) => Response::err(id, -32002, format!("Cannot read {p}: {e}")),
+            Err(e) => Response::err(id, -32002, cannot_read("", &p, &e)),
         };
     }
     Response::err(id, -32602, unknown_resource_msg(uri))
@@ -7526,7 +7526,10 @@ fn take_canvas_items(
         .enumerate()
         .map(|(i, item)| match item {
             Value::Object(m) => Ok(m),
-            other => Err(format!("{key}[{i}] must be an object, got {other}")),
+            other => Err(format!(
+                "{key}[{i}] must be an object, got {}",
+                json_type_phrase(&other)
+            )),
         })
         .collect()
 }
