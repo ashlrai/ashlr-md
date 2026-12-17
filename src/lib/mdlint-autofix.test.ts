@@ -1980,6 +1980,27 @@ describe("two undescribed images on one line", () => {
 });
 
 describe("undescribed image surrounded by Unicode prose", () => {
+  it.each(["\n", "\r\n"])(
+    "fixes the image after Unicode prose with lookalike image punctuation (%j)",
+    (newline) => {
+      const prefix = `前文 👩🏽‍💻${newline}${newline}cafe\u0301 ！［］（chart.png）`;
+      const image = "![](chart.png)";
+      const doc = `${prefix}${image}`;
+      const expected = `${prefix}![TODO: describe image](chart.png)`;
+      const rules = [ruleMissingAltText];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      const { from, to } = violations[0].range!;
+      expect(from.offset).toBe(prefix.length);
+      expect(to.offset).toBe(doc.length);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
+
   it.each(["\n", "\r\n"])("preserves the prose exactly with %j line endings", (nl) => {
     const rules = [ruleMissingAltText];
     const doc = `前文 👩🏽‍💻 cafe\u0301 ![](chart.png) مرحبا 🌍 後文${nl}`;
