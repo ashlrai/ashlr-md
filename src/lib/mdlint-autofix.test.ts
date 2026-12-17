@@ -8520,6 +8520,7 @@ describe("rule:invalid-link-target", () => {
     ["مرحبا بالعالم — שלום 🌍", " \t "],
     ["مرحبا بالعالم — שלום 🌍", "#"],
     ["مرحبا بالعالم — שלום 🌍", "?"],
+    ["案内 ✈\uFE0E / ✈\uFE0F", "#"], // Preserve both text and emoji presentation selectors.
   ])("preserves the exact Unicode label %j when fixing destination %j", (label, href) => {
     const doc = `🌍 Read [${label}](${href}) beside [guide](./guide.md).\r\n`;
     const expected = `🌍 Read [${label}](TODO) beside [guide](./guide.md).\r\n`;
