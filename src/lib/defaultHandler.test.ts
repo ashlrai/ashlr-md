@@ -6,7 +6,6 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...
 
 import {
   defaultHandlerStatus,
-  isDefaultMdHandler,
   openDefaultAppsHelp,
   setDefaultMdHandler,
 } from "./defaultHandler";
@@ -30,13 +29,6 @@ describe("default handler wrappers", () => {
       reason: "ipc-error",
       canSet: false,
     });
-  });
-
-  it("isDefaultMdHandler never throws and is false on error", async () => {
-    invoke.mockResolvedValueOnce(true);
-    expect(await isDefaultMdHandler()).toBe(true);
-    invoke.mockRejectedValueOnce("boom");
-    expect(await isDefaultMdHandler()).toBe(false);
   });
 
   it("setDefaultMdHandler surfaces the failure to the caller", async () => {
