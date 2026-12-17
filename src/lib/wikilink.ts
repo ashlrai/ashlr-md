@@ -17,6 +17,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useSyncExternalStore } from "react";
 import { useDocumentStore } from "../store/documentStore";
+import { dirName } from "./path";
 import { effectiveVaultRoot } from "./vault";
 
 /** How long a "broken link" (null) result stays cached before we re-resolve. */
@@ -81,15 +82,6 @@ export async function watchWikilinkChanges(): Promise<() => void> {
   };
 }
 
-function baseDirOf(path: string | null): string | null {
-  if (!path) return null;
-  const sep = path.includes("\\") ? "\\" : "/";
-  const i = path.lastIndexOf(sep);
-  if (i < 0) return null;
-  // A root-level file (e.g. "/note.md") lives in the root dir, not nowhere.
-  return i === 0 ? sep : path.slice(0, i);
-}
-
 /**
  * Resolve `target` to an absolute path, or `null` if it can't be found.
  * It is resolved from the document at `fromPath` (an embedded note's own
@@ -100,7 +92,7 @@ export async function resolveWikilink(
   fromPath?: string | null,
 ): Promise<string | null> {
   const path = fromPath === undefined ? useDocumentStore.getState().path : fromPath;
-  const dir = baseDirOf(path);
+  const dir = path ? dirName(path) : null;
   if (!dir) return null;
   const vaultRoot = await effectiveVaultRoot(path);
   const key = `${vaultRoot ?? ""}|${dir}|${target}`;

@@ -1,7 +1,5 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { writeFileSync, rmSync, readFileSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
@@ -16,18 +14,7 @@ import {
   scan,
   slug,
 } from './check-doc-links.mjs';
-
-const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
-
-function fixture(files) {
-  const root = mkdtempSync(join(tmpdir(), 'doclinks-'));
-  for (const [rel, body] of Object.entries(files)) {
-    const p = join(root, rel);
-    mkdirSync(join(p, '..'), { recursive: true });
-    writeFileSync(p, body);
-  }
-  return root;
-}
+import { REPO_ROOT, fixture } from './test-kit.mjs';
 
 test('consecutive fixture index additions cannot introduce live example links', () => {
   const root = fixture({ 'docs/index.md': '# Fixtures\n' });

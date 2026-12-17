@@ -2,6 +2,8 @@
  * exportName.ts: the name an export of a document starts from.
  */
 
+import { MARKDOWN_EXT } from "./path";
+
 /**
  * The export title of a document named `fileName`: the name without its
  * Markdown extension, or "export" for none. Exports name their default
@@ -11,5 +13,5 @@
  * page "notes.md"; the dialog and the MCP export stripped it.
  */
 export function exportTitle(fileName: string | null | undefined): string {
-  return (fileName ?? "").replace(/\.(md|markdown|mdown|mkd|mdx)$/i, "") || "export";
+  return (fileName ?? "").replace(MARKDOWN_EXT, "") || "export";
 }

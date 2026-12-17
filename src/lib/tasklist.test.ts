@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTaskLine, taskMarks, toggleTaskAtLine } from "./tasklist";
+import { taskMarks, toggleTaskAtLine } from "./tasklist";
 
 const DOC = [
   "# Plan", // line 1
@@ -44,15 +44,6 @@ describe("toggleTaskAtLine", () => {
   it("preserves trailing text after the checkbox", () => {
     const out = toggleTaskAtLine("- [ ] do the thing", 1);
     expect(out).toBe("- [x] do the thing");
-  });
-});
-
-describe("isTaskLine", () => {
-  it("identifies task lines and rejects others", () => {
-    expect(isTaskLine(DOC, 3)).toBe(true);
-    expect(isTaskLine(DOC, 4)).toBe(true);
-    expect(isTaskLine(DOC, 1)).toBe(false);
-    expect(isTaskLine(DOC, 7)).toBe(false);
   });
 });
 

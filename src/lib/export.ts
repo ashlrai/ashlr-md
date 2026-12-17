@@ -26,9 +26,10 @@ import { toast } from "../store/toastStore";
 import markdownCss from "../styles/markdown.css?raw";
 import themesCss from "../styles/themes.css?raw";
 import { errorText } from "./errorText";
+import { escapeHtml } from "./escapeHtml";
 import { READ_VIEW_REQUIRED, ShownExportError } from "./exportErrors";
 import type { ExportProfileId, ExportTemplate } from "./exportTemplates";
-import { findProfile, findTemplate } from "./exportTemplates";
+import { EXPORT_PROFILES, findProfile, findTemplate } from "./exportTemplates";
 import { frontmatterText } from "./frontmatter";
 import { mathSettled } from "./math";
 import { baseName } from "./path";
@@ -308,7 +309,10 @@ function currentLayoutVars(): string {
  * the app's rendering overlay.
  */
 export function cloneWithoutInjectedChrome(el: Element): Element {
-  const clone = el.cloneNode(true) as Element;
+  const clone = el.cloneNode(true);
+  if (!(clone instanceof Element)) {
+    throw new TypeError("cloneNode did not return an Element.");
+  }
   // The remote images bar and its "Load remote images" buttons are the
   // app's too; a blocked image keeps its placeholder text.
   for (const node of clone.querySelectorAll(
@@ -573,15 +577,6 @@ function openDocumentLang(): string {
   return exportLang(useDocumentStore.getState().content ?? "");
 }
 
-/** Minimal HTML-entity escaping for the document title. */
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 // ─── export functions ────────────────────────────────────────────────────────
 
 /**
@@ -619,6 +614,30 @@ export async function exportHtml(
   return true;
 }
 
+/** Resolve a dynamic import's default or CJS function export at runtime. */
+function resolveDefaultFn<T extends (...args: never[]) => unknown>(
+  mod: { default?: T } | T,
+): T | null {
+  if (typeof mod === "function") return mod;
+  return typeof mod.default === "function" ? mod.default : null;
+}
+
+/** Normalise a Blob, ArrayBuffer, or TypedArray/Buffer export result to bytes. */
+async function toUint8Array(result: unknown): Promise<Uint8Array> {
+  if (result instanceof Blob) {
+    return new Uint8Array(await result.arrayBuffer());
+  }
+  if (ArrayBuffer.isView(result)) {
+    return new Uint8Array(result.buffer, result.byteOffset, result.byteLength);
+  }
+  if (result instanceof ArrayBuffer) {
+    return new Uint8Array(result);
+  }
+  throw new TypeError(
+    "Could not finish the export: the export library returned an unsupported binary payload. Retry the export, or export as HTML instead.",
+  );
+}
+
 /**
  * Export as a DOCX file.
  *
@@ -637,19 +656,18 @@ export async function exportDocx(
 ): Promise<boolean> {
   await waitForRenderedContent();
   const bodyHtml = captureMarkdownBody(); // throws if not in read view
+  const meta = exportMetadata(title);
 
   // Dynamic import so the rest of the app loads even if html-to-docx is absent.
-  let HTMLtoDOCX: (
-    html: string,
-    _headerHtml: null,
-    opts: Record<string, unknown>,
-  ) => Promise<Blob | ArrayBuffer>;
+  let HTMLtoDOCX: typeof import("html-to-docx").default;
   try {
     const mod = await import("html-to-docx");
     // The package ships a default export; handle both CJS interop shapes.
-    HTMLtoDOCX = (mod.default ?? mod) as typeof HTMLtoDOCX;
+    const fn = resolveDefaultFn(mod);
+    if (!fn) throw new Error("missing default export");
+    HTMLtoDOCX = fn;
   } catch {
-    throw "html-to-docx is not installed. Run: bun add html-to-docx";
+    throw "Could not export to Word (.docx): html-to-docx is not installed in this build. From a source checkout run `bun install --frozen-lockfile --ignore-scripts` (or `bun add html-to-docx`), or reinstall Ashlr MD.";
   }
 
   const dest = await exportDestination(
@@ -662,8 +680,7 @@ export async function exportDocx(
   if (!dest) return false; // user cancelled — no toast
   const { path } = dest;
 
-  const meta = exportMetadata(title);
-  const result = await HTMLtoDOCX(bodyHtml, null, {
+  const result: unknown = await HTMLtoDOCX(bodyHtml, null, {
     title: meta.title,
     ...(meta.author ? { creator: meta.author } : {}),
     // The document's language (front matter `lang`), for Word's proofing.
@@ -676,12 +693,7 @@ export async function exportDocx(
   });
 
   // Normalise to Uint8Array regardless of whether we got a Blob or ArrayBuffer.
-  let bytes: Uint8Array;
-  if (result instanceof Blob) {
-    bytes = new Uint8Array(await result.arrayBuffer());
-  } else {
-    bytes = new Uint8Array(result);
-  }
+  const bytes = await toUint8Array(result);
 
   try {
     await writeExportBytes(path, bytes, dest.opts);
@@ -757,7 +769,9 @@ export async function exportPdf(_title: string): Promise<void> {
 
     iframe.onerror = () => {
       iframe.remove();
-      reject("Failed to create print frame.");
+      reject(
+        "Could not open the PDF print dialog: failed to create print frame. Retry from Read view, or export as HTML and print from your browser.",
+      );
     };
 
     document.body.appendChild(iframe);
@@ -767,7 +781,9 @@ export async function exportPdf(_title: string): Promise<void> {
     if (!doc) {
       iframe.onload = null;
       iframe.remove();
-      reject("Could not access print frame document.");
+      reject(
+        "Could not prepare the PDF print dialog: could not access print frame document. Retry from Read view, or export as HTML and print from your browser.",
+      );
       return;
     }
     doc.open();
@@ -956,27 +972,44 @@ export function prepareEpubImages(bodyHtml: string): {
   return { html: tpl.innerHTML, images };
 }
 
+// The generator reads images through the window's fetch. Only one image map
+// can own it at a time, since each book numbers its images from one.
+let lastImageExport = Promise.resolve();
+
 /**
  * Runs `fn` with `fetch` answering the URLs in `images` from memory. Every
  * other request goes to the real `fetch`, and it is restored afterwards.
  */
-async function withEpubImages<T>(
+function withEpubImages<T>(
   images: Map<string, Blob>,
   fn: () => Promise<T>,
 ): Promise<T> {
   if (images.size === 0) return fn();
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const blob = images.get(url);
-    return blob ? Promise.resolve(new Response(blob)) : realFetch(input, init);
-  }) as typeof fetch;
-  try {
-    return await fn();
-  } finally {
-    globalThis.fetch = realFetch;
-  }
+  const result = lastImageExport.then(async () => {
+    const realFetch = globalThis.fetch;
+    const patchedFetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      const blob = images.get(url);
+      return blob ? Promise.resolve(new Response(blob)) : realFetch(input, init);
+    };
+    globalThis.fetch = Object.assign(patchedFetch, realFetch);
+    try {
+      return await fn();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+  // Report failures to this caller and let the next export start normally.
+  lastImageExport = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
 }
 
 /**
@@ -1015,29 +1048,27 @@ export async function exportEpub(
   const { html: bodyHtml, images } = prepareEpubImages(
     cloneWithoutInjectedChrome(el).innerHTML,
   );
+  const meta = exportMetadata(title);
+  const css = buildEpubThemeCss(currentTheme());
 
-  let epubGen: (
-    options: Record<string, unknown>,
-    content: EpubChapter[],
-  ) => Promise<Blob | ArrayBuffer>;
+  let epubGen: typeof import("epub-gen-memory").default;
 
   try {
     const mod = await import("epub-gen-memory");
-    epubGen = (mod.default ?? mod) as unknown as typeof epubGen;
+    const fn = resolveDefaultFn(mod);
+    if (!fn) throw new Error("missing default export");
+    epubGen = fn;
   } catch {
-    throw "epub-gen-memory is not installed. Run: bun add epub-gen-memory";
+    throw "Could not export to EPUB: epub-gen-memory is not installed in this build. From a source checkout run `bun install --frozen-lockfile --ignore-scripts` (or `bun add epub-gen-memory`), or reinstall Ashlr MD.";
   }
 
   const dest = await exportDestination(outputPath, opts, title, "epub", "EPUB eBook");
   if (!dest) return false; // user cancelled — no toast
   const { path } = dest;
 
-  const theme = currentTheme();
-  const css = buildEpubThemeCss(theme);
-  const meta = exportMetadata(title);
   const chapters = buildEpubChapters(bodyHtml, meta.title);
 
-  const result = await withEpubImages(images, () =>
+  const result: unknown = await withEpubImages(images, () =>
     epubGen(
       {
         title: meta.title,
@@ -1056,13 +1087,8 @@ export async function exportEpub(
     ),
   );
 
-  // Normalise to Uint8Array regardless of whether we got a Blob or ArrayBuffer.
-  let bytes: Uint8Array;
-  if (result instanceof Blob) {
-    bytes = new Uint8Array(await result.arrayBuffer());
-  } else {
-    bytes = new Uint8Array(result as ArrayBuffer);
-  }
+  // Normalise to Uint8Array regardless of whether we got a Blob, Buffer, or ArrayBuffer.
+  const bytes = await toUint8Array(result);
 
   try {
     await writeExportBytes(path, bytes, dest.opts);
@@ -1094,6 +1120,11 @@ export async function exportEpub(
  * @param title      The document's `<title>`, when given.
  * @returns          A complete, standalone HTML document string.
  */
+function unknownProfileError(profileId: string): string {
+  const valid = EXPORT_PROFILES.map((p) => p.id).join(", ");
+  return `Unknown export profile: "${profileId}". Choose one of: ${valid}.`;
+}
+
 export function buildExportHtml(
   profileId: ExportProfileId,
   content?: string,
@@ -1101,7 +1132,7 @@ export function buildExportHtml(
 ): string {
   const profile = findProfile(profileId);
   if (!profile) {
-    throw `Unknown export profile: "${profileId}"`;
+    throw unknownProfileError(profileId);
   }
 
   // Capture body HTML — either from caller or from the live DOM.
@@ -1331,7 +1362,7 @@ export async function exportWithProfile(
   title: string,
 ): Promise<boolean> {
   const profile = findProfile(profileId);
-  if (!profile) throw `Unknown export profile: "${profileId}"`;
+  if (!profile) throw unknownProfileError(profileId);
   await waitForRenderedContent();
   await fontsForMath();
 

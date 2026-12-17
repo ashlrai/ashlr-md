@@ -20,6 +20,18 @@ test("rejects traversal, relative paths, NUL, dotfiles and non-Markdown", () => 
   }
 });
 
+test("a rejected path says what a valid one looks like", () => {
+  let message = "";
+  try {
+    buildDeepLink("../note.md");
+  } catch (e) {
+    message = (e as Error).message;
+  }
+  assert.match(message, /Cannot open "\.\.\/note\.md"/);
+  assert.match(message, /absolute path to a Markdown file/);
+  assert.match(message, /\/Users\/me\/notes\.md/);
+});
+
 test("parses NUL-separated Spotlight paths, filtering and deduplicating", () => {
   assert.deepEqual(parsePaths("/tmp/a b.md\0/文書/a\nb.MDX\0/tmp/a b.md\0/tmp/../x.md\0/tmp/a.txt\0"),
     ["/tmp/a b.md", "/文書/a\nb.MDX"]);

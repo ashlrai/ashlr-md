@@ -14,8 +14,9 @@ import { smoothScrollBehavior } from "./motion";
 export function blockForLine(line: number, body: ParentNode): HTMLElement | null {
   let best: HTMLElement | null = null;
   for (const el of body.querySelectorAll<HTMLElement>("[data-source-line]")) {
-    // An embedded note's blocks number its own lines.
-    if (el.parentElement?.closest(".wikiembed")) continue;
+    // A note embedded in this document numbers its own lines.
+    const embed = el.parentElement?.closest(".wikiembed");
+    if (embed && body.contains(embed)) continue;
     const at = Number(el.dataset.sourceLine);
     if (!Number.isFinite(at) || at > line) continue;
     if (!best || at >= Number(best.dataset.sourceLine)) best = el;

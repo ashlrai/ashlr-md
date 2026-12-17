@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { getCommands } from "../lib/commands";
-import { formatShortcut, isDismissEscape } from "../lib/keymap";
+import { formatShortcut } from "../lib/keymap";
 import { shortcutSheet } from "../lib/shortcutSheet";
+import { useDismissOnEscape } from "../lib/useDismissOnEscape";
 import { useFocusTrap } from "../lib/useFocusTrap";
 import { useUiStore } from "../store/uiStore";
 import "../styles/settings.css";
@@ -16,16 +17,7 @@ export function ShortcutSheet() {
   const panelRef = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => shortcutSheet(getCommands()), []);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (isDismissEscape(e)) {
-        e.stopPropagation();
-        close();
-      }
-    }
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [close]);
+  useDismissOnEscape(close);
 
   useFocusTrap(panelRef);
 

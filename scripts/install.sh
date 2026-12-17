@@ -58,8 +58,18 @@ check_cmd() {
   fi
 }
 
-check_cmd git  "Install Xcode CLT: xcode-select --install"
-check_cmd curl "Install curl via Homebrew: brew install curl"
+# A missing tool names the install command for this OS; git on macOS comes
+# with the Xcode Command Line Tools.
+pkg_hint() {
+  case "$(uname -s)-$1" in
+    Darwin-git) echo "Install Xcode Command Line Tools: xcode-select --install" ;;
+    Darwin-*) echo "Install it via Homebrew: brew install $1" ;;
+    *) echo "Install it: sudo apt install $1 (Debian/Ubuntu), sudo dnf install $1 (Fedora)" ;;
+  esac
+}
+
+check_cmd git  "$(pkg_hint git)"
+check_cmd curl "$(pkg_hint curl)"
 if [[ "$BUILD_APP" == "1" ]]; then
   check_cmd bun  "Install Bun: https://bun.sh (curl -fsSL https://bun.sh/install | bash)"
 fi
@@ -152,8 +162,8 @@ MDOPEN_BIN="$REPO_ROOT/src-tauri/target/release/mdopen"
 if [[ ! -f "$MCP_BIN" && -f "${MCP_BIN}.exe" ]]; then MCP_BIN="${MCP_BIN}.exe"; fi
 if [[ ! -f "$MDOPEN_BIN" && -f "${MDOPEN_BIN}.exe" ]]; then MDOPEN_BIN="${MDOPEN_BIN}.exe"; fi
 
-[[ -f "$MCP_BIN" ]]    || die "mdopener-mcp binary not found at $MCP_BIN"
-[[ -f "$MDOPEN_BIN" ]] || die "mdopen binary not found at $MDOPEN_BIN"
+[[ -f "$MCP_BIN" ]]    || die "mdopener-mcp binary not found at $MCP_BIN. Rebuild: cargo build --release --manifest-path src-tauri/Cargo.toml -p mdopen -p mdopener-mcp"
+[[ -f "$MDOPEN_BIN" ]] || die "mdopen binary not found at $MDOPEN_BIN. Rebuild: cargo build --release --manifest-path src-tauri/Cargo.toml -p mdopen -p mdopener-mcp"
 success "Sidecar binaries built."
 
 # ── 5. Build + install the .app (unless skipped) ─────────────────────────────
@@ -174,7 +184,7 @@ else
   # Locate the freshly built .app bundle.
   APP_PATH="$(find "$REPO_ROOT/src-tauri/target/release/bundle/macos" \
     -name "Ashlr MD.app" -maxdepth 2 | head -1)"
-  [[ -n "$APP_PATH" ]] || die ".app bundle not found after tauri build."
+  [[ -n "$APP_PATH" ]] || die "Ashlr MD.app was not produced under $REPO_ROOT/src-tauri/target/release/bundle/macos. Read the tauri build output above for the failed step, fix it, and re-run: bun run tauri build"
   success "Built: $APP_PATH"
 
   # Copy to /Applications (requires write permission; prompt sudo if needed).

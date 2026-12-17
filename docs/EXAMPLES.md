@@ -1,6 +1,6 @@
 # Copy-paste examples
 
-Every command is meant to be pasted as written. Run the blocks below from the repository root, in bash, unless a heading says otherwise.
+Run the blocks below from the repository root in bash, unless a heading says otherwise. Install the desktop app before trying the file-opening examples. For client setup, run the block for your installed client.
 
 The install script is for macOS and Linux. It needs Rust, Bun, git, and curl. `SKIP_APP_BUILD=1` builds `mdopen` and `mdopener-mcp` and skips the desktop app.
 
@@ -71,16 +71,16 @@ It exits 1 on bad usage, an invalid file, or a failed or missing launcher. If th
 
 ## Claude Code
 
-The install script runs this when `claude` is already on `PATH`. Run it yourself to register again:
-
-```bash
-claude mcp add --scope user ashlr-md "$(command -v mdopener-mcp)"
-```
-
-Restart Claude Code, then:
+Check whether the install script or in-app setup already registered the server:
 
 ```bash
 claude mcp list
+```
+
+If the list has no `ashlr-md` entry, register it and restart Claude Code:
+
+```bash
+claude mcp add --scope user ashlr-md "$(command -v mdopener-mcp)"
 ```
 
 To have every Markdown file Claude writes or edits open in Ashlr MD, use Preferences, AI agents (MCP), Auto-open agent Markdown. It adds an `mdopen --hook` entry to `~/.claude/settings.json`. The JSON it writes and the rules for what opens: [the auto-open hook](./AGENTS.md#auto-open-hook).
@@ -103,14 +103,14 @@ The script merges an `ashlr-md` entry into `~/.cursor/mcp.json`. It uses the `md
 
 ## Windows, after the release installer
 
-The bash install script is not the Windows path. After the NSIS installer, in PowerShell:
+After the NSIS installer, run the command for your client in PowerShell if its MCP list does not already show `ashlr-md`:
 
 ```powershell
 claude mcp add --scope user ashlr-md "$env:LOCALAPPDATA\Ashlr MD\mdopener-mcp.exe"
 codex mcp add ashlr-md -- "$env:LOCALAPPDATA\Ashlr MD\mdopener-mcp.exe"
 ```
 
-`mdopen.exe` is next to the app and is not on `PATH` until you use Preferences, Command-line tool, Install mdopen. Full steps: [INSTALL.md](./INSTALL.md).
+`mdopen.exe` is next to the app. **Preferences → Command-line tool → Install mdopen** copies it to `%USERPROFILE%\.local\bin`. Add that directory to your user `PATH`, then open a new terminal. [Windows installation guide](./INSTALL.md#windows).
 
 ## Tool arguments an agent sends
 

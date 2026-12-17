@@ -1,21 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
-import { useAgentEditStore } from "../editor/agentEditMode";
 import { errorText } from "../lib/errorText";
-import {
-  apply,
-  type CursorPosition,
-  classifySection,
-  type EditSource,
-  type OtLogEntry,
-  type OtOperation,
-  offsetToLineCol,
-  resolveConflict,
-  transformCursor,
-} from "../lib/ot";
+import { apply, type OtOperation } from "../lib/ot";
 import { baseName, withoutVerbatimPrefix } from "../lib/path";
 import { flushPendingEdits } from "../lib/pendingEdits";
-import { useOtLogStore } from "./memoryStore";
 import { isMissingFileError, useRecentStore } from "./recentStore";
 import { toast } from "./toastStore";
 
@@ -193,33 +181,6 @@ interface DocumentState {
   activeId: string | null;
 
   /**
-   * Remote OT operations that have been applied to the document but not yet
-   * acknowledged / cleared. The Renderer reads this to draw margin badges.
-   * Each entry is cleared after a short TTL by the bridge (or explicitly).
-   */
-  pendingOps: OtOperation[];
-
-  /**
-   * Remote cursor positions keyed by agentId.  Updated whenever a remote op
-   * arrives or an explicit cursor-sync message is received.  The UI uses this
-   * to render "ghost" cursor markers at the agent's current edit position.
-   */
-  remoteCursors: Record<string, CursorPosition>;
-
-  /**
-   * Whether to render remote cursor ghost markers in the editor.
-   * Controlled by the "Show remote cursors" settings toggle.
-   */
-  showRemoteCursors: boolean;
-
-  /**
-   * In-memory OT operation log for the active document.  Entries are also
-   * persisted to localStorage via `useOtLogStore` so sessions can be resumed
-   * after reconnection without re-downloading the full document.
-   */
-  opLog: OtLogEntry[];
-
-  /**
    * Open `path` in a tab (or switch to its tab). Never rejects: resolves to
    * `null` once it is open, or to the reason a read failed (also set as
    * `error`, with the previous document left open).
@@ -237,34 +198,6 @@ interface DocumentState {
    * op arrived).  Failures are non-fatal; the caller should surface an error.
    */
   applyOp: (op: OtOperation) => boolean;
-  /**
-   * Apply an attributed OT operation, resolving conflicts using the edit-source
-   * rules (agent wins in code/frontmatter, human wins in prose).
-   *
-   * The operation is applied using the standard OT `apply()` path; the
-   * attribution determines which op takes precedence if there is a concurrent
-   * local edit at the same position (the conflict resolution is advisory — it
-   * influences the transform tie-break but the diamond property is preserved).
-   *
-   * Also updates the remote cursor position for the operation's agent and
-   * appends the entry to `opLog`.
-   *
-   * Returns `true` on success, `false` on failure (same semantics as `applyOp`).
-   */
-  applyAttributedOp: (op: OtOperation, source: EditSource) => boolean;
-  /** Remove all accumulated pending ops (e.g. after the badge TTL expires). */
-  clearPendingOps: () => void;
-  /**
-   * Explicitly set / update a remote agent's cursor position.
-   * Called when a cursor-sync message arrives independently of an op.
-   */
-  setRemoteCursor: (agentId: string, offset: number) => void;
-  /** Toggle the "show remote cursors" preference. */
-  toggleShowRemoteCursors: () => void;
-  /** Return the op log entries for a given document path (for session resume). */
-  getOpLog: (docPath: string) => OtLogEntry[];
-  /** Clear the op log for a given document path. */
-  clearOpLog: (docPath: string) => void;
   setViewMode: (mode: ViewMode) => void;
   toggleSplitView: () => void;
   /**
@@ -328,6 +261,13 @@ export interface OpenOptions {
    * error, until another tab was chosen.
    */
   keepViewOnError?: boolean;
+  /**
+   * Add the tab without showing it: the active tab, the top-level mirror
+   * and the file watcher stay as they were, and `viewMode` is the tab's own.
+   * A session restore opens its tabs this way and shows one at the end, so
+   * the window renders one document, not every tab in turn.
+   */
+  background?: { viewMode: ViewMode };
 }
 
 export interface SaveOptions {
@@ -600,16 +540,12 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
 
   tabs: [],
   activeId: null,
-  pendingOps: [],
-  remoteCursors: {},
-  showRemoteCursors: true,
-  opLog: [],
 
   openPath: async (path, opts) => {
     // If this path is already open, just switch to it — no reload.
     const existing = get().tabs.find((t) => t.path === path);
     if (existing) {
-      get().switchTab(existing.id);
+      if (!opts?.background) get().switchTab(existing.id);
       return null;
     }
 
@@ -631,7 +567,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
               : t,
           ),
         }));
-        get().switchTab(same.id);
+        if (!opts?.background) get().switchTab(same.id);
         return null;
       }
       const id = newTabId();
@@ -643,7 +579,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         content: file.content,
         diskContent: file.content,
         size: file.size,
-        viewMode: get().viewMode,
+        viewMode: opts?.background?.viewMode ?? get().viewMode,
         isDirty: false,
         externalChange: false,
         pendingDisk: null,
@@ -655,6 +591,14 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         splitView: false,
       };
       tab.aliases = addAliases(tab, [file.canonical_path]);
+      if (opts?.background) {
+        // Still loading: the restore ends by showing a tab (or the error).
+        set((s) => ({ tabs: [...s.tabs, tab] }));
+        if (opts.addRecent !== false) {
+          useRecentStore.getState().add(file.path, file.file_name, Date.now());
+        }
+        return null;
+      }
       set((s) => ({
         // Mirror the new tab into the top-level active fields.
         ...tabFieldsToTop(tab),
@@ -714,12 +658,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
           ...cur,
           content: newContent,
           isDirty: newContent !== cur.diskContent,
-          pendingOps: [...cur.pendingOps, op],
         };
         return {
           content: newContent,
           isDirty: next.isDirty,
-          pendingOps: next.pendingOps,
           tabs: syncActiveTab(next),
         };
       });
@@ -728,103 +670,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       return false;
     }
   },
-
-  clearPendingOps: () => set({ pendingOps: [] }),
-
-  applyAttributedOp: (op, source) => {
-    const s = get();
-    try {
-      const newContent = apply(s.content, op);
-
-      // Determine the section at the operation's first non-retain position.
-      let editOffset = 0;
-      for (const c of op.components) {
-        if (c.type === "retain") {
-          editOffset += c.count;
-          continue;
-        }
-        break;
-      }
-      const section = classifySection(s.content, editOffset);
-
-      // Advisory conflict check: if there's a pending local op at the same
-      // position, log which side wins (does not alter the OT convergence path).
-      // This is exposed in the debug panel and for future UI hints.
-      let winner: "a" | "b" = "a";
-      if (s.pendingOps.length > 0) {
-        // Use the last pending local op as the "a" side.
-        const localSource: EditSource = "human";
-        winner = resolveConflict(localSource, source, section);
-        // `winner` is informational only — OT handles convergence regardless.
-        void winner;
-      }
-
-      // Update the remote cursor to the end of the inserted / affected range.
-      const newCursorOffset = transformCursor(editOffset, op);
-      const { line, col } = offsetToLineCol(newContent, newCursorOffset);
-      const updatedCursor: CursorPosition = {
-        agentId: op.agentId,
-        offset: newCursorOffset,
-        line,
-        col,
-        updatedAt: Date.now(),
-      };
-
-      // Append to op log.
-      const logEntry: OtLogEntry = {
-        docPath: s.path ?? "",
-        op,
-        appliedAt: Date.now(),
-        source,
-      };
-
-      set((cur) => {
-        const next = {
-          ...cur,
-          content: newContent,
-          isDirty: newContent !== cur.diskContent,
-          pendingOps: [...cur.pendingOps, op],
-          remoteCursors: { ...cur.remoteCursors, [op.agentId]: updatedCursor },
-          opLog: [...cur.opLog, logEntry],
-        };
-        return {
-          content: newContent,
-          isDirty: next.isDirty,
-          pendingOps: next.pendingOps,
-          remoteCursors: next.remoteCursors,
-          opLog: next.opLog,
-          tabs: syncActiveTab(next),
-        };
-      });
-      // Persist to the recoverable OT log so reconnecting agents can replay
-      // operations without re-downloading the document.
-      useOtLogStore.getState().append(logEntry);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-
-  setRemoteCursor: (agentId, offset) => {
-    const s = get();
-    const { line, col } = offsetToLineCol(s.content, offset);
-    const cursor: CursorPosition = {
-      agentId,
-      offset,
-      line,
-      col,
-      updatedAt: Date.now(),
-    };
-    set((cur) => ({ remoteCursors: { ...cur.remoteCursors, [agentId]: cursor } }));
-  },
-
-  toggleShowRemoteCursors: () =>
-    set((s) => ({ showRemoteCursors: !s.showRemoteCursors })),
-
-  getOpLog: (docPath) => get().opLog.filter((e) => e.docPath === docPath),
-
-  clearOpLog: (docPath) =>
-    set((s) => ({ opLog: s.opLog.filter((e) => e.docPath !== docPath) })),
 
   setViewMode: (viewMode) => {
     // The editor being left reports what was just typed first.
@@ -993,17 +838,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         content,
       });
       const version = typeof written === "string" ? written : null;
-      // Save As establishes a new file identity, unlike following a rename.
-      // Do not transfer earlier consent/history to that new document. Read the
-      // live tab by id so a closed/reopened old path is not accidentally reset.
-      const savedTab = get().tabs.find((tab) => tab.id === activeId);
-      if (!savedTab || savedTab.path !== dest) {
-        if (savedTab) useAgentEditStore.getState().forgetDoc(savedTab.path);
-        useAgentEditStore.getState().forgetDoc(dest);
-      }
-      // An alias can name an open destination under a different path. Its
-      // contents were just overwritten, even if the source tab has closed.
-      for (const tab of open) useAgentEditStore.getState().forgetDoc(tab.path);
       const fileName = baseName(dest);
       set((s) => {
         const saved = {
@@ -1039,7 +873,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       // The other tabs on this file held the text just replaced: closed,
       // so one tab holds it (unless the user switched to one meanwhile).
       const replacedTabs = [...open, ...others(key)];
-      for (const tab of replacedTabs) useAgentEditStore.getState().forgetDoc(tab.path);
       const stale = new Set(replacedTabs.map((t) => t.id));
       // The old file's spellings go; the new one's canonical spelling, as
       // it is on disk, stays (the key is lower-cased where case is ignored).
@@ -1113,9 +946,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     if (s.tabs.some((t) => t.id !== s.activeId && tabHoldsPath(t, to))) return;
     const oldName = s.fileName;
     const fileName = baseName(to);
-    // This tab follows the same document, not any old occupant of `to`.
-    useAgentEditStore.getState().forgetDoc(to);
-    useAgentEditStore.getState().renameDoc(from, to);
     const next = { ...s, path: to, fileName };
     set({
       path: to,
@@ -1242,8 +1072,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       });
     } else {
       // No local edits — adopt the new content and remount editors.
-      // Prior proposals and undo entries describe the replaced document state.
-      if (s.path) useAgentEditStore.getState().forgetDoc(s.path);
       const next = {
         ...s,
         content: disk,
@@ -1270,7 +1098,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       set({ externalChange: false, tabs: syncActiveTab(next) });
       return;
     }
-    if (s.path) useAgentEditStore.getState().forgetDoc(s.path);
     const next = {
       ...s,
       content: s.pendingDisk,
@@ -1329,8 +1156,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     if (activeId != null) {
       get().closeTab(activeId);
     } else {
-      const path = get().path;
-      if (path) useAgentEditStore.getState().forgetDoc(path);
       set({ ...EMPTY_TOP, reloadNonce: get().reloadNonce });
     }
   },
@@ -1392,9 +1217,6 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       const cur = get();
       const i = cur.tabs.findIndex((t) => t.id === id);
       if (i === -1) return;
-      // Only a completed close invalidates consent/history. Use the live
-      // tab path: it may have been renamed while the confirmation was open.
-      useAgentEditStore.getState().forgetDoc(cur.tabs[i].path);
       const remaining = cur.tabs.filter((t) => t.id !== id);
 
       if (remaining.length === 0) {

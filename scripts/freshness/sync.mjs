@@ -1,6 +1,7 @@
 import { readFile, readdir, writeFile, realpath } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { regenerateBlocks } from '../generated-blocks.mjs';
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const releaseUrl = 'https://github.com/ashlrai/ashlr-md/releases/tag/v';
@@ -55,35 +56,16 @@ async function markdown(directory, relative) {
 }
 
 export function regenerate(content, templates, path) {
-  const newline = content.includes('\r\n') ? '\r\n' : '\n';
-  const lines = content.split(/\r?\n/);
-  const output = [];
-  const found = [];
-  let active;
-  for (const line of lines) {
-    const begin = /^<!-- fresh:begin ([a-z-]+) -->$/.exec(line);
-    const end = line === '<!-- fresh:end -->';
-    if (begin) {
-      if (active) throw new Error(`${path}: nested freshness block`);
-      active = begin[1];
-      found.push(active);
-      if (!Object.hasOwn(templates, active)) throw new Error(`${path}: unknown freshness block ${active}`);
-      output.push(line, templates[active]);
-    } else if (end) {
-      if (!active) throw new Error(`${path}: unmatched freshness end`);
-      active = undefined;
-      output.push(line);
-    } else {
-      if (line.includes('<!-- fresh:')) throw new Error(`${path}: malformed freshness marker`);
-      if (!active) output.push(line);
-    }
-  }
-  if (active) throw new Error(`${path}: unclosed freshness block`);
-  const required = requiredBlocks[path];
-  if (required && found.filter((name) => name === required).length !== 1) {
-    throw new Error(`${path}: expected exactly one ${required} freshness block`);
-  }
-  return output.join('\n').replaceAll('\n', newline);
+  return regenerateBlocks(content, {
+    path,
+    prefix: 'fresh',
+    label: 'freshness',
+    required: requiredBlocks,
+    render(name) {
+      if (!Object.hasOwn(templates, name)) throw new Error(`${path}: unknown freshness block ${name}`);
+      return templates[name];
+    },
+  });
 }
 
 export async function run(directory = root, check = false) {

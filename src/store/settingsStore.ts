@@ -1,7 +1,11 @@
 import { create } from "zustand";
 import { type PersistStorage, persist, type StorageValue } from "zustand/middleware";
+import {
+  ALL_PROFILE_IDS,
+  NO_TEMPLATE_ID,
+  newTemplateId,
+} from "../lib/exportTemplateIds";
 import type { ExportProfileId, ExportTemplate } from "../lib/exportTemplates";
-import { ALL_PROFILE_IDS, NO_TEMPLATE_ID, newTemplateId } from "../lib/exportTemplates";
 import type { LintRuleConfig } from "../lib/mdlint";
 import type { UserSnippet } from "../lib/snippets";
 import { clamp, isRecord } from "../lib/values";
@@ -85,16 +89,13 @@ interface SettingsState {
   snoozeDefaultPrompt: (days?: number) => void;
   /** Permanently stop asking. */
   neverAskDefault: () => void;
-  /** Clear any snooze so the prompt can show again. */
-  resetDefaultPrompt: () => void;
 
   /**
-   * Where pasted images are saved.
-   * Toggle in Settings → "Save pasted images to Downloads".
+   * Where pasted images are saved. Read from the settings file; there is
+   * no Settings control for it.
    * @default "doc-relative"
    */
   pasteImageTarget: PasteImageTarget;
-  setPasteImageTarget: (target: PasteImageTarget) => void;
 
   // ── Linter preferences ─────────────────────────────────────────────────────
 
@@ -152,11 +153,10 @@ interface SettingsState {
   // ── Export format toggles ───────────────────────────────────────────────────
 
   /**
-   * When true, the EPUB format is shown in Settings → Export Formats and the
-   * export dialog.  Defaults to true so new installs get EPUB out of the box.
+   * When true, EPUB is offered in the export dialog and the command palette.
+   * Defaults to true; read from the settings file (no Settings control).
    */
   epubEnabled: boolean;
-  setEpubEnabled: (enabled: boolean) => void;
 
   // ── Export profile toggles ──────────────────────────────────────────────────
 
@@ -172,14 +172,6 @@ interface SettingsState {
    * If disabled, re-enables it; if enabled, disables it.
    */
   toggleExportProfile: (profileId: ExportProfileId) => void;
-
-  /**
-   * Returns true when the given profile id is currently enabled.
-   */
-  isProfileEnabled: (profileId: ExportProfileId) => boolean;
-
-  /** Replace the full disabled-profiles list (used by bulk reset). */
-  setDisabledProfileIds: (ids: ExportProfileId[]) => void;
 
   // ── Snippet engine ──────────────────────────────────────────────────────────
 
@@ -407,7 +399,6 @@ export const useSettingsStore = create<SettingsState>()(
       setLoadRemoteImages: (loadRemoteImages) => set({ loadRemoteImages }),
 
       pasteImageTarget: "doc-relative",
-      setPasteImageTarget: (pasteImageTarget) => set({ pasteImageTarget }),
 
       vaultRoot: null,
       setVaultRoot: (vaultRoot) => set({ vaultRoot }),
@@ -416,7 +407,6 @@ export const useSettingsStore = create<SettingsState>()(
       snoozeDefaultPrompt: (days = 14) =>
         set({ defaultPromptSnoozedUntil: Date.now() + days * DAY_MS }),
       neverAskDefault: () => set({ defaultPromptSnoozedUntil: NEVER_ASK_DEFAULT }),
-      resetDefaultPrompt: () => set({ defaultPromptSnoozedUntil: null }),
 
       // ── Linter preferences ───────────────────────────────────────────────
       linterConfig: { disabledRules: [] },
@@ -466,7 +456,6 @@ export const useSettingsStore = create<SettingsState>()(
 
       // ── Export format toggles ───────────────────────────────────────────────
       epubEnabled: true,
-      setEpubEnabled: (epubEnabled) => set({ epubEnabled }),
 
       // ── Export profile toggles ──────────────────────────────────────────────
       disabledProfileIds: [],
@@ -479,10 +468,6 @@ export const useSettingsStore = create<SettingsState>()(
             : [...disabled, profileId];
           return { disabledProfileIds: next };
         }),
-
-      isProfileEnabled: (profileId) => !get().disabledProfileIds.includes(profileId),
-
-      setDisabledProfileIds: (ids) => set({ disabledProfileIds: ids }),
 
       // ── Snippet engine ──────────────────────────────────────────────────
       customSnippets: [],

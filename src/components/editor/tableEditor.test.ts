@@ -2,13 +2,13 @@
  * tableEditor.test.ts — unit tests for src/lib/tableEditor.ts
  *
  * Coverage:
- *  1. isInsideTable / findTableRange — cursor detection
+ *  1. findTableRange              — cursor detection
  *  2. parseTable / serializeTable   — round-trip fidelity
  *  3. buildEmptyTable               — dimension validation
  *  4. insertRow / deleteRow         — row mutations
  *  5. insertColumn / deleteColumn   — column mutations
  *  6. setColumnAlignment            — alignment persistence
- *  7. getCellContent / setCellContent — cell access
+ *  7. setCellContent                — cell access
  *  8. applyTableEdit                — high-level document mutations
  *  9. HTML export table structure   — serializeTable produces valid Markdown
  *     that can be rendered as an HTML table (structural checks)
@@ -21,10 +21,8 @@ import {
   deleteColumn,
   deleteRow,
   findTableRange,
-  getCellContent,
   insertColumn,
   insertRow,
-  isInsideTable,
   type ParsedTable,
   parseTable,
   serializeTable,
@@ -52,43 +50,7 @@ Some text after.`;
 // Offset of the first character of the table in TABLE_IN_DOC.
 const TABLE_START_IN_DOC = TABLE_IN_DOC.indexOf("| Name");
 
-// ── 1. isInsideTable / findTableRange ─────────────────────────────────────────
-
-describe("isInsideTable", () => {
-  it("returns true when cursor is on the header row", () => {
-    const offset = SIMPLE_TABLE.indexOf("Name");
-    expect(isInsideTable(SIMPLE_TABLE, offset)).toBe(true);
-  });
-
-  it("returns true when cursor is on the separator row", () => {
-    const offset = SIMPLE_TABLE.indexOf("---");
-    expect(isInsideTable(SIMPLE_TABLE, offset)).toBe(true);
-  });
-
-  it("returns true when cursor is on a data row", () => {
-    const offset = SIMPLE_TABLE.indexOf("Alice");
-    expect(isInsideTable(SIMPLE_TABLE, offset)).toBe(true);
-  });
-
-  it("returns false for plain text (no table)", () => {
-    expect(isInsideTable("# Just a heading\n\nPlain text.", 5)).toBe(false);
-  });
-
-  it("returns false when cursor is before the table in a document", () => {
-    // "# Heading\n\n" is 12 chars — cursor at position 3 is inside heading
-    expect(isInsideTable(TABLE_IN_DOC, 3)).toBe(false);
-  });
-
-  it("returns true when cursor is inside the table in a mixed document", () => {
-    const offset = TABLE_IN_DOC.indexOf("Alice");
-    expect(isInsideTable(TABLE_IN_DOC, offset)).toBe(true);
-  });
-
-  it("returns false when cursor is after the table in a mixed document", () => {
-    const offset = TABLE_IN_DOC.indexOf("Some text after");
-    expect(isInsideTable(TABLE_IN_DOC, offset)).toBe(false);
-  });
-});
+// ── 1. findTableRange ─────────────────────────────────────────────────────────
 
 describe("findTableRange", () => {
   it("returns null when there is no table", () => {
@@ -452,44 +414,20 @@ describe("setColumnAlignment", () => {
   });
 });
 
-// ── 7. getCellContent / setCellContent ────────────────────────────────────────
-
-describe("getCellContent", () => {
-  const base = parseTable(SIMPLE_TABLE);
-
-  it("returns the correct cell value at [0, 0]", () => {
-    expect(getCellContent(base, 0, 0)).toBe("Alice");
-  });
-
-  it("returns the correct cell value at [0, 1]", () => {
-    expect(getCellContent(base, 0, 1)).toBe("30");
-  });
-
-  it("returns the correct cell value at [1, 0]", () => {
-    expect(getCellContent(base, 1, 0)).toBe("Bob");
-  });
-
-  it("returns '' for out-of-range row", () => {
-    expect(getCellContent(base, 99, 0)).toBe("");
-  });
-
-  it("returns '' for out-of-range col", () => {
-    expect(getCellContent(base, 0, 99)).toBe("");
-  });
-});
+// ── 7. setCellContent ─────────────────────────────────────────────────────────
 
 describe("setCellContent", () => {
   const base = parseTable(SIMPLE_TABLE);
 
   it("updates cell at [0, 0]", () => {
     const out = setCellContent(base, 0, 0, "Charlie");
-    expect(getCellContent(out, 0, 0)).toBe("Charlie");
+    expect(out.rows[0][0]).toBe("Charlie");
   });
 
   it("does not mutate other cells when setting one cell", () => {
     const out = setCellContent(base, 0, 0, "Charlie");
-    expect(getCellContent(out, 0, 1)).toBe("30");
-    expect(getCellContent(out, 1, 0)).toBe("Bob");
+    expect(out.rows[0][1]).toBe("30");
+    expect(out.rows[1][0]).toBe("Bob");
   });
 
   it("is a no-op for out-of-range row", () => {
@@ -506,7 +444,7 @@ describe("setCellContent", () => {
     const updated = setCellContent(base, 1, 1, "99");
     const serialized = serializeTable(updated);
     const reparsed = parseTable(serialized);
-    expect(getCellContent(reparsed, 1, 1)).toBe("99");
+    expect(reparsed.rows[1][1]).toBe("99");
   });
 });
 
@@ -618,8 +556,8 @@ describe("applyTableEdit — setCellContent", () => {
       content: "Charlie",
     });
     const table = parseTable(result);
-    expect(getCellContent(table, 0, 0)).toBe("Charlie");
-    expect(getCellContent(table, 0, 1)).toBe("30");
+    expect(table.rows[0][0]).toBe("Charlie");
+    expect(table.rows[0][1]).toBe("30");
   });
 });
 
@@ -697,11 +635,11 @@ describe("HTML export — table structure preserved in serialized Markdown", () 
 
   it("cell copy/paste simulation: setCellContent copies value from one cell to another", () => {
     const table = parseTable(SIMPLE_TABLE);
-    const srcContent = getCellContent(table, 0, 0); // "Alice"
+    const srcContent = table.rows[0][0]; // "Alice"
     const updated = setCellContent(table, 1, 0, srcContent);
-    expect(getCellContent(updated, 1, 0)).toBe("Alice");
+    expect(updated.rows[1][0]).toBe("Alice");
     // Original source cell unchanged
-    expect(getCellContent(updated, 0, 0)).toBe("Alice");
+    expect(updated.rows[0][0]).toBe("Alice");
   });
 });
 
@@ -738,11 +676,11 @@ describe("tables read by the page's rules", () => {
       "a | b\n- - -\n",
       "| a | b |\n| - |\n",
     ]) {
-      expect(isInsideTable(doc, 2), doc).toBe(false);
+      expect(findTableRange(doc, 2), doc).toBeNull();
       expect(applyTableEdit(doc, 2, add), doc).toBe(doc);
     }
     // A delimiter row needs a pipe, and then a one-cell table is one.
-    expect(isInsideTable("a\n|---\n", 0)).toBe(true);
+    expect(findTableRange("a\n|---\n", 0)).not.toBeNull();
   });
 
   it("ends the table at a line that starts another block", () => {
@@ -782,7 +720,7 @@ describe("table cell serialization", () => {
     const table = parseTable(ALIGNED_TABLE);
     table.headers[0] = `First|part${eol}Second`;
     const updated = setCellContent(table, 0, 0, `one${eol}${eol}two | three`);
-    const copied = setCellContent(updated, 0, 1, getCellContent(updated, 0, 0));
+    const copied = setCellContent(updated, 0, 1, updated.rows[0][0]);
     const markdown = serializeTable(copied);
     const reparsed = parseTable(markdown);
     expect(markdown.split("\n")).toHaveLength(3);
@@ -811,11 +749,8 @@ describe("table cell serialization", () => {
       kind: "setCellContent",
       row: 0,
       col: 3,
-      content: getCellContent(
-        parseTable(findTableRange(edited, edited.indexOf("Left"))!.source),
-        0,
-        2,
-      ),
+      content: parseTable(findTableRange(edited, edited.indexOf("Left"))!.source)
+        .rows[0][2],
     });
     const table = parseTable(findTableRange(copied, copied.indexOf("Left"))!.source);
     expect(table.rows).toEqual([["a", "b", "a \\| b<br>c", "a \\| b<br>c"]]);

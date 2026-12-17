@@ -29,48 +29,26 @@ use std::process;
 use std::time::Duration;
 
 mod ipc;
+// Shared with mdopener-mcp from src-tauri/src (like mdopener_dir.rs there).
+#[path = "../../../src/cli_output.rs"]
+mod cli_output;
+#[path = "../../../src/closest.rs"]
+mod closest;
+#[path = "../../../src/launch.rs"]
 mod launch;
+use cli_output::{has_debug_flag, install_quiet_panic_hook, print_stdout};
 
 /// How long the CLI waits for the OS launcher before reporting "not confirmed".
 const CLI_DEADLINE: Duration = Duration::from_secs(10);
 /// The hook runs inside the agent's turn, so it waits less.
 const HOOK_DEADLINE: Duration = Duration::from_secs(5);
 
-/// A panic said in one plain line, instead of the default
-/// "thread 'main' panicked at …, src/…:LINE:COL" (and its backtrace under
-/// RUST_BACKTRACE): a crash message that names internals, not a next step.
-/// `RUST_BACKTRACE=1` keeps the default hook — the Rust `--debug` switch —
-/// so the full report with location and backtrace is still reachable.
-fn install_quiet_panic_hook() {
-    let default = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if std::env::var_os("RUST_BACKTRACE").is_some_and(|v| v != "0") {
-            default(info);
-        } else {
-            eprintln!("mdopen: internal error: {}", panic_text(info.payload()));
-        }
-    }));
-}
-
-/// The message a `panic!` carried (`panic!("boom")` → "boom"), or "panic"
-/// for a non-string payload: no location, no backtrace.
-fn panic_text(payload: &(dyn std::any::Any + Send + 'static)) -> String {
-    if let Some(s) = payload.downcast_ref::<&str>() {
-        (*s).to_string()
-    } else if let Some(s) = payload.downcast_ref::<String>() {
-        s.clone()
-    } else {
-        "panic".to_string()
-    }
-}
-
 fn main() {
-    install_quiet_panic_hook();
-
     // `std::env::args` panics on an argument that is not valid UTF-8 (exit
     // 101 and a backtrace, even under `--hook`), so the arguments are read
     // as OS strings and judged here.
     let (args, not_utf8) = utf8_args(std::env::args_os().skip(1));
+    install_quiet_panic_hook(has_debug_flag(&args));
 
     // Asked-for help wins over every other flag, `--hook` included, so
     // `mdopen --hook --help` prints the help instead of waiting on stdin.
@@ -154,24 +132,6 @@ fn main() {
             }
             eprintln!("mdopen: {msg}");
             process::exit(1);
-        }
-    }
-}
-
-/// Write `text` to stdout and return the exit status. `print!` panicked
-/// when stdout could not be written (exit 101 and a backtrace): a reader
-/// that closed early (`mdopen --help | head -1`) is not an error, so that
-/// exits 0 in silence, and any other failure (a full disk) is reported on
-/// stderr with exit 1.
-fn print_stdout(text: &str) -> i32 {
-    use std::io::Write as _;
-    let mut out = std::io::stdout().lock();
-    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
-        Ok(()) => 0,
-        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => 0,
-        Err(e) => {
-            eprintln!("mdopen: cannot write to stdout: {e}");
-            1
         }
     }
 }
@@ -297,6 +257,7 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
             "--" => flags_done = true,
             "--edit" | "-e" => mode = set_mode(mode, "edit")?,
             "--read" | "-r" => mode = set_mode(mode, "read")?,
+            "--debug" => {}
             flag if flag.starts_with('-') && flag != "-" => {
                 return Err(unknown_flag(flag));
             }
@@ -304,7 +265,7 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
         }
     }
     match positional.as_slice() {
-        [] => Err("no file specified".to_string()),
+        [] => Err("no file specified; pass the Markdown file to open, e.g. `mdopen notes.md` (or `-` to read stdin)".to_string()),
         // `mdopen "$FILE"` with an empty variable used to come back as
         // `cannot resolve path "": No such file or directory`.
         [(one, _)] if one.trim().is_empty() => {
@@ -328,7 +289,14 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
 }
 
 /// The flags `mdopen` takes, long form.
-const LONG_FLAGS: [&str; 5] = ["--edit", "--read", "--hook", "--help", "--version"];
+const LONG_FLAGS: [&str; 6] = [
+    "--edit",
+    "--read",
+    "--hook",
+    "--debug",
+    "--help",
+    "--version",
+];
 
 /// The usage error for an unknown `flag`, with the flag it was probably
 /// meant to be (`--hok`, `-edit`, `--Edit`) or, for what looks like a file
@@ -339,12 +307,7 @@ const LONG_FLAGS: [&str; 5] = ["--edit", "--read", "--hook", "--help", "--versio
 fn unknown_flag(flag: &str) -> String {
     let name = flag.split_once('=').map_or(flag, |(name, _)| name);
     let norm = format!("--{}", name.trim_start_matches('-').to_ascii_lowercase());
-    let near = LONG_FLAGS
-        .iter()
-        .map(|f| (edit_distance(&norm, f), *f))
-        .filter(|(d, _)| *d <= 2)
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, f)| f);
+    let near = closest::closest(&norm, &LONG_FLAGS, str::to_string);
     match near {
         Some(f) => format!("unknown flag: {flag} (did you mean {f}?)"),
         None if flag.contains(['.', '/', '\\']) => format!(
@@ -353,21 +316,6 @@ fn unknown_flag(flag: &str) -> String {
         ),
         None => format!("unknown flag: {flag}"),
     }
-}
-
-/// Levenshtein distance between two short strings.
-fn edit_distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut cur = vec![i + 1; b.len() + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != *cb);
-            cur[j + 1] = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
-        }
-        prev = cur;
-    }
-    prev[b.len()]
 }
 
 /// Record a `--edit`/`--read` flag. Both on one command line used to open
@@ -883,6 +831,7 @@ FLAGS:
     --edit, -e                 open in edit mode
     --read, -r                 open in read mode (default; not with --edit)
     --hook                     Claude Code PostToolUse hook (reads JSON on stdin)
+    --debug                    include full stack traces on internal errors
     --help, -h                 print this help (wins over every other flag)
     --version, -V              print the version
 
@@ -948,19 +897,6 @@ mod tests {
             std::fs::write(&p, "# hi\n").unwrap();
             p
         }
-    }
-
-    /// A panic is said in one line carrying its own message, without the
-    /// "thread 'main' panicked at …, src/…:LINE" location: the crash text
-    /// named internals, not a next step.
-    #[test]
-    fn a_panic_reports_its_message_not_the_location() {
-        let payload = std::panic::catch_unwind(|| panic!("a plain panic")).unwrap_err();
-        assert_eq!(panic_text(&*payload), "a plain panic");
-        let payload = std::panic::catch_unwind(|| panic!("{}", 42)).unwrap_err();
-        assert_eq!(panic_text(&*payload), "42");
-        let payload = std::panic::catch_unwind(|| std::panic::panic_any(7)).unwrap_err();
-        assert_eq!(panic_text(&*payload), "panic");
     }
 
     impl Drop for Scratch {
@@ -1032,6 +968,15 @@ mod tests {
             format!("mdopen {}", env!("CARGO_PKG_VERSION"))
         );
         assert!(HELP.contains("--version"));
+    }
+
+    #[test]
+    fn flags_without_a_file_say_how_to_pass_one() {
+        let err = parse_args(&args(&["--edit"])).unwrap_err();
+        assert!(
+            err.starts_with("no file specified") && err.contains("`mdopen notes.md`"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -1621,6 +1566,27 @@ mod tests {
                 "{m}"
             );
         }
+    }
+
+    #[test]
+    fn debug_flag_is_accepted_documented_and_suggested_on_typo() {
+        assert_eq!(
+            parse_args(&args(&["--debug", "notes.md"])),
+            Ok(Cli::Open {
+                mode: None,
+                target: Target::File("notes.md".to_string()),
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["--", "--debug"])),
+            Ok(Cli::Open {
+                mode: None,
+                target: Target::File("--debug".to_string()),
+            })
+        );
+        assert!(HELP.contains("--debug"), "{HELP}");
+        let typo = parse_args(&args(&["--debg", "notes.md"])).unwrap_err();
+        assert!(typo.contains("did you mean --debug?"), "{typo}");
     }
 
     struct FailingReader;

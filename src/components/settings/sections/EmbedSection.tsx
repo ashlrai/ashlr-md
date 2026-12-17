@@ -43,6 +43,8 @@ export function EmbedSection() {
   const [indexing, setIndexing] = useState(false);
   // Which files the last reindex could not read (null when it read them all).
   const [unreadNotice, setUnreadNotice] = useState<string | null>(null);
+  // Error shown when manual reindex fails instead of failing silently.
+  const [reindexError, setReindexError] = useState<string | null>(null);
 
   useEffect(() => {
     void embedStatus().then(setStatus);
@@ -50,12 +52,20 @@ export function EmbedSection() {
 
   async function reindex() {
     setIndexing(true);
+    setReindexError(null);
     try {
       invalidateEmbedAvailable(); // a model may have just been pulled
       const paths = new Set<string>();
       for (const r of useRecentStore.getState().recents) paths.add(r.path);
       for (const f of useActivityStore.getState().files) paths.add(f.path);
       const result = await embedIndex(Array.from(paths), true); // full reindex — prune stale files
+      if (result === null) {
+        setUnreadNotice(null);
+        setReindexError(
+          "Could not reindex library: the local embedding service did not answer. Start Ollama (`ollama serve`), verify your embedding model (`ollama list`), then click Reindex library again.",
+        );
+        return;
+      }
       setUnreadNotice(indexUnreadNotice(result));
       setStatus(await embedStatus());
     } finally {
@@ -101,6 +111,11 @@ export function EmbedSection() {
           {status.chunkCount} chunks · {status.fileCount} files
         </span>
       </div>
+      {reindexError && (
+        <p className="settings-cli-result settings-result-error" role="alert">
+          {reindexError}
+        </p>
+      )}
       {unreadNotice && (
         <p className="settings-description settings-description-muted" role="status">
           {unreadNotice}

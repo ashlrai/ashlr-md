@@ -31,32 +31,21 @@ interface UiState {
   closeActivity: () => void;
   toggleActivity: () => void;
   outlineOpen: boolean;
-  openOutline: () => void;
   closeOutline: () => void;
   toggleOutline: () => void;
   /** Cross-file search panel (shares the left dock with activity/outline). */
   searchOpen: boolean;
-  openSearch: () => void;
   closeSearch: () => void;
   toggleSearch: () => void;
   /** In-document find bar (read view). */
   findOpen: boolean;
   openFind: () => void;
   closeFind: () => void;
-  toggleFind: () => void;
   /** Distraction-free mode: hides all chrome and centers the content. */
   zenMode: boolean;
   openZen: () => void;
   closeZen: () => void;
   toggleZen: () => void;
-  /**
-   * OT debug panel (⌘⇧D) — shows pending ops, remote cursor state, and the
-   * op log.  Only meaningful when a collaborative session is active.
-   */
-  otDebugOpen: boolean;
-  openOtDebug: () => void;
-  closeOtDebug: () => void;
-  toggleOtDebug: () => void;
   /**
    * The semantic type of the currently-open document as classified by
    * docClassifier.ts.  Updated whenever the document content changes.
@@ -100,7 +89,6 @@ export const useUiStore = create<UiState>((set) => ({
       searchOpen: false,
     })),
   outlineOpen: false,
-  openOutline: () => set({ outlineOpen: true, activityOpen: false, searchOpen: false }),
   closeOutline: () => set({ outlineOpen: false }),
   toggleOutline: () =>
     set((s) => ({
@@ -109,7 +97,6 @@ export const useUiStore = create<UiState>((set) => ({
       searchOpen: false,
     })),
   searchOpen: false,
-  openSearch: () => set({ searchOpen: true, activityOpen: false, outlineOpen: false }),
   closeSearch: () => set({ searchOpen: false }),
   toggleSearch: () =>
     set((s) => ({
@@ -120,15 +107,10 @@ export const useUiStore = create<UiState>((set) => ({
   findOpen: false,
   openFind: () => set({ findOpen: true }),
   closeFind: () => set({ findOpen: false }),
-  toggleFind: () => set((s) => ({ findOpen: !s.findOpen })),
   zenMode: false,
   openZen: () => set({ zenMode: true }),
   closeZen: () => set({ zenMode: false }),
   toggleZen: () => set((s) => ({ zenMode: !s.zenMode })),
-  otDebugOpen: false,
-  openOtDebug: () => set({ otDebugOpen: true }),
-  closeOtDebug: () => set({ otDebugOpen: false }),
-  toggleOtDebug: () => set((s) => ({ otDebugOpen: !s.otDebugOpen })),
   currentDocType: "GENERIC",
   setCurrentDocType: (docType: DocType) => set({ currentDocType: docType }),
 }));

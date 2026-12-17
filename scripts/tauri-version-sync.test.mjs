@@ -1,11 +1,10 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { REPO_ROOT, tmpDir } from './test-kit.mjs';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = REPO_ROOT;
 
 // Tauri reads the app version from tauri.conf.json, which ships in the bundle
 // and drives the updater. package.json is what npm and the release scripts
@@ -24,7 +23,7 @@ function checkVersions(dir) {
 }
 
 function fixture(pkgVersion, tauriVersion) {
-  const dir = mkdtempSync(join(tmpdir(), 'tauriver-'));
+  const dir = tmpDir('tauriver-');
   mkdirSync(join(dir, 'src-tauri'), { recursive: true });
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'x', version: pkgVersion }));
   writeFileSync(join(dir, 'src-tauri/tauri.conf.json'), JSON.stringify({ productName: 'x', version: tauriVersion }));

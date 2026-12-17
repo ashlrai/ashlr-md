@@ -12,14 +12,12 @@
 // lists, paragraphs and line breaks. We do NOT pull in a full markdown
 // library for the chat; keep it light.
 
-/** Escapes text for use in HTML element content and quoted attributes. */
+import { escapeHtml } from "../../lib/escapeHtml";
+
+/** Escapes text for use in HTML element content and quoted attributes
+ *  (`lib/escapeHtml` plus `'`, which unescHtml below must restore). */
 export function escHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+  return escapeHtml(s).replace(/'/g, "&#39;");
 }
 
 /** Reverses escHtml (only the entities escHtml writes). */

@@ -97,7 +97,7 @@ pub(crate) fn search_checked(
         query,
         limit,
         |d| d.path.as_str(),
-        |d| d.read_capped(MAX_DOCUMENT_BYTES),
+        |d| d.read_capped(MAX_DOCUMENT_BYTES).map_err(|e| e.to_string()),
     )
 }
 

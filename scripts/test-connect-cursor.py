@@ -56,9 +56,30 @@ class ConnectCursorTests(unittest.TestCase):
         self.cfg_path().parent.mkdir()
         original = "{ not json\n"
         self.cfg_path().write_text(original, encoding="utf-8")
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(SystemExit) as ctx:
             connect_cursor.connect(self.home, self.which)
+        msg = str(ctx.exception)
+        self.assertIn("not valid JSON", msg)
+        self.assertIn("python3 -m json.tool", msg)
         self.assertEqual(self.cfg_path().read_text(encoding="utf-8"), original)
+
+    def test_non_object_json_and_mcp_servers_errors_are_actionable(self):
+        self.cfg_path().parent.mkdir()
+        self.cfg_path().write_text("[1, 2]\n", encoding="utf-8")
+        with self.assertRaises(SystemExit) as ctx:
+            connect_cursor.connect(self.home, self.which)
+        msg = str(ctx.exception)
+        self.assertIn("must be a JSON object", msg)
+        self.assertIn("got list", msg)
+        self.assertIn("python3 scripts/connect-cursor.py", msg)
+
+        self.cfg_path().write_text(json.dumps({"mcpServers": []}) + "\n", encoding="utf-8")
+        with self.assertRaises(SystemExit) as ctx:
+            connect_cursor.connect(self.home, self.which)
+        msg = str(ctx.exception)
+        self.assertIn("mcpServers", msg)
+        self.assertIn("got list", msg)
+        self.assertIn("nothing was written", msg)
 
     def test_existing_other_binary_is_left_in_place(self):
         other = self.home / "bin" / "custom-mcp"
@@ -66,8 +87,12 @@ class ConnectCursorTests(unittest.TestCase):
         self.cfg_path().parent.mkdir()
         original = json.dumps({"mcpServers": {"ashlr-md": {"command": str(other)}}}) + "\n"
         self.cfg_path().write_text(original, encoding="utf-8")
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(SystemExit) as ctx:
             connect_cursor.connect(self.home, self.which)
+        msg = str(ctx.exception)
+        self.assertIn(str(self.cfg_path()), msg)
+        self.assertIn(str(other), msg)
+        self.assertIn("python3 scripts/connect-cursor.py", msg)
         self.assertEqual(self.cfg_path().read_text(encoding="utf-8"), original)
 
     def test_missing_old_binary_is_replaced(self):
@@ -81,9 +106,67 @@ class ConnectCursorTests(unittest.TestCase):
         self.assertEqual(data["mcpServers"]["ashlr-md"]["command"], str(self.bin))
 
     def test_missing_cli_writes_nothing(self):
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(SystemExit) as ctx:
             connect_cursor.connect(self.home, lambda _name: None)
+        msg = str(ctx.exception)
+        self.assertIn("SKIP_APP_BUILD=1 bash scripts/install.sh", msg)
+        self.assertIn("python3 scripts/connect-cursor.py", msg)
         self.assertFalse(self.cfg_path().exists())
+
+    def test_unreadable_config_reports_actionable_error_without_traceback(self):
+        # A directory at ~/.cursor/mcp.json cannot be read as a file.
+        self.cfg_path().mkdir(parents=True)
+        import io
+        from contextlib import redirect_stderr
+
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            code = connect_cursor.main([], home=self.home, which=self.which)
+        self.assertEqual(code, 1)
+        out = stderr.getvalue()
+        self.assertIn("Could not read", out)
+        self.assertIn("ls -l", out)
+        self.assertNotIn("Traceback", out)
+
+    def test_unexpected_error_hides_traceback_by_default_and_shows_under_debug(self):
+        import io
+        from contextlib import redirect_stderr
+
+        def boom(_name: str) -> str | None:
+            raise RuntimeError("boom-internal")
+
+        stderr_default = io.StringIO()
+        with redirect_stderr(stderr_default):
+            code = connect_cursor.main([], home=self.home, which=boom)
+        self.assertEqual(code, 1)
+        msg = stderr_default.getvalue()
+        self.assertIn("RuntimeError: boom-internal", msg)
+        self.assertIn("--debug", msg)
+        self.assertNotIn("Traceback", msg)
+
+        stderr_debug = io.StringIO()
+        with redirect_stderr(stderr_debug):
+            code = connect_cursor.main(["--debug"], home=self.home, which=boom)
+        self.assertEqual(code, 1)
+        self.assertIn("Traceback (most recent call last):", stderr_debug.getvalue())
+        self.assertIn("boom-internal", stderr_debug.getvalue())
+
+    def test_help_and_unknown_argument(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            code = connect_cursor.main(["--help"])
+        self.assertEqual(code, 0)
+        self.assertIn("--debug", stdout.getvalue())
+
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            code = connect_cursor.main(["--bogus"])
+        self.assertEqual(code, 2)
+        self.assertIn("unknown argument `--bogus`", stderr.getvalue())
+        self.assertIn("--help", stderr.getvalue())
 
 
 if __name__ == "__main__":

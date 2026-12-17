@@ -12,6 +12,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
+import { errorText } from "../lib/errorText";
 import { toast } from "./toastStore";
 
 export type ReviewVerdict = "approved" | "changes_requested" | "dismissed";
@@ -74,7 +75,7 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
         comments: draftComment.trim() || null,
       });
     } catch (e) {
-      error = `Your verdict was not recorded (${String(e)}). Try again, or dismiss the review.`;
+      error = verdictError(e);
     }
     // A newer review may have replaced this one while the verdict was in
     // flight; leave that one alone.
@@ -90,6 +91,31 @@ export const useReviewStore = create<ReviewState>((set, get) => ({
   dismiss: (reviewId?: string) => close(reviewId, "dismissed"),
   expire: (reviewId: string) => close(reviewId, "timeout"),
 }));
+
+/**
+ * Why a verdict was not recorded, with the next step that fits. "not found"
+ * means the review already ended (decided, timed out or replaced), so a
+ * retry can never record it; anything else may be transient. OS reasons get
+ * their plain-language form, like every other toast.
+ */
+function verdictError(e: unknown): string {
+  const why = errorText(e).replace(/[.\s]+$/, "");
+  return /not found/i.test(why)
+    ? `Your verdict was not recorded (${why}). The review already ended, so dismissing the panel is the only step left.`
+    : `Your verdict was not recorded (${why}). Try again, or dismiss the review.`;
+}
+
+/**
+ * Why recording a dismissal failed, and what the agent sees instead. When
+ * the review already ended, the agent already has its answer, so nothing
+ * was lost; otherwise it keeps waiting until the review times out.
+ */
+function dismissError(e: unknown): string {
+  const why = errorText(e).replace(/[.\s]+$/, "");
+  return /not found/i.test(why)
+    ? `Dismissing the review was not recorded (${why}); the review already ended, so the agent already has its answer.`
+    : `Dismissing the review was not recorded (${why}); the agent will see it time out instead.`;
+}
 
 /**
  * Record `verdict` for the pending review without a comment and hide the
@@ -111,9 +137,7 @@ function close(reviewId: string | undefined, verdict: "dismissed" | "timeout") {
     // unrecorded dismissal does: the agent keeps waiting and then sees a
     // timeout, so the human is told.
     if (verdict === "dismissed") {
-      toast.error(
-        `Dismissing the review was not recorded (${String(e)}); the agent will see it time out instead.`,
-      );
+      toast.error(dismissError(e));
     } else {
       console.warn("[review] recording the timeout failed:", e);
     }
