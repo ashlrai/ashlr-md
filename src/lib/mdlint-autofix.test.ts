@@ -4783,6 +4783,20 @@ describe("autofix: undescribed image inside a list item", () => {
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
 
+  it("fixes the rendered image after an identical example in list item code", () => {
+    const doc =
+      "3) `![](../img/chart.svg)` renders as ![](../img/chart.svg).\n4) Next item.\n";
+    const expected =
+      "3) `![](../img/chart.svg)` renders as ![TODO: describe image](../img/chart.svg).\n4) Next item.\n";
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("fixes whitespace-only alt text in a checked task without including its marker in the range", () => {
     const doc =
       '- [x] Review ![ \t ](chart.png "Chart") today.\r\n- [ ] Next task.\r\n';
