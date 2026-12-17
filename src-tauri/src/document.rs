@@ -995,11 +995,33 @@ pub fn open_in_obsidian(app: tauri::AppHandle, path: String) -> Result<(), Strin
     let url = format!("obsidian://open?path={encoded}");
     app.opener()
         .open_url(url, None::<&str>)
-        .map_err(|e| format!("Could not open in Obsidian (is it installed?): {e}"))
+        .map_err(obsidian_open_error)
+}
+
+/// Why Obsidian did not open: it is not installed, or its `obsidian://`
+/// link handler is not registered. Names the check and the fix.
+fn obsidian_open_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "Could not open in Obsidian: {cause}. Install Obsidian from https://obsidian.md, \
+         open it once so it registers the obsidian:// link, then try again."
+    )
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_obsidian_open_failure_says_how_to_fix_it() {
+        let m = super::obsidian_open_error("no handler");
+        assert!(
+            m.starts_with("Could not open in Obsidian: no handler."),
+            "{m}"
+        );
+        assert!(
+            m.contains("https://obsidian.md") && m.contains("try again"),
+            "{m}"
+        );
+    }
+
     use super::*;
     use std::io::Write;
 
