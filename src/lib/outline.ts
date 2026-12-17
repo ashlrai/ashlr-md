@@ -1740,6 +1740,20 @@ function withoutBom(line: string): string {
  * task in a footnote was not one.
  */
 export function markdownLines(markdown: string): MarkdownLine[] {
+  if (markdown !== cachedSource) {
+    cachedLines = scanMarkdownLines(markdown);
+    cachedSource = markdown;
+  }
+  return cachedLines;
+}
+
+// Opening a document asks for its lines a dozen times (classifier, outline,
+// word count, task marks, kind detection, lint), always for the same string,
+// so the last scan is kept. The result is shared: callers must not modify it.
+let cachedSource: string | null = null;
+let cachedLines: MarkdownLine[] = [];
+
+function scanMarkdownLines(markdown: string): MarkdownLine[] {
   const { lines: body, offset } = stripFrontmatter(markdown);
   const all = markdown.split("\n");
   const out: MarkdownLine[] = [];
@@ -2134,9 +2148,4 @@ function definitionLabels(lines: MarkdownLine[]): Set<string> {
     i = j;
   }
   return defs;
-}
-
-/** Lower-case `text` with whitespace runs collapsed, for comparing headings. */
-export function normaliseTitle(text: string): string {
-  return text.toLowerCase().replace(/\s+/g, " ").trim();
 }

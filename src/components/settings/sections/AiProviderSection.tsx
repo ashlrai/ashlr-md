@@ -112,8 +112,9 @@ export function AiProviderSection() {
             Cancel
           </button>
           {saveStatus === "error" && (
-            <p className="settings-cli-result settings-result-error">
-              Token cannot be empty.
+            <p className="settings-cli-result settings-result-error" role="alert">
+              Could not save token: token cannot be empty. Paste your Ashlr MD Cloud
+              bearer token, then click Save again.
             </p>
           )}
         </div>

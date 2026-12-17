@@ -28,11 +28,18 @@ cd "$REPO_ROOT"
 # shellcheck source=scripts/rustc-version.sh
 source "$REPO_ROOT/scripts/rustc-version.sh"
 
+# A missing tool names the package manager install command for this OS.
+pkg_hint() {
+  case "$(uname -s)" in
+    Darwin) echo "Install it via Xcode Command Line Tools (xcode-select --install) or Homebrew (brew install $1)." ;;
+    *) echo "Install it: sudo apt install $1 (Debian/Ubuntu), sudo dnf install $1 (Fedora), sudo pacman -S $1 (Arch)." ;;
+  esac
+}
 if ! command -v curl >/dev/null 2>&1; then
-  die "curl is not installed."
+  die "curl is not installed. $(pkg_hint curl)"
 fi
 if ! command -v git >/dev/null 2>&1; then
-  die "git is not installed."
+  die "git is not installed. $(pkg_hint git)"
 fi
 
 if ! command -v rustup >/dev/null 2>&1; then
@@ -65,8 +72,8 @@ bun install --frozen-lockfile --ignore-scripts
 
 info "Smoke test…"
 have=$(rustc_release)
-version_ge "$have" "$CRATE_RUST_FLOOR" || die "smoke: rustc ${have} is below ${CRATE_RUST_FLOOR}."
-test -d node_modules || die "smoke: node_modules is missing after bun install."
+version_ge "$have" "$CRATE_RUST_FLOOR" || die "smoke: rustc ${have} is below ${CRATE_RUST_FLOOR}. Run: rustup toolchain install $(read_pinned_rustc "$REPO_ROOT/rust-toolchain.toml") && bash scripts/setup.sh"
+test -d node_modules || die "smoke: node_modules is missing after bun install. Run: bun install --frozen-lockfile --ignore-scripts"
 cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 --no-deps >/dev/null
 success "Setup complete. rustc ${have}. Smoke checks passed."
 echo "Next: bash scripts/install.sh   or   SKIP_APP_BUILD=1 bash scripts/install.sh"

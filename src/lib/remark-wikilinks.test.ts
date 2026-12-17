@@ -1,18 +1,39 @@
+import type { Text } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import { describe, expect, it } from "vitest";
-import { remarkWikilinks } from "./remark-wikilinks";
+import {
+  remarkWikilinks,
+  type WikiembedNode,
+  type WikilinkNode,
+} from "./remark-wikilinks";
 
 function transform(md: string) {
   const processor = unified().use(remarkParse).use(remarkWikilinks);
   return processor.runSync(processor.parse(md));
 }
 
-function collect(md: string, type: string) {
-  // biome-ignore lint/suspicious/noExplicitAny: test introspection of custom nodes
-  const out: any[] = [];
-  visit(transform(md), type, (n) => {
+function collect(md: string, type: "wikilink"): WikilinkNode[];
+function collect(md: string, type: "wikiembed"): WikiembedNode[];
+function collect(md: string, type: "text"): Text[];
+function collect(md: string, type: "wikilink" | "wikiembed" | "text") {
+  if (type === "wikilink") {
+    const out: WikilinkNode[] = [];
+    visit(transform(md), "wikilink", (n) => {
+      out.push(n);
+    });
+    return out;
+  }
+  if (type === "wikiembed") {
+    const out: WikiembedNode[] = [];
+    visit(transform(md), "wikiembed", (n) => {
+      out.push(n);
+    });
+    return out;
+  }
+  const out: Text[] = [];
+  visit(transform(md), "text", (n) => {
     out.push(n);
   });
   return out;

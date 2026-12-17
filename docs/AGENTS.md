@@ -26,26 +26,9 @@ ashlr-plugin implement ([ashlr-handshake.md](./ashlr-handshake.md)). See
 
 ## Copy-paste
 
-Runnable commands, with no placeholders, are in [EXAMPLES.md](./EXAMPLES.md).
-The index for agents is [llms.txt](../llms.txt). The one-file manual is
-[llms-full.txt](../llms-full.txt). From the repository root:
-
-```bash
-SKIP_APP_BUILD=1 bash scripts/install.sh
-mdopener-mcp doctor --json
-mdopener-mcp setup --local --json
-mdopener-mcp --ashlr-handshake --json
-claude mcp add --scope user ashlr-md "$(command -v mdopener-mcp)"
-codex mcp add ashlr-md -- "$(command -v mdopener-mcp)"
-python3 scripts/connect-cursor.py
-```
-
-The install script links `mdopen` and `mdopener-mcp` onto `PATH` (`/usr/local/bin`,
-or `~/.local/bin` when that directory is not writable). It registers Claude
-Code when `claude` is already installed. `doctor` and `setup --local` print
-JSON with `--json`, download nothing, and write nothing. Add `--apply` only
-when you want `doctor --fix` to make the repairs
-([doctor-fix.md](./doctor-fix.md)).
+Follow [EXAMPLES.md](./EXAMPLES.md) to install the terminal tools, check their
+JSON output, and register an MCP client. The index for agents is
+[llms.txt](../llms.txt). The one-file manual is [llms-full.txt](../llms-full.txt).
 
 For versioned output from informational commands, run
 `mdopener-mcp --version --json`, `mdopener-mcp --help --json`, or
@@ -130,7 +113,7 @@ Open **Preferences → AI agents (MCP)** and click **Connect to Claude Code**.
 Ashlr MD runs the following for you (with `<mcp-binary>` resolved to the bundled
 `mdopener-mcp` path):
 
-```bash
+```text
 claude mcp add --scope user ashlr-md <mcp-binary>
 ```
 
@@ -177,7 +160,7 @@ After running it, **restart Claude Code** (quit and start a new session) once.
 To get the exact command (with the real binary path) for your machine, use the
 **Copy** button in **Preferences → AI agents (MCP)**; it produces precisely:
 
-```bash
+```text
 claude mcp add --scope user ashlr-md <resolved-mdopener-mcp-path>
 ```
 
@@ -212,7 +195,7 @@ Edit the open document: change the heading "## Goals" to "## Objectives", then a
 Open **Preferences → AI agents (MCP)** and click **Connect to Codex**. Ashlr MD
 runs the following for you:
 
-```bash
+```text
 codex mcp add ashlr-md -- <mcp-binary>
 ```
 
@@ -303,7 +286,7 @@ without starting the stdio server. Use these commands from the source checkout
 with `cargo run --manifest-path src-tauri/Cargo.toml -p mdopener-mcp -- <args>`
 if the sidecar has not been installed.
 
-```bash
+```text
 mdopener-mcp --version [--json]
 mdopener-mcp --help [--json]
 mdopener-mcp --export-tool-schema [--json]
@@ -314,7 +297,8 @@ mdopener-mcp setup --local [--json]
 ```
 
 Square brackets indicate optional arguments; omit the brackets when running a
-command. `--export-tool-schema` prints the tool names and input schemas as
+command. Pass `--debug` with any command to include full stack traces on
+internal errors (hidden by default). `--export-tool-schema` prints the tool names and input schemas as
 JSON, then exits. `--ashlr-handshake` prints one `ashlr.handshake` object
 (name, version, capabilities, local health, and the paths it may edit) before
 reading stdin, with no network access and no document reads; the contract is
@@ -927,16 +911,19 @@ folder is on `PATH` by default, so add one of them to your user `PATH` yourself.
 ### Usage
 
 ```bash
-mdopen README.md                # open a file (read mode, default)
-mdopen --edit PLAN.md           # open directly in edit mode (-e also works)
-mdopen --read NOTES.md          # force read mode (-r also works; with --edit it is a usage error)
-cat notes.md | mdopen -         # pipe stdin → temp file → open in app
-mdopen -- -draft.md             # `--` ends flags, for file names starting with `-`
-mdopen -- -                     # after `--`, `-` is a file named `-`, not stdin
-mdopen --hook                   # Claude Code PostToolUse hook mode (reads JSON on stdin)
-mdopen --help                   # print usage (-h also works); wins over every other flag, --hook included
-mdopen --version                # print the version (-V also works)
+mdopen README.md                       # open a file (read mode, default)
+mdopen --edit samples/agent-plan.md    # open in edit mode (-e also works)
+mdopen --read samples/showcase.md      # force read mode (-r also works)
+cat samples/agent-plan.md | mdopen -   # open Markdown from stdin
+mdopen -- -draft.md                    # opens an existing Markdown file named -draft.md
+mdopen --hook                          # Claude Code PostToolUse hook (reads JSON on stdin)
+mdopen --debug README.md               # include full stack traces on internal errors
+mdopen --help                          # print usage (-h also works)
+mdopen --version                       # print the version (-V also works)
 ```
+
+Use `--read` or `--edit` on its own. Help takes precedence over all other
+flags. To read stdin, pass `-` without a preceding `--`.
 
 ### From an agent
 
@@ -959,23 +946,12 @@ relies on are in [PHANTOM.md](./PHANTOM.md).
 Any app (browser, terminal, script) can open a file in Ashlr MD via the custom
 URL scheme:
 
+```text
+mdopener://open?path=%2Fabsolute%2Fpath%2Fto%2Ffile.md
+mdopener://open?path=%2Fabsolute%2Fpath%2Fto%2Ffile.md&mode=edit
 ```
-mdopener://open?path=/absolute/path/to/file.md
-mdopener://open?path=/path/to/file.md&mode=edit
-```
 
-From the terminal:
-
-```bash
-# macOS
-open "mdopener://open?path=$(pwd)/README.md"
-
-# Windows (PowerShell)
-Start-Process "mdopener://open?path=$PWD\README.md"
-
-# Linux
-xdg-open "mdopener://open?path=$(pwd)/README.md"
-```
+In a terminal, `mdopen README.md` handles path encoding and app launch.
 
 From JavaScript / Electron:
 
@@ -985,13 +961,22 @@ shell.openExternal(`mdopener://open?path=${encodeURIComponent(filePath)}`);
 
 Since any web page or program can launch these links, a link opens only an
 existing Markdown document that is not a dotfile (checked after resolving
-symlinks, as for `open_file`); anything else is ignored. The `path` is
-percent-decoded once. `mode` is `read` or `edit` and switches the document
+symlinks, as for `open_file`). A link to anything else is refused, and so
+is one with no `path` or a command other than `open` and `export`. The
+window says why a link was refused and what to change in it (also when the
+link started the app); it used to do nothing, with the reason only on the
+app's stderr. The `path` is percent-decoded once. `mode` is `read` or `edit` and switches the document
 to that view once it is open, also when the link starts the app (so does
 `mdopen --edit` with the app closed); a link with any other `mode` is
-ignored, as `open_file` refuses one. `mode` used to be dropped, so the file
-opened in whatever view it was. Other parameters are ignored, by open and
-export links alike, and of a parameter given twice the first counts.
+refused, as `open_file` refuses one. `mode` used to be dropped, so the file
+opened in whatever view it was. `heading=<slug>` scrolls to that heading
+once the document opens: it is the link a heading's "copy link" button
+makes, and it used to be ignored, so the link opened at the top. A
+`heading` that is empty, longer than 512 bytes or holds a control character
+is dropped, and a link without a usable `heading` drops one an earlier link
+left, as for `mode`. `export` ignores `heading` as an unknown parameter.
+Other parameters are ignored, by open and export links alike, and of a
+parameter given twice the first counts.
 
 `mdopener://export?path=<path>&format=pdf|docx|html|epub` opens the file and,
 once it has loaded (also when the link starts the app), the export dialog
@@ -999,9 +984,9 @@ with that format selected (`format` defaults to `pdf`). The export request
 used to be sent with the open, so a link that started the app only opened
 the file. An export link always switches the file to Read view, which
 exporting needs: `mode` may be left out or be `read`, and a link with
-`mode=edit` (or any value an open link refuses) is ignored. It used to
+`mode=edit` (or any value an open link refuses) is refused. It used to
 ignore `mode` and export from whatever view the file was in, which fails in
-Edit view. A link with any other `format` (`PDF`, `md`) is ignored, as the
+Edit view. A link with any other `format` (`PDF`, `md`) is refused, as the
 `export` tool refuses one; it used to open the dialog with no format
 selected.
 
@@ -1148,8 +1133,9 @@ The MCP binary must exist before the agent can launch it. Either:
   path manually.
 
 **Tools return "Ashlr MD does not appear to be running"**
-The app must be open for everything except `open_file`. Launch Ashlr MD (or call
-`open_file`, which cold-starts it), then retry. A tool that was given a `path`
+For tools that need a live window, launch Ashlr MD or call `open_file`, then
+retry. The [IPC model](#how-it-works-the-ipc-model) lists the tools that work
+with the app closed. A tool that was given a `path`
 (`request_review`, `present_document`, `edit_document`, `stream_edit`,
 `stream_edit_apply`) names the call to make with that exact path, for example
 `Call open_file with {"path":"/abs/plan.md"}, which starts it with this

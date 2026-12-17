@@ -64,7 +64,7 @@ pub fn ollama_base_url_gated_from(raw: Option<&str>, allow_remote: bool) -> Resu
     validate_local_base_url(&url, allow_remote)
         .map(|u| u.base_url)
         .map_err(|why| {
-            format!("OLLAMA_HOST refused ({why}): a non-loopback Ollama needs localInference.allowRemote true in ~/.ashlr/config.json and https. No request was sent.")
+            format!("OLLAMA_HOST refused ({why}): a non-loopback Ollama needs localInference.allowRemote true in ~/.ashlr/config.json and https. No request was sent. Run `unset OLLAMA_HOST` to use local Ollama, then restart Ashlr MD.")
         })
 }
 
@@ -143,7 +143,7 @@ pub fn local_client_builder_gated(
 pub fn local_client_for(base: &str) -> Result<reqwest::Client, String> {
     local_client_builder_gated(offline(), base)?
         .build()
-        .map_err(|e| format!("HTTP client setup failed: {e}"))
+        .map_err(|e| format!("HTTP client setup failed: {e}. Check proxy/TLS environment variables, then restart Ashlr MD."))
 }
 
 /// The Anthropic client builder: no redirects (the key goes only to the
@@ -187,7 +187,7 @@ fn anthropic_client_builder_inner(base: &str) -> reqwest::ClientBuilder {
 pub fn client() -> Result<reqwest::Client, String> {
     client_builder()
         .build()
-        .map_err(|e| format!("HTTP client setup failed: {e}"))
+        .map_err(|e| format!("HTTP client setup failed: {e}. Check proxy/TLS environment variables, then restart Ashlr MD."))
 }
 
 /// True in offline mode (`localInference.offline`). The frontend uses it to
@@ -357,7 +357,18 @@ mod tests {
             .unwrap();
         assert_eq!(c.base_url, "http://127.0.0.1:8000/v1");
         assert_eq!(parse_local_inference(None).unwrap(), None);
-        assert!(parse_local_inference(Some(&json!({"provider": "openai-compat"}))).is_err());
+        let e = parse_local_inference(Some(&json!({"provider": "openai-compat"}))).unwrap_err();
+        assert!(
+            e.starts_with("localInference.baseUrl: required") && e.contains("~/.ashlr/config.json"),
+            "{e}"
+        );
+        let e =
+            parse_local_inference(Some(&json!({"provider": "ollama", "baseUrl": 5}))).unwrap_err();
+        assert!(
+            e.starts_with("localInference.baseUrl: base-url-invalid")
+                && e.contains("http://127.0.0.1"),
+            "{e}"
+        );
         assert!(parse_local_inference(Some(&json!({"provider": "x"}))).is_err());
         let e = parse_local_inference(Some(
             &json!({"provider": "openai-compat", "baseUrl": "https://secret-host.example/v1"}),
@@ -373,7 +384,23 @@ mod tests {
             &json!({"provider": "ollama", "models": {"coder": "qwen3-abliterated:32b"}}),
         ))
         .unwrap_err();
-        assert!(e.contains("abliterated"));
+        assert!(
+            e.contains("abliterated") && e.contains("~/.ashlr/config.json"),
+            "{e}"
+        );
+        let e = parse_local_inference(Some(&json!("bad"))).unwrap_err();
+        assert!(e.contains("`mdopener-mcp setup --local`"), "{e}");
+        let e = parse_local_inference(Some(&json!({"provider": "x"}))).unwrap_err();
+        assert!(
+            e.contains("~/.ashlr/config.json") && e.contains("`mdopener-mcp setup --local`"),
+            "{e}"
+        );
+        let e = parse_local_inference(Some(&json!({"provider": "ollama", "offline": "yes"})))
+            .unwrap_err();
+        assert!(
+            e.contains("(true or false)") && e.contains("~/.ashlr/config.json"),
+            "{e}"
+        );
         assert!(!is_abliterated_model(DEFAULT_LOCAL_MODEL));
     }
 
@@ -392,7 +419,12 @@ mod tests {
             "http://127.0.0.1:9999"
         );
         let e = ollama_base_url_gated_from(Some("gpu-box"), false).unwrap_err();
-        assert!(e.contains("remote-not-allowed") && !e.contains("gpu-box"));
+        assert!(
+            e.contains("remote-not-allowed")
+                && e.contains("`unset OLLAMA_HOST`")
+                && !e.contains("gpu-box"),
+            "{e}"
+        );
         let e = ollama_base_url_gated_from(Some("gpu-box"), true).unwrap_err();
         assert!(e.contains("remote-requires-https"));
         assert_eq!(

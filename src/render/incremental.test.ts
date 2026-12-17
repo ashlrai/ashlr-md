@@ -150,6 +150,32 @@ describe("incremental Markdown rendering", () => {
       expect(html(renderer, source)).toBe(full(source));
     }
   });
+
+  it("reports block structure and review signals unchanged for word-level edits", () => {
+    const renderer = new IncrementalMarkdown();
+    renderer.render(document);
+    renderer.render(document.replace("Paragraph 50", "Rewritten 50"));
+    expect(renderer.stats.blockStructureUnchanged).toBe(true);
+    expect(renderer.stats.reviewSignalsUnchanged).toBe(true);
+  });
+
+  it("reports review signals changed when a marker- or confidence-shaped line is edited", () => {
+    const renderer = new IncrementalMarkdown();
+    const review = `${document}High: a finding\n\nLow: another\n`;
+    renderer.render(review);
+    // A `Word:` line is or could become a severity marker; the word swap is
+    // an inline edit, so the block structure stays unchanged.
+    renderer.render(review.replace("High: a finding", "Medium: a finding"));
+    expect(renderer.stats.blockStructureUnchanged).toBe(true);
+    expect(renderer.stats.reviewSignalsUnchanged).toBe(false);
+    // A `confidence` line feeds the summary's confidence numbers; editing its
+    // digits stays an inline edit but must not read as signal-unchanged.
+    const withConfidence = `${document}confidence 80\n`;
+    renderer.render(withConfidence);
+    renderer.render(withConfidence.replace("confidence 80", "confidence 90"));
+    expect(renderer.stats.blockStructureUnchanged).toBe(true);
+    expect(renderer.stats.reviewSignalsUnchanged).toBe(false);
+  });
 });
 
 it("keeps the standalone-ID guard line-bounded without narrowing Unicode padding", () => {

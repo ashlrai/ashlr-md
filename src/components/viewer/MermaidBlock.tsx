@@ -1,5 +1,5 @@
-import DOMPurify from "dompurify";
 import { useEffect, useRef, useState } from "react";
+import { errorText } from "../../lib/errorText";
 import { useSettingsStore } from "../../store/settingsStore";
 
 let idCounter = 0;
@@ -18,7 +18,11 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
     let active = true;
     void (async () => {
       try {
-        const mermaid = (await import("mermaid")).default;
+        // Both load on demand so neither is in the startup chunk.
+        const [mermaid, DOMPurify] = await Promise.all([
+          import("mermaid").then((m) => m.default),
+          import("dompurify").then((m) => m.default),
+        ]);
         // Re-init each render so a theme change is reflected.
         mermaid.initialize({
           startOnLoad: false,
@@ -37,7 +41,10 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
           setError(null);
         }
       } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : String(e));
+        const why = errorText(e);
+        if (active) {
+          setError(`${why}. Check the mermaid code block's syntax and fix it.`);
+        }
       }
     })();
     return () => {

@@ -20,6 +20,7 @@ vi.mock("../store/recentStore", () => ({
 }));
 
 import { RECOVERED_VERSION, type Tab, useDocumentStore } from "../store/documentStore";
+import { makeTab } from "./test-fixtures";
 import {
   BUFFERS_KEY,
   collectBuffers,
@@ -34,27 +35,7 @@ import {
 } from "./unsavedBuffers";
 import { checkForUpdates } from "./updater";
 
-function tab(id: string, over: Partial<Tab> = {}): Tab {
-  return {
-    id,
-    key: `/d/${id}.md`,
-    path: `/d/${id}.md`,
-    fileName: `${id}.md`,
-    content: "x",
-    diskContent: "x",
-    size: 1,
-    viewMode: "read",
-    isDirty: false,
-    externalChange: false,
-    pendingDisk: null,
-    diskVersion: null,
-    pendingVersion: null,
-    missing: false,
-    reloadNonce: 0,
-    splitView: false,
-    ...over,
-  };
-}
+const tab = makeTab;
 
 function reset() {
   useDocumentStore.setState({

@@ -464,6 +464,14 @@ fn ashlr_handshake_prints_one_json_line_without_reading_stdin() {
     assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
 }
 
+// `review_store.rs` reaches the rest of the app crate through `crate::`
+// paths; pull in the two shared files it now uses.
+#[path = "../../../src/mdopener_dir.rs"]
+#[allow(dead_code)]
+mod mdopener_dir;
+#[path = "../../../src/private_fs.rs"]
+#[allow(dead_code)]
+mod private_fs;
 #[path = "../../../src/review_store.rs"]
 #[allow(dead_code)]
 mod review_store;

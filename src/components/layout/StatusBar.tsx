@@ -2,13 +2,18 @@ import { useMemo } from "react";
 import { detectDocKind } from "../../lib/agent-detect";
 import { parseCanvas } from "../../lib/canvas";
 import { formatShortcut } from "../../lib/keymap";
+import { useSettledContent } from "../../lib/settledContent";
 import { computeDocStats } from "../../lib/wordcount";
 import { useDocumentStore } from "../../store/documentStore";
 import { THEMES, useSettingsStore } from "../../store/settingsStore";
 
+/** The plural ending for a count: "1 word", "2 words". */
+const plural = (n: number) => (n === 1 ? "" : "s");
+
 export function StatusBar() {
   const path = useDocumentStore((s) => s.path);
-  const content = useDocumentStore((s) => s.content);
+  // Counted after a typing pause: each count rescans the whole document.
+  const content = useSettledContent();
   const isDirty = useDocumentStore((s) => s.isDirty);
   const theme = useSettingsStore((s) => s.theme);
   const themeLabel = THEMES.find((t) => t.id === theme)?.label ?? "";
@@ -38,15 +43,19 @@ export function StatusBar() {
       {isCanvas ? (
         <span className="status-item">
           Canvas
-          {canvasInfo ? ` · ${canvasInfo.nodes} nodes · ${canvasInfo.edges} edges` : ""}
+          {canvasInfo
+            ? ` · ${canvasInfo.nodes} node${plural(canvasInfo.nodes)} · ${canvasInfo.edges} edge${plural(canvasInfo.edges)}`
+            : ""}
         </span>
       ) : (
         <>
-          <span className="status-item">{stats.words.toLocaleString()} words</span>
+          <span className="status-item">
+            {stats.words.toLocaleString()} word{plural(stats.words)}
+          </span>
           <span className="status-item">{stats.minutes} min read</span>
           {tasks.taskTotal > 0 && (
             <span className="status-item" title="Checklist progress in this document">
-              {tasks.taskDone} / {tasks.taskTotal} tasks
+              {tasks.taskDone} / {tasks.taskTotal} task{plural(tasks.taskTotal)}
             </span>
           )}
         </>

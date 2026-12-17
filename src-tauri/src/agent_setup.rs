@@ -34,6 +34,7 @@ mod path_search;
 #[path = "sidecar_path.rs"]
 mod sidecar_path;
 
+pub(crate) use mcp_command::posix_single_quote;
 pub(crate) use sidecar_path::sidecar_file_name;
 
 // ── Binary path resolution ────────────────────────────────────────────────────
@@ -42,6 +43,36 @@ pub(crate) use sidecar_path::sidecar_file_name;
 /// (`mdopener-mcp.exe` on Windows). See [`resolve_sidecar_binary`].
 fn resolve_mcp_binary_path(app: &tauri::AppHandle) -> Result<String, String> {
     resolve_sidecar_binary(app, "mdopener-mcp")
+}
+
+/// The error when the running app's own path cannot be found: the sidecar
+/// lookup has nowhere to start, and nothing the agent config holds can fix
+/// it. The bare "Cannot determine app executable path" named no next step.
+fn exe_path_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "Cannot determine app executable path: {cause}. Reinstall Ashlr MD, then try \
+         the setup button again."
+    )
+}
+
+/// The companion to [`exe_path_error`] when the executable has no parent
+/// directory (a bare `/name` launch): same meaning, same fix.
+fn exe_no_parent_error() -> String {
+    "App executable has no parent directory, so the bundled agent binary cannot be \
+     found. Reinstall Ashlr MD, then try the setup button again."
+        .to_string()
+}
+
+/// The error when the agent's config folder cannot be created: name the
+/// folder's parent so the user can check it is a place they may write.
+fn cannot_create_dir(dir: &std::path::Path, cause: impl std::fmt::Display) -> String {
+    format!(
+        "Cannot create {}: {cause}. Check that {} is writable (`ls -ld {}`), or free \
+         up disk space, then try again.",
+        dir.display(),
+        dir.parent().unwrap_or(dir).display(),
+        dir.parent().unwrap_or(dir).display()
+    )
 }
 
 /// Resolve the absolute path to a bundled sidecar binary by name (e.g.
@@ -54,11 +85,8 @@ fn resolve_mcp_binary_path(app: &tauri::AppHandle) -> Result<String, String> {
 /// local data dir, refreshed when the app changes (see [`appimage_sidecar`]).
 /// It used to be the in-mount path, which broke once the app quit.
 pub(crate) fn resolve_sidecar_binary(app: &tauri::AppHandle, bin: &str) -> Result<String, String> {
-    let exe = std::env::current_exe()
-        .map_err(|e| format!("Cannot determine app executable path: {e}"))?;
-    let exe_dir = exe
-        .parent()
-        .ok_or("App executable has no parent directory")?;
+    let exe = std::env::current_exe().map_err(exe_path_error)?;
+    let exe_dir = exe.parent().ok_or_else(exe_no_parent_error)?;
     let resource_dir = app.path().resource_dir().ok();
     let bundled = PathBuf::from(sidecar_path::resolve(
         bin,
@@ -90,7 +118,12 @@ pub(crate) fn resolve_sidecar_binary(app: &tauri::AppHandle, bin: &str) -> Resul
     appimage_sidecar::apply(&bundled, plan)?
         .to_str()
         .map(str::to_owned)
-        .ok_or_else(|| format!("{bin} path contains non-UTF-8 characters"))
+        .ok_or_else(|| {
+            format!(
+                "{bin} path contains non-UTF-8 characters, so agents cannot be pointed at it. \
+                 Move Ashlr MD to a folder with a UTF-8 path (for example /Applications), then try again."
+            )
+        })
 }
 
 // ── Agent detection ───────────────────────────────────────────────────────────
@@ -167,7 +200,10 @@ impl CliOutput {
     fn failure(&self, what: &str) -> String {
         let detail = self.detail();
         if detail.is_empty() {
-            format!("{what} exited with code {}.", self.code.unwrap_or(-1))
+            format!(
+                "{what} exited with code {} without output. Run `{what}` in a terminal to see why, then connect again.",
+                self.code.unwrap_or(-1)
+            )
         } else {
             detail
         }
@@ -316,7 +352,11 @@ fn connect_agent_cli(
         if e.kind() == std::io::ErrorKind::NotFound {
             cli.not_found.to_string()
         } else {
-            format!("Failed to run {} CLI: {e}", cli.program)
+            format!(
+                "Failed to run {} CLI: {e}. Check that `{}` runs in a terminal, \
+                 then connect again.",
+                cli.program, cli.program
+            )
         }
     };
     let label = cli.label;
@@ -434,6 +474,17 @@ fn read_config(path: &std::path::Path) -> Result<Option<String>, String> {
     })
 }
 
+/// The error when the merged config cannot be serialised to JSON: the file
+/// was not changed, and the entry can still be added by hand. The bare
+/// "JSON serialisation error" named neither.
+fn serialise_config_error(path: &std::path::Path, e: impl std::fmt::Display) -> String {
+    format!(
+        "Could not serialise the merged config for {}: {e}. Nothing was written; \
+         add the ashlr-md entry to it by hand instead.",
+        path.display()
+    )
+}
+
 /// Write a client's config file, with a next step when that fails.
 fn write_config(path: &std::path::Path, text: &str) -> Result<(), String> {
     fs::write(path, text).map_err(|e| {
@@ -501,8 +552,7 @@ pub fn connect_cursor(app: tauri::AppHandle) -> Result<String, String> {
 
     // Ensure ~/.cursor/ exists.
     if let Some(parent) = config_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Cannot create {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| cannot_create_dir(parent, e))?;
     }
 
     // Read the existing config (if any) and merge our entry into it.
@@ -563,7 +613,16 @@ fn merge_cursor_config(existing: Option<&str>, mcp_path: &str) -> Result<String,
         "ashlr-md".to_string(),
         json!({ "command": mcp_path, "args": [] }),
     );
-    serde_json::to_string_pretty(&root).map_err(|e| format!("JSON serialisation error: {e}"))
+    serde_json::to_string_pretty(&root).map_err(cursor_serialise_error)
+}
+
+/// The suffix [`merge_cursor_config`] returns after its caller prepends the
+/// config path: what was not changed, and the manual route around it.
+fn cursor_serialise_error(e: impl std::fmt::Display) -> String {
+    format!(
+        "could not be serialised to JSON ({e}), so it was not changed. \
+         Add the ashlr-md entry to it by hand instead."
+    )
 }
 
 // ── Codex ─────────────────────────────────────────────────────────────────────
@@ -608,14 +667,14 @@ pub fn install_claude_hook(app: tauri::AppHandle) -> Result<String, String> {
 
     let settings_path = home_file(dirs::home_dir(), ".claude", "settings.json")?;
     if let Some(parent) = settings_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Cannot create {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| cannot_create_dir(parent, e))?;
     }
 
     let mut root: Value = match read_config(&settings_path)? {
         Some(raw) => serde_json::from_str(&raw).map_err(|e| {
             format!(
-                "{} is not valid JSON ({e}). Fix it and retry.",
+                "{} is not valid JSON ({e}), so it was not changed. Check its syntax with `python3 -m json.tool '{}'`, fix it, and retry.",
+                settings_path.display(),
                 settings_path.display()
             )
         })?,
@@ -629,7 +688,7 @@ pub fn install_claude_hook(app: tauri::AppHandle) -> Result<String, String> {
     }
 
     let serialised = serde_json::to_string_pretty(&root)
-        .map_err(|e| format!("JSON serialisation error: {e}"))?;
+        .map_err(|e| serialise_config_error(&settings_path, e))?;
     write_config(&settings_path, &serialised)?;
 
     Ok(match outcome {
@@ -720,12 +779,12 @@ fn merge_hook_with(
         *root = json!({});
     }
     if !root.is_object() {
-        return Err("is not a JSON object. Fix it manually and retry.");
+        return Err("is not a JSON object (expected `{}`), so it was not changed. Fix it manually and retry.");
     }
     // Don't clobber a user's settings if these keys exist with an unexpected
     // shape — bail and let them fix it rather than silently overwrite real data.
     if root.get("hooks").is_some_and(|v| !v.is_object()) {
-        return Err("has a non-object `hooks` value. Fix it manually and retry.");
+        return Err("has a non-object `hooks` value (expected `{}`), so it was not changed. Fix it manually and retry.");
     }
     if !root.get("hooks").map(|v| v.is_object()).unwrap_or(false) {
         root["hooks"] = json!({});
@@ -734,7 +793,7 @@ fn merge_hook_with(
         .get("PostToolUse")
         .is_some_and(|v| !v.is_array())
     {
-        return Err("has a non-array `hooks.PostToolUse` value. Fix it manually and retry.");
+        return Err("has a non-array `hooks.PostToolUse` value (expected `[]`), so it was not changed. Fix it manually and retry.");
     }
     if !root["hooks"]
         .get("PostToolUse")
@@ -848,6 +907,42 @@ mod tests {
     use super::*;
 
     const MDOPEN: &str = "/Applications/Ashlr MD.app/Contents/Resources/mdopen";
+
+    /// The sidecar-resolution failures used to stop at "Cannot determine app
+    /// executable path" and "App executable has no parent directory" with no
+    /// next step; both now say to reinstall and retry the button.
+    #[test]
+    fn exe_path_errors_name_the_fix() {
+        let err = exe_path_error("permission denied");
+        assert!(
+            err.starts_with("Cannot determine app executable path: permission denied"),
+            "{err}"
+        );
+        assert!(err.contains("Reinstall Ashlr MD"), "{err}");
+        assert!(err.contains("setup button"), "{err}");
+        let parent = exe_no_parent_error();
+        assert!(
+            parent.starts_with("App executable has no parent directory"),
+            "{parent}"
+        );
+        assert!(parent.contains("Reinstall Ashlr MD"), "{parent}");
+    }
+
+    /// A folder the setup cannot create named only itself and the OS cause;
+    /// the message now names the parent to check and the next step.
+    #[test]
+    fn an_uncreatable_folder_names_its_parent_and_the_fix() {
+        let err = cannot_create_dir(
+            std::path::Path::new("/home/me/.cursor"),
+            "permission denied",
+        );
+        assert!(
+            err.starts_with("Cannot create /home/me/.cursor: permission denied"),
+            "{err}"
+        );
+        assert!(err.contains("`ls -ld /home/me`"), "{err}");
+        assert!(err.contains("try again"), "{err}");
+    }
 
     /// Without a home directory Connect to Cursor and Auto-open agent Markdown
     /// said "Cannot determine home directory" and nothing more.
@@ -1373,6 +1468,24 @@ mod tests {
         assert!(err.starts_with("Codex CLI not found"), "{err}");
     }
 
+    /// A spawn failure that is not "not found" (a permission, a corrupted
+    /// install) names the program and the check, not just the OS error.
+    #[test]
+    fn a_spawn_failure_says_what_to_run_in_a_terminal() {
+        let denied = |_: &[&str]| -> std::io::Result<CliOutput> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "os error 13",
+            ))
+        };
+        let err = connect_agent_cli(&CODEX_CLI, MCP, &denied, &|_| true, false).unwrap_err();
+        assert!(err.starts_with("Failed to run codex CLI:"), "{err}");
+        assert!(
+            err.ends_with("Check that `codex` runs in a terminal, then connect again."),
+            "{err}"
+        );
+    }
+
     /// The module header listed four of the six commands; every
     /// `#[tauri::command]` here is now named there.
     #[test]
@@ -1437,6 +1550,24 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A serialisation failure names the file that was not changed and the
+    /// manual route around it, where "JSON serialisation error" named neither.
+    #[test]
+    fn a_serialise_error_names_the_file_and_the_way_around() {
+        let file = std::path::Path::new("/tmp/mcp.json");
+        let err = serialise_config_error(file, "map key must be a string");
+        assert!(err.contains("/tmp/mcp.json"), "{err}");
+        assert!(err.contains("map key must be a string"), "{err}");
+        assert!(err.contains("Nothing was written"), "{err}");
+        assert!(err.ends_with("by hand instead."), "{err}");
+
+        // The Cursor merge reports through the caller's "{path} {why}" prefix.
+        let suffix = cursor_serialise_error("map key must be a string");
+        assert!(suffix.contains("map key must be a string"), "{suffix}");
+        assert!(suffix.contains("was not changed"), "{suffix}");
+        assert!(suffix.ends_with("by hand instead."), "{suffix}");
+    }
+
     #[test]
     fn unexpected_shapes_are_refused_not_overwritten() {
         for mut root in [
@@ -1445,9 +1576,22 @@ mod tests {
             json!({ "hooks": { "PostToolUse": {} } }),
         ] {
             let before = root.clone();
-            assert!(merge_hook(&mut root, MDOPEN).is_err(), "{before}");
+            let err = merge_hook(&mut root, MDOPEN).unwrap_err();
+            assert!(err.contains("not changed"), "{before}: {err}");
             assert_eq!(root, before);
         }
+        let silent = CliOutput {
+            success: false,
+            code: Some(2),
+            stdout: String::new(),
+            stderr: String::new(),
+        };
+        let msg = silent.failure("claude mcp add");
+        assert!(
+            msg.contains("exited with code 2")
+                && msg.contains("Run `claude mcp add` in a terminal"),
+            "{msg}"
+        );
         let mut null = Value::Null;
         assert_eq!(merge_hook(&mut null, MDOPEN), Ok(HookMerge::Installed));
     }

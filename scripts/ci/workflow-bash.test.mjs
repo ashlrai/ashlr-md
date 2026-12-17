@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { checkRuns, extractRuns } from './workflow-bash.mjs';
+import { REPO_ROOT } from '../test-kit.mjs';
 
-const WORKFLOWS = join(dirname(fileURLToPath(import.meta.url)), '../../.github/workflows');
+const WORKFLOWS = join(REPO_ROOT, '.github/workflows');
 
 const workflow = (body) => `name: T
 on: push

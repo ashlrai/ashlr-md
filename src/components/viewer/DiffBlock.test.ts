@@ -90,19 +90,22 @@ async function applyHunk(
       if (occurrences === 0) {
         return {
           ok: false,
-          message: "Patch not found: the document may have already changed.",
+          message:
+            "Patch not found: the document no longer contains the lines it replaces, so it may already be applied or edited. Reload the diff from the current text.",
         };
       }
       return {
         ok: false,
-        message: "Patch anchor is ambiguous: include more context lines.",
+        message:
+          "Patch anchor is ambiguous: those lines appear more than once. Add unchanged lines above and below the change so it matches one place.",
       };
     }
     const applied = store.applyOp(op);
     if (!applied) {
       return {
         ok: false,
-        message: "Apply failed: OT op was inconsistent with document state.",
+        message:
+          "Apply failed: the document changed while the hunk was being applied. Apply it again.",
       };
     }
     await store.save();
@@ -113,7 +116,8 @@ async function applyHunk(
   if (!store.path) {
     return {
       ok: false,
-      message: "Open a document first so the patch target can be located.",
+      message:
+        "Open a document first: the patch names its file relative to the open one. Open the document, then apply again.",
     };
   }
   const sep = store.path.includes("\\") ? "\\" : "/";
@@ -411,7 +415,7 @@ describe("applyHunk — in-document patch via OT", () => {
     const [hunk] = parseDiffHunks(HEADERLESS_HUNK_DIFF);
     const outcome = await applyHunk(hunk, documentStoreState);
     expect(outcome.ok).toBe(false);
-    expect(outcome.message).toMatch(/inconsistent|OT/i);
+    expect(outcome.message).toMatch(/changed|apply it again/i);
     expect(saveMock).not.toHaveBeenCalled();
   });
 

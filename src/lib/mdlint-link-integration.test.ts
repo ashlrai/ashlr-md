@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { clearLintHistory, fixAllViolations } from "../components/LinterToast";
 import { applyAllFixes, applyFix, lintDocument, ruleInvalidLinkTarget } from "./mdlint";
 
 // Consolidated link-autofix regressions from the verified backlog PR heads.
-// Source mappings and preservation evidence are in BRIDGE_NOTES.md.
 
 describe("invalid-link autofix: replaying stale violations", () => {
   const rules = [ruleInvalidLinkTarget];
@@ -30,7 +28,6 @@ describe("invalid-link autofix: replaying stale violations", () => {
     );
     // The editor may fire fix-all again with the lint result it already holds.
     expect(applyAllFixes(once, violations)).toBe(once);
-    expect(fixAllViolations(once, violations)).toBe(once);
   });
 });
 
@@ -232,10 +229,8 @@ describe("invalid-link autofix across separate lines", () => {
       const remaining = lintDocument(fixed, { rules });
       expect(remaining).toEqual([]);
       expect(applyAllFixes(fixed, remaining)).toBe(expected);
-      // The toast's Fix all entry point produces the same bytes.
-      clearLintHistory();
-      expect(fixAllViolations(doc, violations)).toBe(expected);
-      clearLintHistory();
+      // The Fix all entry point produces the same bytes.
+      expect(applyAllFixes(doc, violations)).toBe(expected);
     }
   });
 

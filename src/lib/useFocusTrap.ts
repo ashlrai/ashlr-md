@@ -37,26 +37,14 @@ function getFocusable(container: HTMLElement): HTMLElement[] {
   );
 }
 
-export interface FocusTrapOptions {
-  /**
-   * When false, the trap is inactive (no focus move, no restore). Lets callers
-   * mount the hook unconditionally but gate it on an `open` flag. Defaults true.
-   */
-  active?: boolean;
-  /**
-   * When true, focus the container element itself on activation rather than its
-   * first focusable child. Useful for panels that are themselves `tabIndex={-1}`
-   * and present their content via an accessible name. Defaults false.
-   */
-  focusContainer?: boolean;
-}
+/**
+ * Open traps, innermost last. Only the innermost one handles Tab, so a dialog
+ * opened over another (an action run from the command palette) keeps focus.
+ */
+const openTraps: HTMLElement[] = [];
 
-export function useFocusTrap(
-  ref: RefObject<HTMLElement | null>,
-  { active = true, focusContainer = false }: FocusTrapOptions = {},
-): void {
+export function useFocusTrap(ref: RefObject<HTMLElement | null>): void {
   useEffect(() => {
-    if (!active) return;
     const container = ref.current;
     if (!container) return;
 
@@ -64,15 +52,15 @@ export function useFocusTrap(
     const previouslyFocused = document.activeElement as HTMLElement | null;
 
     // Move focus inside the overlay.
-    if (focusContainer) {
-      container.focus();
-    } else {
-      const focusables = getFocusable(container);
-      (focusables[0] ?? container).focus();
-    }
+    (getFocusable(container)[0] ?? container).focus();
 
+    // Listen on the document, not the container: once focus has fallen to
+    // the page (a click on a blank part of the dialog drops it on <body>),
+    // a Tab is not dispatched to the container at all, and used to walk
+    // straight into the app behind the modal.
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key !== "Tab" || !container) return;
+      if (e.key !== "Tab" || e.defaultPrevented || !container) return;
+      if (openTraps[openTraps.length - 1] !== container) return;
       const focusables = getFocusable(container);
       if (focusables.length === 0) {
         // Nothing focusable inside — keep focus pinned to the container.
@@ -83,29 +71,30 @@ export function useFocusTrap(
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
       const activeEl = document.activeElement;
+      // Focus on the container itself, or outside it, is not on any control:
+      // the next Tab goes to the first, a Shift+Tab to the last.
+      const between = activeEl === container || !container.contains(activeEl);
 
       if (e.shiftKey) {
-        // Shift+Tab on the first (or outside) → wrap to last.
-        if (activeEl === first || !container.contains(activeEl)) {
+        if (activeEl === first || between) {
           e.preventDefault();
           last.focus();
         }
-      } else {
-        // Tab on the last (or outside) → wrap to first.
-        if (activeEl === last || !container.contains(activeEl)) {
-          e.preventDefault();
-          first.focus();
-        }
+      } else if (activeEl === last || between) {
+        e.preventDefault();
+        first.focus();
       }
     }
 
-    container.addEventListener("keydown", onKeyDown);
+    openTraps.push(container);
+    document.addEventListener("keydown", onKeyDown);
     return () => {
-      container.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown);
+      openTraps.splice(openTraps.lastIndexOf(container), 1);
       // Restore focus to the trigger if it's still in the document and focusable.
       if (previouslyFocused?.isConnected) {
         previouslyFocused.focus?.();
       }
     };
-  }, [ref, active, focusContainer]);
+  }, [ref]);
 }

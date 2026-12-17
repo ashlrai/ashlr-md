@@ -125,7 +125,8 @@ where
     *held = None;
     let not_watched = |e: String| {
         format!(
-            "Changes made to {} outside Ashlr MD will not be noticed: {e}",
+            "Changes made to {} outside Ashlr MD will not be noticed: {e}. \
+             Reopen the file to watch it again.",
             path.display()
         )
     };
@@ -322,6 +323,7 @@ mod tests {
         let gone = root.join("no such folder").join("b.md");
         let err = start_watch(&slot, &gone, |_| {}).unwrap_err();
         assert!(err.contains("will not be noticed"), "{err}");
+        assert!(err.contains("Reopen the file to watch it again"), "{err}");
         assert!(err.contains("b.md"), "{err}");
         assert!(slot.lock().unwrap().is_none());
         let _ = std::fs::remove_dir_all(&root);

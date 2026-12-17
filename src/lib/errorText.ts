@@ -12,13 +12,7 @@
  * (`isMissingFileError`) or hand it to an agent keep the original.
  */
 
-type Platform = "windows" | "mac" | "other";
-
-function platform(): Platform {
-  if (typeof navigator === "undefined") return "other";
-  const p = navigator.platform || navigator.userAgent || "";
-  return /Win/.test(p) ? "windows" : /Mac/.test(p) ? "mac" : "other";
-}
+import { hostPlatform, type Platform } from "./platform";
 
 interface Plain {
   /** Why, in place of the OS's words. */
@@ -60,6 +54,32 @@ const LOCKED: Plain = {
   fix: "Close it there, then try again.",
 };
 
+const NOT_A_FOLDER: Plain = {
+  reason: "part of the path is a file, not a folder",
+  fix: "Check the path for a typo or a file where a folder should be, then try again.",
+};
+const TOO_MANY_OPEN: Plain = {
+  reason: "too many files are open at once",
+  fix: "Quit other apps or close some documents, then try again.",
+};
+const NAME_TOO_LONG: Plain = {
+  reason: "the file name or path is too long",
+  fix: "Shorten the name or move the file closer to the top of the drive, then try again.",
+};
+const IO_ERROR: Plain = {
+  reason:
+    "the disk could not be read or written (a drive that was unplugged or is failing)",
+  fix: "Reconnect the drive, or copy the file to your Desktop, then try again.",
+};
+const OUT_OF_QUOTA: Plain = {
+  reason: "your disk quota is used up",
+  fix: "Delete something you no longer need, or save to another drive.",
+};
+const BAD_NAME: Plain = {
+  reason: "the file name has a character Windows does not allow",
+  fix: 'Rename it without \\ / : * ? " < > |, then try again.',
+};
+
 /**
  * The plain reason for OS error `code`. The numbers mean different things
  * on Windows (5 is "access denied" there, an I/O error elsewhere), so the
@@ -70,7 +90,10 @@ function plainOsError(code: number, on: Platform): Plain | null {
   if (on === "windows") {
     if (code === 3) return GONE;
     if (code === 5) return NO_PERMISSION_WINDOWS;
+    if (code === 4) return TOO_MANY_OPEN;
     if (code === 19) return READ_ONLY;
+    if (code === 123) return BAD_NAME;
+    if (code === 206) return NAME_TOO_LONG;
     if (code === 32 || code === 33) return LOCKED;
     if (code === 39 || code === 112) return DISK_FULL;
     return null;
@@ -78,7 +101,12 @@ function plainOsError(code: number, on: Platform): Plain | null {
   // macOS answers EPERM for a folder its privacy settings keep the app out of.
   if (code === 1) return on === "mac" ? BLOCKED_BY_MACOS : NO_PERMISSION;
   if (code === 13) return NO_PERMISSION;
+  if (code === 5) return IO_ERROR;
+  if (code === 20) return NOT_A_FOLDER;
   if (code === 21) return IS_FOLDER;
+  if (code === 24 || code === 23) return TOO_MANY_OPEN;
+  if (code === (on === "mac" ? 63 : 36)) return NAME_TOO_LONG;
+  if (code === (on === "mac" ? 69 : 122)) return OUT_OF_QUOTA;
   if (code === 28) return DISK_FULL;
   if (code === 30) return READ_ONLY;
   return null;
@@ -99,7 +127,7 @@ export function errorText(e: unknown): string {
   const raw = rawText(e);
   const os = /\s*\(os error (\d+)\)/.exec(raw);
   if (!os) return raw;
-  const plain = plainOsError(Number(os[1]), platform());
+  const plain = plainOsError(Number(os[1]), hostPlatform());
   if (!plain) return raw;
   // The OS's words run back to the ": " or "(" that introduces them.
   const before = raw.slice(0, os.index);
@@ -119,4 +147,35 @@ export function readErrorReason(path: string, error: string): string {
   const text = errorText(error);
   const lead = `Could not read ${path}: `;
   return text.startsWith(lead) ? text.slice(lead.length) : text;
+}
+
+/** `errorText(e)` without its closing period, to end a longer sentence on. */
+function noStop(e: unknown): string {
+  return errorText(e).replace(/[.\s]+$/, "");
+}
+
+/**
+ * A Tauri `listen()` that failed to register: what cannot be heard, why, and
+ * that restarting retries it — the listener stays dead until then. Used by
+ * App.tsx's startup listeners (file opens, drops, changes, renames).
+ */
+export function listenError(what: string, e: unknown): string {
+  return `Could not listen for ${what}: ${noStop(e)}. Restart Ashlr MD to try again.`;
+}
+
+/**
+ * The launch restore + open-file listener failing together (App.tsx's
+ * startup effect): nothing was restored, and a file opened from Finder lands
+ * nowhere, so the next step is opening them again.
+ */
+export function launchOpenError(e: unknown): string {
+  return `Could not restore your files or listen for file opens: ${noStop(e)}. Open them again with File > Open.`;
+}
+
+/**
+ * A command a keyboard shortcut ran that threw (globalKeys): the command is
+ * named so the failure is not a bare "a shortcut failed".
+ */
+export function commandError(title: string, e: unknown): string {
+  return `Could not run "${title}": ${errorText(e)}`;
 }

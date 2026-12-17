@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { CloseIcon } from "../settings/icons";
 import { errorText } from "../../lib/errorText";
 import {
   exportDocx,
@@ -9,11 +8,12 @@ import {
   exportWithProfile,
 } from "../../lib/export";
 import { exportTitle } from "../../lib/exportName";
-import { isDismissEscape } from "../../lib/keymap";
+import { useDismissOnEscape } from "../../lib/useDismissOnEscape";
 import { useFocusTrap } from "../../lib/useFocusTrap";
 import { useDocumentStore } from "../../store/documentStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useUiStore } from "../../store/uiStore";
+import { CloseIcon } from "../settings/icons";
 import "../../styles/export.css";
 
 // ─── Icon components ─────────────────────────────────────────────────────────
@@ -214,16 +214,7 @@ export function ExportDialog() {
 
   // Close on Escape, but not on one that ends an IME composition (see
   // isDismissEscape).
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (isDismissEscape(e)) {
-        e.stopPropagation();
-        close();
-      }
-    }
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [close]);
+  useDismissOnEscape(close);
 
   // Trap focus inside the dialog (Tab cycling) and restore focus to the trigger
   // on close.

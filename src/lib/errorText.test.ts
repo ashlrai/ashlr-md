@@ -4,7 +4,13 @@
  * the common ones now say why in plain words and what to do next.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { errorText, readErrorReason } from "./errorText";
+import {
+  commandError,
+  errorText,
+  launchOpenError,
+  listenError,
+  readErrorReason,
+} from "./errorText";
 
 function on(platform: string): void {
   vi.stubGlobal("navigator", { platform, userAgent: "" });
@@ -95,8 +101,9 @@ describe("errorText", () => {
       "Could not read /notes: it is a folder, not a file. Choose a file inside it.",
     );
     // On Windows 5 is "access denied"; elsewhere it is an I/O error.
-    const io = "Could not read /a.md: Input/output error (os error 5)";
-    expect(errorText(io)).toBe(io);
+    expect(
+      errorText("Could not read /a.md: Input/output error (os error 5)"),
+    ).toContain("the disk could not be read or written");
   });
 
   it("keeps what the backend says around a reason in brackets", () => {
@@ -133,10 +140,57 @@ describe("errorText", () => {
         new Error("Could not save /a.md: No space left on device (os error 28)"),
       ),
     ).toBe("Could not save /a.md: the disk is full. Free some space, then try again.");
-    expect(errorText("Could not read /a.md: Too many open files (os error 24)")).toBe(
-      "Could not read /a.md: Too many open files (os error 24)",
+    expect(errorText("Could not read /a.md: Odd failure (os error 9999)")).toBe(
+      "Could not read /a.md: Odd failure (os error 9999)",
     );
     expect(errorText(42)).toBe("42");
+  });
+});
+
+describe("listenError", () => {
+  it("names what stopped being listened for, why, and the restart fix", () => {
+    on("MacIntel");
+    expect(listenError("file changes", new Error("watcher failed"))).toBe(
+      "Could not listen for file changes: watcher failed. Restart Ashlr MD to try again.",
+    );
+  });
+
+  it("rewrites an OS reason, so a dropped-file listen says it in plain words", () => {
+    on("MacIntel");
+    // The OS-mapped reason keeps its own fix step; the restart step follows
+    // on its own sentence (no double period).
+    expect(listenError("dropped files", "Permission denied (os error 13)")).toBe(
+      "Could not listen for dropped files: you do not have permission. Give yourself access (in a terminal: `chmod u+rw` and the file's path), then try again. Restart Ashlr MD to try again.",
+    );
+  });
+});
+
+describe("launchOpenError", () => {
+  it("names both jobs the launch open does, and the manual fix", () => {
+    on("MacIntel");
+    expect(launchOpenError(new Error("boom"))).toBe(
+      "Could not restore your files or listen for file opens: boom. Open them again with File > Open.",
+    );
+  });
+});
+
+describe("commandError", () => {
+  it("names the command title in quotes, then the reason", () => {
+    on("MacIntel");
+    expect(commandError("Copy as HTML", new Error("no markdown-body"))).toBe(
+      'Could not run "Copy as HTML": no markdown-body',
+    );
+    // An OS reason is rewritten just like errorText's.
+    expect(commandError("Export PDF", "No such file or directory (os error 2)")).toBe(
+      'Could not run "Export PDF": it is not there (moved, renamed or deleted). Check where it is now, then try again.',
+    );
+  });
+
+  it("keeps the reason's own fix step without a double period", () => {
+    on("MacIntel");
+    expect(launchOpenError("No such file or directory (os error 2)")).toBe(
+      "Could not restore your files or listen for file opens: it is not there (moved, renamed or deleted). Check where it is now, then try again. Open them again with File > Open.",
+    );
   });
 });
 
@@ -158,5 +212,58 @@ describe("readErrorReason", () => {
     expect(readErrorReason("/n/a.md", "document changed while it was opening")).toBe(
       "document changed while it was opening",
     );
+  });
+
+  it("gives the default-app banner the plain reason and next step, not the OS's words", () => {
+    // DefaultHandlerBanner shows errorText(e) for a thrown Error or a string.
+    const asError = errorText(
+      new Error("Could not set the default app: Permission denied (os error 13)"),
+    );
+    expect(asError).toContain("you do not have permission");
+    expect(asError).not.toContain("os error");
+    expect(errorText("helper failed")).toBe("helper failed");
+  });
+});
+
+describe("errorText: more of the OS's failures", () => {
+  it("explains the rarer errors with a next step on mac and Linux", () => {
+    on("Linux x86_64");
+    const cases: [number, string][] = [
+      [5, "the disk could not be read or written"],
+      [20, "part of the path is a file, not a folder"],
+      [24, "too many files are open at once"],
+      [36, "the file name or path is too long"],
+      [122, "your disk quota is used up"],
+    ];
+    for (const [code, reason] of cases) {
+      const text = errorText(
+        `Could not save /n/a.md: Some OS words (os error ${code})`,
+      );
+      expect(text).toContain(`Could not save /n/a.md: ${reason}`);
+      expect(text).not.toContain("os error");
+      expect(text).toMatch(/\.$/);
+    }
+    on("MacIntel");
+    expect(
+      errorText("Could not save /n/a.md: File name too long (os error 63)"),
+    ).toContain("the file name or path is too long");
+    expect(
+      errorText("Could not save /n/a.md: Disk quota exceeded (os error 69)"),
+    ).toContain("your disk quota is used up");
+  });
+
+  it("explains the Windows ones, and leaves a code it does not know as thrown", () => {
+    on("Win32");
+    expect(
+      errorText("Could not save C:\\a.md: Too many open files. (os error 4)"),
+    ).toContain("too many files are open at once");
+    expect(
+      errorText("Could not save C:\\a?.md: The filename is incorrect. (os error 123)"),
+    ).toContain("a character Windows does not allow");
+    expect(
+      errorText("Could not save C:\\a.md: Path too long. (os error 206)"),
+    ).toContain("too long");
+    const odd = "Could not save C:\\a.md: Weird (os error 9999)";
+    expect(errorText(odd)).toBe(odd);
   });
 });

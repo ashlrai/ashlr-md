@@ -6,7 +6,6 @@
  * source views.
  *
  * Supported operations:
- *  - {@link isInsideTable}      — detect whether a cursor offset lands in a table
  *  - {@link parseTable}         — parse a GFM table block into a structured form
  *  - {@link serializeTable}     — serialize a parsed table back to Markdown
  *  - {@link buildEmptyTable}    — create a blank GFM table with given dimensions
@@ -15,7 +14,6 @@
  *  - {@link insertColumn}       — insert a column left or right of a given col index
  *  - {@link deleteColumn}       — delete a column by index
  *  - {@link setColumnAlignment} — update the alignment marker for a column
- *  - {@link getCellContent}     — read cell text at [row, col]
  *  - {@link setCellContent}     — write cell text at [row, col]
  *  - {@link findTableRange}     — locate the start/end offsets of the table block
  *                                 that contains a given cursor position
@@ -130,15 +128,6 @@ function isDelimiterRow(line: string, cells: number): boolean {
 }
 
 // ── Table detection ────────────────────────────────────────────────────────────
-
-/**
- * Return true when `cursorOffset` is positioned anywhere within a GFM table
- * block in `markdown` (including the separator row and all data rows).
- */
-export function isInsideTable(markdown: string, cursorOffset: number): boolean {
-  const range = findTableRange(markdown, cursorOffset);
-  return range !== null;
-}
 
 /**
  * The GFM tables of `markdown`, in document order, each with the indices
@@ -409,14 +398,6 @@ export function setColumnAlignment(
 }
 
 // ── Cell access ────────────────────────────────────────────────────────────────
-
-/**
- * Return the content of the cell at [row, col] (0-based, data rows only).
- * Returns `""` when coordinates are out of range.
- */
-export function getCellContent(table: ParsedTable, row: number, col: number): string {
-  return table.rows[row]?.[col] ?? "";
-}
 
 /**
  * Return a new table with the cell at [row, col] set to `content`.

@@ -13,7 +13,6 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { OtLogEntry } from "../lib/ot";
 import { uniqueId } from "../lib/uniqueId";
 
 export interface MemoryItem {
@@ -221,76 +220,5 @@ export const useConversationStore = create<ConversationSessionState>()(
       endSession: () => set({ currentSessionId: null }),
     }),
     { name: "mdopener-conversation" },
-  ),
-);
-
-// ── OT operation log store (session recovery) ──────────────────────────────────
-
-/**
- * Maximum number of log entries retained per document path.
- * Old entries are evicted (oldest-first) once this cap is hit.
- */
-const MAX_OT_LOG_PER_DOC = 500;
-
-interface OtLogState {
-  /** Persisted log entries keyed by document path. */
-  entries: OtLogEntry[];
-
-  /** Append one or more entries; evicts oldest when over cap for a given path. */
-  append: (entry: OtLogEntry | OtLogEntry[]) => void;
-  /** Return entries for a specific document path. */
-  getForDoc: (docPath: string) => OtLogEntry[];
-  /** Remove all entries for a specific document path. */
-  clearDoc: (docPath: string) => void;
-  /** Remove all entries. */
-  clearAll: () => void;
-}
-
-/**
- * useOtLogStore — persisted OT operation log for session recovery.
- *
- * Stored under "mdopener-ot-log" in localStorage.  Agents reconnecting to a
- * collaborative session can call `getForDoc(path)` to replay the op log from
- * the last known state without re-downloading the full document.
- */
-export const useOtLogStore = create<OtLogState>()(
-  persist(
-    (set, get) => ({
-      entries: [],
-
-      append: (entry) => {
-        const toAdd = Array.isArray(entry) ? entry : [entry];
-        set((s) => {
-          let updated = [...s.entries, ...toAdd];
-          // Evict oldest entries per doc path if over cap.
-          const pathCounts = new Map<string, number>();
-          for (const e of updated) {
-            pathCounts.set(e.docPath, (pathCounts.get(e.docPath) ?? 0) + 1);
-          }
-          for (const [docPath, count] of pathCounts) {
-            if (count > MAX_OT_LOG_PER_DOC) {
-              const overflow = count - MAX_OT_LOG_PER_DOC;
-              let removed = 0;
-              updated = updated.filter((e) => {
-                if (e.docPath === docPath && removed < overflow) {
-                  removed++;
-                  return false;
-                }
-                return true;
-              });
-            }
-          }
-          return { entries: updated };
-        });
-      },
-
-      getForDoc: (docPath) => get().entries.filter((e) => e.docPath === docPath),
-
-      clearDoc: (docPath) =>
-        set((s) => ({ entries: s.entries.filter((e) => e.docPath !== docPath) })),
-
-      clearAll: () => set({ entries: [] }),
-    }),
-    { name: "mdopener-ot-log" },
   ),
 );

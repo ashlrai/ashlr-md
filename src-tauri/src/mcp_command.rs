@@ -16,7 +16,9 @@ fn command_for_shell(path: &str, powershell: bool) -> String {
     format!("claude mcp add --scope user ashlr-md {quoted}")
 }
 
-fn posix_single_quote(text: &str) -> String {
+/// `text` as one POSIX-shell word (single-quoted, embedded apostrophes
+/// escaped), for a command a message tells the user to run.
+pub(crate) fn posix_single_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 

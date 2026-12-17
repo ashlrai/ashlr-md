@@ -6,6 +6,10 @@ use serde_json::{json, Value};
 
 pub mod doctor_fix;
 pub mod handshake;
+// Shared with mdopen from src-tauri/src (like mdopener_dir.rs below).
+#[path = "../../../src/closest.rs"]
+mod closest;
+#[path = "../../../src/launch.rs"]
 pub mod launch;
 pub mod local_inference_probe;
 pub mod offline;
@@ -325,6 +329,20 @@ impl ToolDef {
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
+// The `~/.mdopener` layout (session naming, ipc-port/ipc-token, reviews) and
+// the owner-only dir/file helpers are shared with the app crate — both
+// processes read and write the same files, so they are defined once in
+// src-tauri/src and included here by path, as `review_store.rs` is below.
+#[path = "../../../src/mdopener_dir.rs"]
+mod mdopener_dir;
+#[path = "../../../src/private_fs.rs"]
+mod private_fs;
+// The document reads the app declares (`mod doc_read` in src-tauri/src/lib.rs):
+// the link swap and UTF-8/cap checks used to be a mirrored copy here.
+#[path = "../../../src/doc_read.rs"]
+mod doc_read;
+pub use doc_read::{read_document_file, CheckedDocument, FileIdentity, MAX_DOCUMENT_BYTES};
+
 /// A single message in a conversation session.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ConversationMessage {
@@ -353,8 +371,9 @@ fn conversation_store() -> &'static Mutex<HashMap<String, SessionLog>> {
     STORE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Maximum messages kept per session in the in-process store.
-pub const MAX_MESSAGES_PER_SESSION: usize = 200;
+/// Maximum messages kept per session in the in-process store — the value
+/// the app shares (see [`crate::mdopener_dir`]).
+pub use mdopener_dir::MAX_MESSAGES_PER_SESSION;
 
 static SESSIONS_DIR_OVERRIDE: OnceLock<std::path::PathBuf> = OnceLock::new();
 
@@ -376,8 +395,7 @@ pub fn mdopener_file_in(
     home: Option<std::path::PathBuf>,
     name: &str,
 ) -> Result<std::path::PathBuf, String> {
-    home.map(|h| h.join(".mdopener").join(name))
-        .ok_or_else(|| NO_HOME_DIR.to_string())
+    mdopener_dir::file_in(home, name).ok_or_else(|| NO_HOME_DIR.to_string())
 }
 
 /// Keep session files in `dir` instead of `~/.mdopener/sessions` for the rest
@@ -394,32 +412,13 @@ pub fn sessions_dir() -> Option<std::path::PathBuf> {
     if let Some(dir) = SESSIONS_DIR_OVERRIDE.get() {
         return Some(dir.clone());
     }
-    dirs::home_dir().map(|h| h.join(".mdopener").join("sessions"))
+    mdopener_dir::sessions_dir()
 }
 
-/// Path for a specific session's on-disk JSON file.
-///
-/// The mapping is injective: ASCII letters, digits, `-` and `_` are kept
-/// (so ids that were already file-name safe keep their file), and every other
-/// byte of the UTF-8 id is written as `%XX`. `%` itself is escaped, so `a.b`
-/// (`a%2Eb.json`) and `a_b` (`a_b.json`) no longer share a file, and no id
-/// can produce a separator, `..` or a dotfile.
+/// Path for a specific session's on-disk JSON file, named by the injective
+/// mapping in [`crate::mdopener_dir`] that the app shares.
 pub fn session_file_path(session_id: &str) -> Option<std::path::PathBuf> {
-    let safe = session_file_stem(session_id);
-    sessions_dir().map(|d| d.join(format!("{safe}.json")))
-}
-
-/// The session file's name without `.json` (see [`session_file_path`]).
-fn session_file_stem(session_id: &str) -> String {
-    let mut safe = String::with_capacity(session_id.len());
-    for b in session_id.bytes() {
-        if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' {
-            safe.push(b as char);
-        } else {
-            safe.push_str(&format!("%{b:02X}"));
-        }
-    }
-    safe
+    sessions_dir().map(|d| d.join(mdopener_dir::session_file_name(session_id)))
 }
 
 /// Longest session file stem the conversation tools accept. File systems
@@ -433,7 +432,7 @@ pub const MAX_SESSION_FILE_STEM: usize = 200;
 /// one `get_conversation_context` could pull gigabytes into memory. Appends
 /// drop the oldest messages to keep the file under it (see
 /// [`fit_session_log`]), so a log this server writes is always readable.
-pub const MAX_SESSION_FILE_BYTES: u64 = MAX_DOCUMENT_BYTES;
+pub use mdopener_dir::MAX_SESSION_FILE_BYTES;
 
 /// Read a session file, refusing one larger than [`MAX_SESSION_FILE_BYTES`]
 /// (before reading it, and if it grows while read) with a message that says
@@ -462,13 +461,35 @@ fn read_session_file(path: &std::path::Path) -> std::io::Result<String> {
         return Err(too_large(meta.len()));
     }
     let mut text = String::new();
-    open_for_read(path, false)?
+    doc_read::open_for_read(path, false)?
         .take(MAX_SESSION_FILE_BYTES + 1)
         .read_to_string(&mut text)?;
     if text.len() as u64 > MAX_SESSION_FILE_BYTES {
         return Err(too_large(text.len() as u64));
     }
     Ok(text)
+}
+
+/// The error when a session log cannot be serialised: what was being done
+/// and the next step, where "Serialisation error" named neither.
+fn session_serialise_error(e: impl std::fmt::Display) -> String {
+    format!(
+        "the session log could not be serialised to JSON ({e}). Send it again; \
+         if it keeps failing, restart `mdopener-mcp`."
+    )
+}
+
+/// The error when even the newest message alone is over
+/// [`MAX_SESSION_FILE_BYTES`]: the limit it is over, and that smaller
+/// messages are the way through, which the bare size alone did not say.
+fn session_too_large_error(len: u64) -> String {
+    format!(
+        "the message is too large: the session file would be {:.1} MiB, more \
+         than the {} MiB a session file may be. Send the content in smaller \
+         messages (a single message over the limit can never be stored).",
+        len as f64 / (1024.0 * 1024.0),
+        MAX_SESSION_FILE_BYTES / (1024 * 1024)
+    )
 }
 
 /// Drop the oldest messages of `log` until it serialises (as
@@ -479,18 +500,13 @@ fn fit_session_log(log: &mut SessionLog) -> Result<usize, String> {
     let mut dropped = 0;
     loop {
         let len = serde_json::to_string_pretty(log)
-            .map_err(|e| format!("Serialisation error: {e}"))?
+            .map_err(session_serialise_error)?
             .len() as u64;
         if len <= MAX_SESSION_FILE_BYTES {
             return Ok(dropped);
         }
         if log.messages.len() <= 1 {
-            return Err(format!(
-                "the message is too large: the session file would be {:.1} MiB, more \
-                 than the {} MiB a session file may be",
-                len as f64 / (1024.0 * 1024.0),
-                MAX_SESSION_FILE_BYTES / (1024 * 1024)
-            ));
+            return Err(session_too_large_error(len));
         }
         // Drop about the share of messages that is over, at least one, and
         // never the newest.
@@ -508,17 +524,7 @@ fn fit_session_log(log: &mut SessionLog) -> Result<usize, String> {
 /// Only read, as a fallback, so that history saved before the injective
 /// mapping stays reachable.
 fn legacy_session_file_path(session_id: &str) -> Option<std::path::PathBuf> {
-    let safe: String = session_id
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    sessions_dir().map(|d| d.join(format!("{safe}.json")))
+    sessions_dir().map(|d| d.join(mdopener_dir::legacy_session_file_name(session_id)))
 }
 
 /// What to do about a session file that cannot be read or parsed.
@@ -602,15 +608,29 @@ pub fn parse_session_log(text: &str) -> Result<SessionLog, String> {
 fn lock_sessions_dir() -> Result<std::fs::File, String> {
     let dir = sessions_dir().ok_or(NO_HOME_DIR)?;
     create_private_dir(&dir)?;
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(".lock"))
-        .map_err(|e| format!("Cannot open the sessions lock: {e}"))?;
-    lock.lock()
-        .map_err(|e| format!("Cannot lock {}: {e}", dir.display()))?;
+    let lock = private_fs::open_lock_file(&dir)
+        .map_err(|e| format!("Cannot open the sessions lock: {e}. Check that ~/.mdopener/sessions is writable (`ls -ld ~/.mdopener/sessions`)."))?;
+    lock.lock().map_err(|e| {
+        format!(
+            "Cannot lock {}: {e}. Another Ashlr MD process may be holding it; close it and retry.",
+            dir.display()
+        )
+    })?;
     Ok(lock)
+}
+
+/// The error when a session file cannot be written (atomically or not): the
+/// bare "Cannot write {path}" named no next step; the sessions folder to
+/// check is its parent.
+fn session_write_error(path: &std::path::Path, cause: impl std::fmt::Display) -> String {
+    let dir = path.parent().unwrap_or(path);
+    format!(
+        "Cannot write {}: {cause}. Check that {} is writable (`ls -ld {}`) and the \
+         disk is not full, then call the tool again.",
+        path.display(),
+        dir.display(),
+        dir.display()
+    )
 }
 
 /// Persist `log` to `~/.mdopener/sessions/{session_id}.json`, creating the
@@ -623,7 +643,7 @@ pub fn persist_session(session_id: &str, log: &SessionLog) -> Result<(), String>
         create_private_dir(dir)?;
     }
     let json =
-        serde_json::to_string_pretty(log).map_err(|e| format!("Serialisation error: {e}"))?;
+        serde_json::to_string_pretty(log).map_err(session_serialise_error)?;
     // Write a sibling temp file and rename it into place. Other server
     // processes re-read this file on every get and append, and an in-place
     // write lets them read a truncated log, fail to parse it, and write their
@@ -633,9 +653,9 @@ pub fn persist_session(session_id: &str, log: &SessionLog) -> Result<(), String>
     let mut tmp = path.clone().into_os_string();
     tmp.push(format!(".{}-{seq}.tmp", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
-    let written = write_private_file(&tmp, json.as_bytes())
+    let written = private_fs::write_private_file(&tmp, json.as_bytes())
         .and_then(|()| std::fs::rename(&tmp, &path))
-        .map_err(|e| format!("Cannot write {}: {e}", path.display()));
+        .map_err(|e| session_write_error(&path, e));
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -649,25 +669,27 @@ pub fn persist_session(session_id: &str, log: &SessionLog) -> Result<(), String>
 /// `mdopen -` temp files. An existing directory (created by an earlier build
 /// or by the app) is tightened too.
 fn create_private_dir(dir: &std::path::Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| format!("Cannot make {} private: {e}", dir.display()))?;
-    }
-    Ok(())
-}
-
-/// Write `bytes` to a new file at `path`, readable by this user only (`0600`
-/// on Unix) from the moment it is created.
-fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-    opts.open(path)?.write_all(bytes)
+    let parent = dir.parent().unwrap_or(dir);
+    private_fs::create_private_dir(dir).map_err(|e| match e {
+        private_fs::PrivateDirError::Create(e) => {
+            format!(
+                "Cannot create {}: {e}. Check that {} is writable (`ls -ld {}`) and the \
+                 disk is not full, then call the tool again.",
+                dir.display(),
+                parent.display(),
+                parent.display()
+            )
+        }
+        private_fs::PrivateDirError::Permissions(e) => {
+            format!(
+                "Cannot make {} owner-only: {e}. Check that you own it (`ls -ld {}`), \
+                 fix it with `chmod 700 {}`, then call the tool again.",
+                dir.display(),
+                dir.display(),
+                dir.display()
+            )
+        }
+    })
 }
 
 /// Load a session log from disk.  Returns `None` when the file does not exist
@@ -735,7 +757,7 @@ fn append_message(
 
     let mut store = conversation_store()
         .lock()
-        .map_err(|e| format!("Lock error: {e}"))?;
+        .map_err(|e| format!("Lock error: {e}. An earlier call panicked; restart the MCP server (`mdopener-mcp`) to clear it."))?;
     let _dir_lock = lock_sessions_dir().map_err(|e| format!("Message not saved: {e}"))?;
     // Continue the persisted log, re-read on every append: another server
     // process (a second agent, or this agent after a restart) or the app may
@@ -2010,26 +2032,7 @@ fn closest_name<'a>(name: &str, candidates: &[&'a str]) -> Option<&'a str> {
     if wanted.is_empty() {
         return None;
     }
-    candidates
-        .iter()
-        .map(|c| (edit_distance(&wanted, &norm(c)), *c))
-        .filter(|(d, _)| *d <= 2)
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, c)| c)
-}
-
-fn edit_distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut cur = vec![i + 1; b.len() + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != *cb);
-            cur[j + 1] = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
-        }
-        prev = cur;
-    }
-    prev[b.len()]
+    closest::closest(&wanted, candidates, norm)
 }
 
 /// The `-32602` message for a `tools/call` name that is not a tool: it names
@@ -2382,33 +2385,9 @@ fn cannot_read(what: &str, path: &str, e: &std::io::Error) -> String {
     }
 }
 
-/// `raw` with a leading `~` (alone, or followed by `/`, or `\` on Windows)
-/// replaced by the home directory, as a shell would have done. Agents write
-/// `~/notes/plan.md` as freely as people do, and no shell expands it inside a
-/// JSON argument, so it used to be resolved as a folder named `~` in this
-/// server's working directory ("'/repo/~/notes/plan.md': the file does not
-/// exist"). `~user` and a `~` later in the path are kept as given, and so is
-/// everything when there is no home directory.
-pub fn expand_home(raw: &str) -> std::borrow::Cow<'_, str> {
-    let rest = match raw.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => rest,
-        #[cfg(windows)]
-        Some(rest) if rest.starts_with('\\') => rest,
-        _ => return std::borrow::Cow::Borrowed(raw),
-    };
-    match dirs::home_dir() {
-        Some(home) => {
-            let rest = rest.trim_start_matches(['/', '\\']);
-            let full = if rest.is_empty() {
-                home
-            } else {
-                home.join(rest)
-            };
-            std::borrow::Cow::Owned(full.to_string_lossy().into_owned())
-        }
-        None => std::borrow::Cow::Borrowed(raw),
-    }
-}
+/// Agents write `~/notes/plan.md` as freely as people do and no shell expands
+/// it inside a JSON argument, so every path argument goes through this.
+pub use mdopener_dir::expand_home;
 
 pub fn agent_path(raw: &str) -> String {
     let raw = &*expand_home(raw);
@@ -3178,7 +3157,7 @@ to ask again.";
 /// app saved for `path` (none: null verdict). `stale` is true when the file
 /// is not the one that was reviewed, so an old approval is never current.
 fn disk_annotations(path: &str, note: &str) -> Value {
-    let saved = review_store::reviews_dir().and_then(|d| review_store::load(&d, path));
+    let saved = mdopener_dir::reviews_dir().and_then(|d| review_store::load(&d, path));
     // The raw OS text ("No such file or directory (os error 2)") read like a
     // fault: it is worded as the other disk tools word it.
     let read = checked_document(path, "path").and_then(|doc| {
@@ -3646,11 +3625,7 @@ pub fn disk_vault_scan(dir: &std::path::Path) -> DiskVaultScan {
                 .file_name()
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default();
-            !name.starts_with('.')
-                && std::path::Path::new(&*name)
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+            !name.starts_with('.') && has_markdown_extension(p)
         };
         let real = std::fs::canonicalize(path).ok();
         match &real {
@@ -3945,12 +3920,14 @@ pub fn tool_present_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Re
 fn session_id_arg(args: &Value) -> Result<String, String> {
     match args["session_id"].as_str() {
         Some(s) if s.trim().is_empty() => Err("`session_id` must not be blank".to_string()),
-        Some(s) if session_file_stem(s).len() > MAX_SESSION_FILE_STEM => Err(format!(
-            "`session_id` is too long ({} bytes): it must fit a {MAX_SESSION_FILE_STEM}-byte \
+        Some(s) if mdopener_dir::session_file_stem(s).len() > MAX_SESSION_FILE_STEM => {
+            Err(format!(
+                "`session_id` is too long ({} bytes): it must fit a {MAX_SESSION_FILE_STEM}-byte \
              file name, where ASCII letters, digits, `-` and `_` count one byte each and \
              every other byte counts three.",
-            s.len()
-        )),
+                s.len()
+            ))
+        }
         Some(s) => Ok(s.to_string()),
         None => Err("`session_id` is required".to_string()),
     }
@@ -4685,7 +4662,15 @@ pub fn handle_resource_read(id: Value, uri: &str, ipc: &dyn IpcClient) -> Respon
                 .map(|d| uri_path_candidates(&d).find(|c| c != raw && advertised(c)));
             match found {
                 Err(e) => {
-                    return Response::err(id, -32602, format!("Invalid `file://` URI {uri}: {e}"))
+                    return Response::err(
+                        id,
+                        -32602,
+                        format!(
+                            "Invalid `file://` URI {uri}: {e}. A file resource's path must be \
+                             percent-encoded UTF-8, as resources/list names it \
+                             (`file:///a%20b.md`); call resources/list for valid URIs."
+                        ),
+                    )
                 }
                 Ok(Some(c)) => c,
                 Ok(None) => {
@@ -4729,7 +4714,7 @@ pub fn handle_resource_read(id: Value, uri: &str, ipc: &dyn IpcClient) -> Respon
                     "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": text }]
                 }),
             ),
-            Err(e) => Response::err(id, -32002, format!("Cannot read {p}: {e}")),
+            Err(e) => Response::err(id, -32002, cannot_read("", &p, &e)),
         };
     }
     Response::err(id, -32602, unknown_resource_msg(uri))
@@ -4836,12 +4821,6 @@ pub fn unknown_resource_msg(uri: &str) -> String {
         .map(|u| format!(" Did you mean `{u}`?"))
         .unwrap_or_default();
     format!("{shown}{hint} Call resources/list for the resources this server provides.")
-}
-
-/// True if `path` is one of the files the app currently advertises as part of
-/// the vault or recents (queried live). Used to scope `resources/read`.
-pub fn is_advertised_path(path: &str, ipc: &dyn IpcClient) -> bool {
-    ipc.get("/vault").is_ok_and(|v| lists_path(&v, path))
 }
 
 /// True if the app's `/vault` reply `v` lists `path` among its files or
@@ -5058,12 +5037,6 @@ fn ollama_base() -> Result<String, String> {
     ollama_base_gated(std::env::var("OLLAMA_HOST").ok().as_deref(), allow_remote)
 }
 
-/// `allowRemote` as the shared gate sees it: forced false when
-/// `localInference.offline` is set (or not a boolean: fails closed).
-pub fn local_inference_offline_allow_remote(root: Option<&Value>) -> bool {
-    local_inference_probe::gate::effective_allow_remote(root)
-}
-
 /// [`ollama_base_from`] plus the shared `localInference` gate (same rules as
 /// the app): a non-loopback Ollama also needs `localInference.allowRemote:
 /// true` in `~/.ashlr/config.json` (it must already be https). The refusal
@@ -5096,14 +5069,16 @@ pub fn parse_ollama_url(url: &str) -> Result<OllamaTarget, String> {
     } else if let Some(r) = url.strip_prefix("http://") {
         (false, r)
     } else {
-        return Err("Ollama URL must be http:// or https://".to_string());
+        return Err("OLLAMA_HOST must start with http:// or https:// (or be a bare host:port). Example: `export OLLAMA_HOST=http://127.0.0.1:11434`.".to_string());
     };
     let (authority, path) = match rest.find('/') {
         Some(i) => (&rest[..i], rest[i..].to_string()),
         None => (rest, "/".to_string()),
     };
     let (host, port) = if authority.starts_with('[') {
-        let close = authority.find(']').ok_or("Invalid IPv6 host")?;
+        let close = authority.find(']').ok_or(
+            "OLLAMA_HOST has an IPv6 host with no closing `]`. Write it as `[::1]:11434`.",
+        )?;
         (
             &authority[..=close],
             authority[close + 1..].strip_prefix(':'),
@@ -5115,12 +5090,12 @@ pub fn parse_ollama_url(url: &str) -> Result<OllamaTarget, String> {
         }
     };
     let port = match port {
-        Some(p) => p.parse::<u16>().map_err(|e| format!("Invalid port: {e}"))?,
+        Some(p) => p.parse::<u16>().map_err(|e| format!("Invalid port in OLLAMA_HOST ({e}). Use a port from 1 to 65535, e.g. `export OLLAMA_HOST=127.0.0.1:11434`."))?,
         None if https => 443,
         None => 80,
     };
     if host.is_empty() {
-        return Err("Missing host".to_string());
+        return Err("OLLAMA_HOST has no host. Set it to host:port, e.g. `export OLLAMA_HOST=127.0.0.1:11434`, or unset it for the default.".to_string());
     }
     Ok(OllamaTarget {
         https,
@@ -5141,7 +5116,7 @@ fn ollama_socket_addrs(t: &OllamaTarget) -> Result<Vec<std::net::SocketAddr>, St
     (bare, t.port)
         .to_socket_addrs()
         .map(|a| a.collect())
-        .map_err(|e| format!("could not resolve the Ollama host: {e}"))
+        .map_err(|e| format!("could not resolve the Ollama host: {e}. Check OLLAMA_HOST (`echo $OLLAMA_HOST`) or unset it to use 127.0.0.1:11434."))
 }
 
 /// Probe whether Ollama is reachable (127.0.0.1:11434 unless `OLLAMA_HOST`
@@ -5215,7 +5190,7 @@ pub fn ollama_post_json_offline(
                 tcp = Some(s);
                 break;
             }
-            Err(e) => last_err = format!("could not connect to Ollama: {e}"),
+            Err(e) => last_err = format!("could not connect to Ollama: {e}. Start it with `ollama serve`, or point OLLAMA_HOST at the host that runs it."),
         }
     }
     let tcp = tcp.ok_or(last_err)?;
@@ -5224,7 +5199,7 @@ pub fn ollama_post_json_offline(
 
     fn exchange<S: Read + Write>(mut s: S, request: &[u8]) -> Result<Vec<u8>, String> {
         s.write_all(request)
-            .map_err(|e| format!("Ollama write error: {e}"))?;
+            .map_err(|e| format!("Ollama write error: {e}. The connection dropped; check that `ollama serve` is still running and try again."))?;
         s.flush().ok();
         let mut buf = Vec::new();
         match (&mut s)
@@ -5234,7 +5209,7 @@ pub fn ollama_post_json_offline(
             Ok(_) => {}
             // Some TLS servers close without close_notify after a full answer.
             Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && !buf.is_empty() => {}
-            Err(e) => return Err(format!("Ollama read error: {e}")),
+            Err(e) => return Err(format!("Ollama read error: {e}. It did not answer in time; a model may still be loading, so retry, or check `ollama ps`.")),
         }
         if buf.len() as u64 > MAX_HTTP_RESPONSE_BYTES {
             return Err(format!(
@@ -5247,16 +5222,26 @@ pub fn ollama_post_json_offline(
 
     let raw = if t.https {
         let connector =
-            native_tls::TlsConnector::new().map_err(|e| format!("TLS setup failed: {e}"))?;
+            native_tls::TlsConnector::new().map_err(|e| format!("TLS setup failed: {e}. The system certificate store could not be loaded; use an http:// loopback OLLAMA_HOST instead."))?;
         let domain = t.host.trim_start_matches('[').trim_end_matches(']');
         let tls = connector
             .connect(domain, tcp)
-            .map_err(|e| format!("TLS handshake with Ollama failed: {e}"))?;
+            .map_err(|e| format!("TLS handshake with Ollama failed: {e}. Check that OLLAMA_HOST is https:// and that its certificate is trusted by this system."))?;
         exchange(tls, request.as_bytes())?
     } else {
         exchange(tcp, request.as_bytes())?
     };
     parse_ollama_answer(&raw)
+}
+
+/// What to do about an Ollama HTTP error `code`.
+fn ollama_http_hint(code: u16) -> &'static str {
+    match code {
+        404 => ". The model is not installed or the URL path is wrong; run `ollama pull <model>` and check OLLAMA_HOST.",
+        401 | 403 => ". Ollama refused the request; check any proxy or auth in front of OLLAMA_HOST.",
+        500..=599 => ". Ollama failed; see its log (`ollama serve` output) and retry.",
+        _ => ".",
+    }
 }
 
 /// Status check and JSON body of an Ollama answer. A 3xx is refused so a
@@ -5267,22 +5252,25 @@ fn parse_ollama_answer(raw: &[u8]) -> Result<Value, String> {
         .windows(sep.len())
         .position(|w| w == sep)
         .map(|p| p + sep.len())
-        .ok_or("Ollama answer has no HTTP header")?;
+        .ok_or("Ollama answer has no HTTP header. Whatever listens at OLLAMA_HOST is not Ollama; check the port (`ollama serve` uses 11434).")?;
     let code = std::str::from_utf8(&raw[..body_start])
         .ok()
         .and_then(|h| h.lines().next())
         .and_then(|l| l.split_whitespace().nth(1))
         .and_then(|c| c.parse::<u16>().ok())
-        .ok_or("Ollama answer has no HTTP status")?;
+        .ok_or("Ollama answer has no HTTP status. Whatever listens at OLLAMA_HOST is not Ollama; check the port (`ollama serve` uses 11434).")?;
     if (300..400).contains(&code) {
         return Err(format!(
-            "Ollama answered with a redirect (HTTP {code}); redirects are not followed"
+            "Ollama answered with a redirect (HTTP {code}); redirects are not followed, so point OLLAMA_HOST at the final URL"
         ));
     }
     if code >= 400 {
-        return Err(format!("Ollama returned HTTP {code}"));
+        return Err(format!(
+            "Ollama returned HTTP {code}{}",
+            ollama_http_hint(code)
+        ));
     }
-    serde_json::from_slice(&raw[body_start..]).map_err(|e| format!("Ollama JSON parse error: {e}"))
+    serde_json::from_slice(&raw[body_start..]).map_err(|e| format!("Ollama JSON parse error: {e}. The answer was not Ollama JSON; check OLLAMA_HOST and that it runs a current Ollama (`ollama --version`)."))
 }
 
 /// Fetch an embedding vector for `text` from the Ollama REST API using
@@ -5293,18 +5281,33 @@ pub fn ollama_embed(text: &str) -> Result<Vec<f64>, String> {
     let base = ollama_base()?;
     match ollama_post_json(&format!("{base}/api/embeddings"), &body, IPC_READ_TIMEOUT) {
         Ok(v) => {
-            let emb = v["embedding"]
-                .as_array()
-                .ok_or("Ollama response missing 'embedding' field")?;
+            let emb = v["embedding"].as_array().ok_or(EMBED_NOT_EMBEDDINGS)?;
             let vec: Vec<f64> = emb.iter().filter_map(|x| x.as_f64()).collect();
             if vec.is_empty() {
-                Err("Ollama returned an empty embedding vector".to_string())
+                Err(EMBED_NOT_EMBEDDINGS.to_string())
             } else {
                 Ok(vec)
             }
         }
-        Err(e) => Err(format!("Ollama embed request failed: {e}")),
+        Err(e) => Err(embed_failure(&e)),
     }
+}
+
+/// Why an Ollama answer carried no embedding: the model name is not an
+/// embedding model, or the host is not Ollama.
+const EMBED_NOT_EMBEDDINGS: &str = "Ollama answered without an embedding, so semantic search \
+    cannot use it. Check that `nomic-embed-text` is an embedding model here (`ollama pull \
+    nomic-embed-text`, then `ollama list`) and that OLLAMA_HOST points at Ollama.";
+
+/// The `Ollama embed request failed` message for `cause`, with the command
+/// that installs the model when Ollama says it is missing (HTTP 404).
+fn embed_failure(cause: &str) -> String {
+    let fix = if cause.contains("HTTP 404") {
+        " Install the model with `ollama pull nomic-embed-text`."
+    } else {
+        ""
+    };
+    format!("Ollama embed request failed: {cause}{fix}")
 }
 
 /// Cosine similarity between two equal-length vectors.  Returns 0.0 if
@@ -5362,11 +5365,11 @@ fn read_regular_file(path: impl AsRef<std::path::Path>, limit: u64) -> std::io::
     use std::io::Read as _;
     let path = path.as_ref();
     if !std::fs::metadata(path)?.is_file() {
-        return Err(not_regular());
+        return Err(doc_read::not_regular());
     }
-    let file = open_for_read(path, false)?;
+    let file = doc_read::open_for_read(path, false)?;
     if !file.metadata()?.is_file() {
-        return Err(not_regular());
+        return Err(doc_read::not_regular());
     }
     let mut text = String::new();
     file.take(limit + 1).read_to_string(&mut text)?;
@@ -5379,199 +5382,16 @@ fn read_regular_file(path: impl AsRef<std::path::Path>, limit: u64) -> std::io::
     Ok(text)
 }
 
-fn not_regular() -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file")
-}
-
-/// Open `path` for reading without blocking on a FIFO (Unix `O_NONBLOCK`,
-/// which has no effect on reads of a regular file) and, with `no_follow`,
-/// without following a symlink in its last component (`O_NOFOLLOW`: such a
-/// link is refused with "it is a symbolic link"). Elsewhere a plain open.
-fn open_for_read(path: &std::path::Path, no_follow: bool) -> std::io::Result<std::fs::File> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        let mut flags = libc::O_NONBLOCK;
-        if no_follow {
-            flags |= libc::O_NOFOLLOW;
-        }
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(flags)
-            .open(path)
-            .map_err(|e| {
-                // ELOOP on Linux and macOS, EMLINK on FreeBSD.
-                let link = matches!(e.raw_os_error(), Some(libc::ELOOP) | Some(libc::EMLINK));
-                if no_follow && link {
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "it is a symbolic link (it was replaced by one after it was checked)",
-                    )
-                } else {
-                    e
-                }
-            })
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = no_follow;
-        std::fs::File::open(path)
-    }
-}
-
-/// Which file a path named when it was checked: its device and inode on
-/// Unix, compared with those of the file a read then opens. Elsewhere it
-/// carries nothing and every file matches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FileIdentity {
-    #[cfg(unix)]
-    dev: u64,
-    #[cfg(unix)]
-    ino: u64,
-}
-
-impl FileIdentity {
-    pub fn of(meta: &std::fs::Metadata) -> Self {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt as _;
-            FileIdentity {
-                dev: meta.dev(),
-                ino: meta.ino(),
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = meta;
-            FileIdentity {}
-        }
-    }
-}
-
-/// A document path that passed [`checked_document`], with the identity of
-/// the file it named then (`None` when it did not exist). Read it with
-/// [`CheckedDocument::read`], never by reopening `path` some other way.
-#[derive(Clone, Debug)]
-pub struct CheckedDocument {
-    /// The canonical path.
-    pub path: String,
-    identity: Option<FileIdentity>,
-}
-
-impl CheckedDocument {
-    /// [`read_document_file`], refusing the file unless it is the one that
-    /// was checked.
-    pub fn read(&self) -> std::io::Result<String> {
-        read_document_at(std::path::Path::new(&self.path), self.identity)
-    }
-}
-
-/// Largest document (Markdown or canvas file) a tool or resource reads from
-/// disk: the 16 MiB the app accepts in one IPC request, so nothing larger
-/// could be opened or sent to it anyway. Without it a multi-gigabyte `.md`
-/// was read whole into memory and returned whole to the agent.
-pub const MAX_DOCUMENT_BYTES: u64 = 16 * 1024 * 1024;
-
-/// [`read_regular_file`] for a document, refusing one larger than
-/// [`MAX_DOCUMENT_BYTES`] (before reading it, and if it grows while read).
-/// `path` is a canonical path (every caller resolves it first), so on Unix a
-/// symlink in its last component is refused rather than followed, and the
-/// file opened must be the one `lstat` saw just before: a component swapped
-/// for a link in between is not followed to another file.
-pub fn read_document_file(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
-    read_document_at(path.as_ref(), None)
-}
-
-/// [`read_document_file`], also requiring the opened file to be `expected`
-/// (the file a check saw) when given. The check and the read each resolve
-/// the path, so between them a final or intermediate component swapped for
-/// a symlink would otherwise be followed: `notes.md` re-pointed at
-/// `~/.ssh/id_rsa`, or the folder above it at another folder.
-fn read_document_at(
-    path: &std::path::Path,
-    expected: Option<FileIdentity>,
-) -> std::io::Result<String> {
-    use std::io::Read as _;
-    let changed = || {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "it changed after it was checked (a link or another file took its place), \
-             so it was not read",
-        )
-    };
-    #[cfg(unix)]
-    let before = std::fs::symlink_metadata(path)?;
-    #[cfg(not(unix))]
-    let before = std::fs::metadata(path)?;
-    if before.file_type().is_symlink() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "it is a symbolic link (it was replaced by one after it was checked)",
-        ));
-    }
-    if !before.is_file() {
-        return Err(not_regular());
-    }
-    let seen = FileIdentity::of(&before);
-    if expected.is_some_and(|e| e != seen) {
-        return Err(changed());
-    }
-    let file = open_for_read(path, true)?;
-    let meta = file.metadata()?;
-    if !meta.is_file() {
-        return Err(not_regular());
-    }
-    if FileIdentity::of(&meta) != seen {
-        return Err(changed());
-    }
-    let too_large = |len: u64| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            format!(
-                "it is {:.1} MiB, more than the {} MiB a document may be",
-                len as f64 / (1024.0 * 1024.0),
-                MAX_DOCUMENT_BYTES / (1024 * 1024)
-            ),
-        )
-    };
-    if meta.len() > MAX_DOCUMENT_BYTES {
-        return Err(too_large(meta.len()));
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_DOCUMENT_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
-        return Err(too_large(bytes.len() as u64));
-    }
-    String::from_utf8(bytes).map_err(|e| not_utf8(e.as_bytes(), e.utf8_error().valid_up_to()))
-}
-
-/// The error for a document that is not UTF-8 text. `read_to_string` said
-/// only "stream did not contain valid UTF-8", which named neither where the
-/// problem was nor what to do about it, so a Latin-1 or UTF-16 file (as some
-/// Windows editors save) looked like a fault in the tool.
-fn not_utf8(bytes: &[u8], valid_up_to: usize) -> std::io::Error {
-    let what = if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
-        "it is UTF-16 text, not UTF-8".to_string()
-    } else {
-        let line = bytes[..valid_up_to].iter().filter(|&&b| b == b'\n').count() + 1;
-        format!(
-            "it is not UTF-8 text (byte {} is not valid UTF-8, on line {line})",
-            valid_up_to + 1
-        )
-    };
-    std::io::Error::new(
-        std::io::ErrorKind::InvalidData,
-        format!(
-            "{what}. Ashlr MD reads documents as UTF-8: convert the file to UTF-8 (for \
-             example `iconv -f WINDOWS-1252 -t UTF-8`, or save it as UTF-8 in its \
-             editor), then try again."
-        ),
-    )
-}
-
 /// Markdown extensions a path-taking read tool may open. Mirrors the app's
 /// `MD_EXTENSIONS` (src-tauri/src/document.rs).
 pub const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
+
+/// Whether `p`'s extension is one of [`MD_EXTENSIONS`], in any case.
+fn has_markdown_extension(p: &std::path::Path) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
 
 /// Resolve a caller-supplied path for a tool that reads a document straight
 /// from disk (no app involved), refusing anything that is not a Markdown
@@ -5627,11 +5447,7 @@ fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocumen
         .and_then(|n| n.to_str())
         .map(|n| n.starts_with('.'))
         .unwrap_or(true);
-    let markdown = p
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-        .unwrap_or(false);
+    let markdown = has_markdown_extension(p);
     // A directory used to be refused as "only Markdown documents ... can be
     // opened", which did not say what was wrong with it or what to pass.
     if p.is_dir() {
@@ -5653,10 +5469,7 @@ fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocumen
     }
     // The canonical path names no link, so on Unix it is judged without
     // following one: a link here now was put in place since it was resolved.
-    #[cfg(unix)]
-    let meta = std::fs::symlink_metadata(p);
-    #[cfg(not(unix))]
-    let meta = std::fs::metadata(p);
+    let meta = doc_read::checked_metadata(p);
     // A missing file falls through so the caller reports "No such file".
     let identity = match meta {
         Ok(meta) if meta.is_file() => Some(FileIdentity::of(&meta)),
@@ -5976,10 +5789,6 @@ impl UnreadDocuments {
     }
 }
 
-pub fn grep_vault(query: &str, limit: u64, ipc: &dyn IpcClient) -> Result<Vec<Value>, String> {
-    Ok(grep_paths(query, limit, &vault_file_paths(ipc)?))
-}
-
 /// Grep `paths` on disk for `query` (case-insensitive), best match ratio first.
 fn grep_paths(query: &str, limit: u64, paths: &[String]) -> Vec<Value> {
     let lower_query = query.to_lowercase();
@@ -6053,7 +5862,7 @@ const MAX_IPC_FILE_BYTES: u64 = 8 * 1024;
 
 /// Read the port written by the running app.
 pub fn read_ipc_port() -> Result<u16, String> {
-    let path = mdopener_file_in(dirs::home_dir(), "ipc-port")?;
+    let path = mdopener_dir::ipc_port_path().ok_or(NO_HOME_DIR)?;
 
     let content = read_regular_file(&path, MAX_IPC_FILE_BYTES)
         .map_err(|_| "~/.mdopener/ipc-port not found".to_string())?;
@@ -6084,7 +5893,7 @@ pub const IPC_TOKEN_EMPTY: &str = "~/.mdopener/ipc-token is empty, so Ashlr MD h
 
 /// Read the per-session auth token written by the running app.
 pub fn read_ipc_token() -> Result<String, String> {
-    let path = mdopener_file_in(dirs::home_dir(), "ipc-token")?;
+    let path = mdopener_dir::ipc_token_path().ok_or(NO_HOME_DIR)?;
     read_regular_file(&path, MAX_IPC_FILE_BYTES)
         .map_err(|_| "~/.mdopener/ipc-token not found".to_string())
         .and_then(|s| {
@@ -6150,15 +5959,19 @@ pub fn http_post_within(
 pub fn parse_url(url: &str) -> Result<(String, u16, String), String> {
     let rest = url
         .strip_prefix("http://")
-        .ok_or("Only http:// supported")?;
+        .ok_or("Only http:// URLs are supported here; the IPC address is http://127.0.0.1:<port>. Restart Ashlr MD to rewrite ~/.mdopener/ipc-port.")?;
     let (authority, path) = rest
         .split_once('/')
         .map(|(a, p)| (a, format!("/{p}")))
         .unwrap_or((rest, "/".to_string()));
-    let (host, port_str) = authority.split_once(':').ok_or("Expected host:port")?;
-    let port = port_str
-        .parse::<u16>()
-        .map_err(|e| format!("Invalid port: {e}"))?;
+    let (host, port_str) = authority
+        .split_once(':')
+        .ok_or("The IPC URL has no :port. Restart Ashlr MD to rewrite ~/.mdopener/ipc-port.")?;
+    let port = port_str.parse::<u16>().map_err(|e| {
+        format!(
+            "Invalid port in the IPC URL: {e}. Restart Ashlr MD to rewrite ~/.mdopener/ipc-port."
+        )
+    })?;
     Ok((host.to_string(), port, path))
 }
 
@@ -6212,7 +6025,7 @@ pub fn tcp_roundtrip_within(
     stream.set_write_timeout(Some(Duration::from_secs(5))).ok();
     stream
         .write_all(request)
-        .map_err(|e| format!("IPC write error: {e}"))?;
+        .map_err(|e| format!("IPC write error: {e}. Ashlr MD dropped the connection; make sure it is running and up to date, then retry."))?;
 
     let mut buf = Vec::new();
     // Bounded: the read timeout applies to each read, not the whole answer,
@@ -6282,7 +6095,7 @@ pub fn parse_http_body(raw: &[u8]) -> Result<Value, String> {
     }
 
     let body = &raw[body_start..];
-    serde_json::from_slice(body).map_err(|e| format!("IPC JSON parse error: {e}"))
+    serde_json::from_slice(body).map_err(|e| format!("IPC JSON parse error: {e}. Whatever answered is not Ashlr MD; quit the app, delete ~/.mdopener/ipc-port, and start it again."))
 }
 
 // ── Response helpers ──────────────────────────────────────────────────────────
@@ -7603,7 +7416,12 @@ pub fn tool_edit_canvas(id: Value, args: &Value) -> Response {
     let save = args["save"].as_bool().unwrap_or(true);
     if save {
         if let Err(e) = replace_file(std::path::Path::new(&path), serialised.as_bytes()) {
-            return tool_error(id, format!("Failed to write {path}: {e}"));
+            return tool_error(id, format!(
+                    "Could not write {path}: {e}. The canvas was not changed. Make the file and its \
+                     folder writable (`chmod u+w` and the path, or `ls -ld` on the folder to see \
+                     who owns it), free disk space if it is full, then call edit_canvas again."
+                ),
+            );
         }
     }
 
@@ -7689,7 +7507,7 @@ struct RawCanvas {
 fn parse_canvas_json(raw: &str) -> Result<RawCanvas, String> {
     let v: Value = serde_json::from_str(raw).map_err(|e| format!("Invalid JSON: {e}"))?;
     let Value::Object(mut rest) = v else {
-        return Err("Canvas must be a JSON object".into());
+        return Err("the top level must be a JSON object like {\"nodes\": [], \"edges\": []}".into());
     };
     let nodes = take_canvas_items(&mut rest, "nodes")?;
     let edges = take_canvas_items(&mut rest, "edges")?;
@@ -7713,7 +7531,10 @@ fn take_canvas_items(
         .enumerate()
         .map(|(i, item)| match item {
             Value::Object(m) => Ok(m),
-            other => Err(format!("{key}[{i}] must be an object, got {other}")),
+            other => Err(format!(
+                "{key}[{i}] must be an object, got {}",
+                json_type_phrase(&other)
+            )),
         })
         .collect()
 }
@@ -10592,4 +10413,134 @@ pub fn tool_export_metadata(id: Value, args: &Value, ipc: &dyn IpcClient) -> Res
     });
     result["path"] = json!(path_used);
     tool_result(id, result)
+}
+
+#[cfg(test)]
+mod errmsg_tests {
+    use super::*;
+
+    fn ollama_err(raw: &[u8]) -> String {
+        parse_ollama_answer(raw).unwrap_err()
+    }
+
+    #[test]
+    fn ollama_http_errors_say_what_to_run() {
+        let e = ollama_err(b"HTTP/1.0 404 Not Found\r\n\r\n{}");
+        assert!(e.starts_with("Ollama returned HTTP 404"), "{e}");
+        assert!(e.contains("`ollama pull <model>`"), "{e}");
+        assert!(ollama_err(b"HTTP/1.0 503 x\r\n\r\n").contains("ollama serve"));
+        assert!(ollama_err(b"HTTP/1.0 401 x\r\n\r\n").contains("OLLAMA_HOST"));
+    }
+
+    #[test]
+    fn embed_failures_name_the_model_to_install() {
+        let e = embed_failure("Ollama returned HTTP 404. The model is not installed");
+        assert!(e.starts_with("Ollama embed request failed: "), "{e}");
+        assert!(e.ends_with("`ollama pull nomic-embed-text`."), "{e}");
+        // Other causes keep their own advice and add no model hint.
+        let e = embed_failure("Ollama returned HTTP 500");
+        assert_eq!(e, "Ollama embed request failed: Ollama returned HTTP 500");
+        assert!(EMBED_NOT_EMBEDDINGS.contains("ollama pull nomic-embed-text"));
+        assert!(EMBED_NOT_EMBEDDINGS.contains("OLLAMA_HOST"));
+    }
+
+    #[test]
+    fn ollama_non_ollama_answers_name_the_port() {
+        assert!(ollama_err(b"garbage").contains("11434"));
+        assert!(ollama_err(b"junk\r\n\r\n").contains("11434"));
+        assert!(ollama_err(b"HTTP/1.0 200 OK\r\n\r\nnot json").contains("ollama --version"));
+    }
+
+    #[test]
+    fn ollama_url_errors_show_a_working_example() {
+        for url in ["http://h:99999/", "http://:11434/", "http://[::1/"] {
+            let e = parse_ollama_url(url).unwrap_err();
+            assert!(e.contains("OLLAMA_HOST"), "{url}: {e}");
+        }
+        let e = parse_ollama_url("http://h:99999/").unwrap_err();
+        assert!(e.contains("export OLLAMA_HOST=127.0.0.1:11434"), "{e}");
+        assert!(parse_ollama_url("ftp://h")
+            .unwrap_err()
+            .contains("http://127.0.0.1:11434"));
+    }
+
+    /// A session file that cannot be written named only the path and the OS
+    /// cause ("Cannot write /x/sessions/s.json: permission denied"); it now
+    /// names the folder to check and the next step.
+    #[test]
+    fn a_session_write_failure_names_the_folder_and_the_fix() {
+        let e = session_write_error(
+            std::path::Path::new("/home/me/.mdopener/sessions/abc.json"),
+            "permission denied",
+        );
+        assert!(
+            e.starts_with("Cannot write /home/me/.mdopener/sessions/abc.json: permission denied"),
+            "{e}"
+        );
+        assert!(e.contains("`ls -ld /home/me/.mdopener/sessions`"), "{e}");
+        assert!(e.contains("call the tool again"), "{e}");
+    }
+
+    /// A session that cannot be serialised or is too large to fit the file
+    /// said only "Serialisation error" / the bare sizes; both now say what to
+    /// do next.
+    #[test]
+    fn a_session_save_failure_says_what_to_do_next() {
+        let e = session_serialise_error("map key must be a string");
+        assert!(e.contains("map key must be a string"), "{e}");
+        assert!(e.contains("Send it again"), "{e}");
+        assert!(e.ends_with("restart `mdopener-mcp`."), "{e}");
+
+        let e = session_too_large_error(MAX_SESSION_FILE_BYTES + 1);
+        assert!(e.contains("the message is too large"), "{e}");
+        assert!(e.contains("smaller messages"), "{e}");
+    }
+
+    /// A sessions directory that cannot be created or made private named
+    /// only the path and the OS cause; both now end on the check and the
+    /// retry.
+    #[cfg(unix)]
+    #[test]
+    fn a_private_dir_failure_names_the_check_and_the_retry() {
+        // /dev/null/x can never be a directory.
+        let e = create_private_dir(std::path::Path::new("/dev/null/x")).unwrap_err();
+        assert!(e.starts_with("Cannot create /dev/null/x: "), "{e}");
+        assert!(e.contains("`ls -ld /dev/null`"), "{e}");
+        assert!(e.contains("disk is not full"), "{e}");
+        assert!(e.ends_with("call the tool again."), "{e}");
+    }
+
+    /// A `file://` resource URI that cannot be percent-decoded was refused
+    /// with only "Invalid `file://` URI …: …"; it now says the valid form and
+    /// where the served URIs are listed.
+    #[test]
+    fn an_invalid_file_uri_says_the_valid_form() {
+        struct NoIpc;
+        impl IpcClient for NoIpc {
+            fn get(&self, _path: &str) -> Result<Value, String> {
+                Err("ipc-port not found".to_string())
+            }
+            fn post(&self, _path: &str, _body: Value) -> Result<Value, String> {
+                Err("ipc-port not found".to_string())
+            }
+        }
+        let err = handle_resource_read(json!(1), "file:///%FF", &NoIpc)
+            .error
+            .unwrap();
+        assert!(err.message.contains("Invalid `file://` URI file:///%FF"), "{err:?}");
+        assert!(err.message.contains("percent-encoded UTF-8"), "{err:?}");
+        assert!(err.message.contains("resources/list"), "{err:?}");
+    }
+
+    #[test]
+    fn ipc_url_errors_say_to_restart_the_app() {
+        for url in [
+            "https://127.0.0.1:1",
+            "http://127.0.0.1",
+            "http://127.0.0.1:x",
+        ] {
+            let e = parse_url(url).unwrap_err();
+            assert!(e.contains("Restart Ashlr MD"), "{url}: {e}");
+        }
+    }
 }

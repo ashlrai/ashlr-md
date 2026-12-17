@@ -296,6 +296,20 @@ function countHunksInline(content: string): number {
  * @param content  Raw markdown string (full document, including frontmatter).
  */
 export function detectDocKind(content: string): DocInfo {
+  if (content === cachedContent && cachedInfo) return cachedInfo;
+  cachedContent = content;
+  cachedInfo = computeDocKind(content);
+  return cachedInfo;
+}
+
+// The same document string is analysed on every content change — by the
+// Renderer, the status bar and the activation banner — so the last result is
+// kept, like markdownLines' own last-source cache. The result is shared:
+// callers must not modify it.
+let cachedContent: string | null = null;
+let cachedInfo: DocInfo | null = null;
+
+function computeDocKind(content: string): DocInfo {
   if (!content || content.trim() === "") {
     return { kind: null, taskTotal: 0, taskDone: 0, hunkTotal: 0 };
   }
@@ -374,8 +388,3 @@ export function detectDocKind(content: string): DocInfo {
 
   return { kind: null, taskTotal, taskDone, hunkTotal: 0 };
 }
-
-// ---------------------------------------------------------------------------
-// Re-export toggleTaskAtLine for convenience (Renderer only needs one import)
-// ---------------------------------------------------------------------------
-export { isTaskLine, toggleTaskAtLine } from "./tasklist";

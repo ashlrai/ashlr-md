@@ -16,7 +16,8 @@
  *   Files Changed, Summary, Feedback, Comments, Review Notes, Findings
  */
 
-import { listItem, markdownLines, normaliseTitle } from "../outline";
+import { listItem, markdownLines } from "../outline";
+import { HEADING_RE, normaliseTitle } from "./headings";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -85,8 +86,6 @@ const FEEDBACK_SECTION_TITLES = new Set([
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-const HEADING_RE = /^(#{1,6})\s+(.+)/;
 
 /** `path/to/file.ext:123` or just `path/to/file.ext` (no line number). */
 const FILE_PATH_RE = /(?:^|\s)([\w./\\-]+\.[A-Za-z][\w]{0,9})(?::\d+)?/;

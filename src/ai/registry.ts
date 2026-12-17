@@ -17,6 +17,54 @@ import { noProviderAnswer } from "./errors";
 import type { AICapabilities, AIMessage, AIProvider } from "./types";
 
 // ---------------------------------------------------------------------------
+// Shared stream pump
+// ---------------------------------------------------------------------------
+
+/**
+ * Turn a callback stream (the Tauri bridge's `onDelta` + settle promise) into
+ * an async iterator. Deltas are yielded in arrival order, including any that
+ * arrive before the stream settles; a stream error is thrown after the
+ * deltas that preceded it.
+ */
+async function* pumpDeltas(
+  start: (onDelta: (delta: string) => void) => Promise<void>,
+): AsyncGenerator<string> {
+  const deltas: string[] = [];
+  let wake: (() => void) | null = null;
+  let done = false;
+  let error: Error | null = null;
+  const flush = () => wake?.();
+
+  start((delta) => {
+    deltas.push(delta);
+    flush();
+  })
+    .then(() => {
+      done = true;
+      flush();
+    })
+    .catch((e) => {
+      error = e instanceof Error ? e : new Error(String(e));
+      done = true;
+      flush();
+    });
+
+  while (true) {
+    if (deltas.length > 0) {
+      yield deltas.shift()!;
+      continue;
+    }
+    if (done) break;
+    // Wait for the next delta or completion.
+    await new Promise<void>((r) => {
+      wake = r;
+    });
+    wake = null;
+  }
+  if (error) throw error;
+}
+
+// ---------------------------------------------------------------------------
 // Tier 0 — Apple Foundation Models (on-device, macOS 26+, free & private)
 // Backed by the mdopener-afm Swift sidecar via afm_detect / afm_generate.
 // Falls through gracefully on older macOS or when the sidecar is unavailable.
@@ -49,43 +97,7 @@ class AppleFMProvider implements AIProvider {
     messages: AIMessage[],
     opts: { signal?: AbortSignal },
   ): AsyncGenerator<string> {
-    const deltas: string[] = [];
-    let resolve: (() => void) | null = null;
-    let done = false;
-    let error: Error | null = null;
-
-    const flush = () => resolve?.();
-
-    afmGenerateStream(
-      messages,
-      (delta) => {
-        deltas.push(delta);
-        flush();
-      },
-      opts.signal,
-    )
-      .then(() => {
-        done = true;
-        flush();
-      })
-      .catch((e) => {
-        error = e instanceof Error ? e : new Error(String(e));
-        done = true;
-        flush();
-      });
-
-    while (true) {
-      if (deltas.length > 0) {
-        yield deltas.shift()!;
-        continue;
-      }
-      if (done) break;
-      await new Promise<void>((r) => {
-        resolve = r;
-      });
-      resolve = null;
-    }
-    if (error) throw error;
+    yield* pumpDeltas((onDelta) => afmGenerateStream(messages, onDelta, opts.signal));
   }
 }
 
@@ -123,50 +135,11 @@ class OllamaProvider implements AIProvider {
     messages: AIMessage[],
     opts: { signal?: AbortSignal },
   ): AsyncGenerator<string> {
-    if (!this._model) throw new Error("Ollama: no model detected");
-    const deltas: string[] = [];
-    let resolve: (() => void) | null = null;
-    let done = false;
-    let error: Error | null = null;
-
-    const flush = () => resolve?.();
-
-    const streamPromise = aiGenerateStream(
-      "ollama",
-      this._model,
-      null,
-      messages,
-      (delta) => {
-        deltas.push(delta);
-        flush();
-      },
-      opts.signal,
+    const model = this._model;
+    if (!model) throw new Error("Ollama: no model detected");
+    yield* pumpDeltas((onDelta) =>
+      aiGenerateStream("ollama", model, null, messages, onDelta, opts.signal),
     );
-
-    streamPromise
-      .then(() => {
-        done = true;
-        flush();
-      })
-      .catch((e) => {
-        error = e instanceof Error ? e : new Error(String(e));
-        done = true;
-        flush();
-      });
-
-    while (true) {
-      if (deltas.length > 0) {
-        yield deltas.shift()!;
-        continue;
-      }
-      if (done) break;
-      // Wait for the next delta or completion.
-      await new Promise<void>((r) => {
-        resolve = r;
-      });
-      resolve = null;
-    }
-    if (error) throw error;
   }
 }
 
@@ -210,50 +183,11 @@ class LocalInferenceProvider implements AIProvider {
     messages: AIMessage[],
     opts: { signal?: AbortSignal },
   ): AsyncGenerator<string> {
-    if (!this._model) throw new Error("Local model: localInference is not configured");
-    const deltas: string[] = [];
-    let resolve: (() => void) | null = null;
-    let done = false;
-    let error: Error | null = null;
-
-    const flush = () => resolve?.();
-
-    const streamPromise = aiGenerateStream(
-      "local-inference",
-      this._model,
-      null,
-      messages,
-      (delta) => {
-        deltas.push(delta);
-        flush();
-      },
-      opts.signal,
+    const model = this._model;
+    if (!model) throw new Error("Local model: localInference is not configured");
+    yield* pumpDeltas((onDelta) =>
+      aiGenerateStream("local-inference", model, null, messages, onDelta, opts.signal),
     );
-
-    streamPromise
-      .then(() => {
-        done = true;
-        flush();
-      })
-      .catch((e) => {
-        error = e instanceof Error ? e : new Error(String(e));
-        done = true;
-        flush();
-      });
-
-    while (true) {
-      if (deltas.length > 0) {
-        yield deltas.shift()!;
-        continue;
-      }
-      if (done) break;
-      // Wait for the next delta or completion.
-      await new Promise<void>((r) => {
-        resolve = r;
-      });
-      resolve = null;
-    }
-    if (error) throw error;
   }
 }
 
@@ -308,48 +242,16 @@ class AnthropicProvider implements AIProvider {
       if (!key) throw new Error("Anthropic: no API key configured");
     }
 
-    const deltas: string[] = [];
-    let resolve: (() => void) | null = null;
-    let done = false;
-    let error: Error | null = null;
-
-    const flush = () => resolve?.();
-
-    const streamPromise = aiGenerateStream(
-      "anthropic",
-      ANTHROPIC_MODEL,
-      key,
-      messages,
-      (delta) => {
-        deltas.push(delta);
-        flush();
-      },
-      opts.signal,
+    yield* pumpDeltas((onDelta) =>
+      aiGenerateStream(
+        "anthropic",
+        ANTHROPIC_MODEL,
+        key,
+        messages,
+        onDelta,
+        opts.signal,
+      ),
     );
-
-    streamPromise
-      .then(() => {
-        done = true;
-        flush();
-      })
-      .catch((e) => {
-        error = e instanceof Error ? e : new Error(String(e));
-        done = true;
-        flush();
-      });
-
-    while (true) {
-      if (deltas.length > 0) {
-        yield deltas.shift()!;
-        continue;
-      }
-      if (done) break;
-      await new Promise<void>((r) => {
-        resolve = r;
-      });
-      resolve = null;
-    }
-    if (error) throw error;
   }
 }
 

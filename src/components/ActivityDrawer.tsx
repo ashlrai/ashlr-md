@@ -4,10 +4,10 @@
 // write (PLAN.md, research dumps, …) so they stop getting buried. Newest first,
 // with relative timestamps, an unseen "new" pulse, and click-to-open.
 
-import { CloseIcon } from "./closeIcons";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readErrorReason } from "../lib/errorText";
+import { CloseIcon } from "./closeIcons";
 import "../styles/activity-drawer.css";
 import {
   type MdFileInfo,

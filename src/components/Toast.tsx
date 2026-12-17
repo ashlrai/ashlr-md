@@ -4,9 +4,9 @@
 // stack that slides + fades in/out. Themed via tokens, reduced-motion aware,
 // and announced to assistive tech via role="status" / aria-live="polite".
 
-import { CloseIconSmall } from "./closeIcons";
 import type { ToastKind } from "../store/toastStore";
 import { useToastStore } from "../store/toastStore";
+import { CloseIconSmall } from "./closeIcons";
 import "../styles/toast.css";
 
 function CheckIcon() {

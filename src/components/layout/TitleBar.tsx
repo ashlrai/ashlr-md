@@ -4,6 +4,7 @@ import { useAIStore } from "../../store/aiStore";
 import { useDocumentStore, type ViewMode } from "../../store/documentStore";
 import { THEMES, useSettingsStore } from "../../store/settingsStore";
 import { useUiStore } from "../../store/uiStore";
+import { OpenIcon } from "../icons";
 
 function GearIcon() {
   return (
@@ -60,19 +61,6 @@ function ThemeIcon() {
       <circle cx="8" cy="8" r="5.25" stroke="currentColor" strokeWidth="1.4" />
       <path d="M8 2.75v10.5" stroke="currentColor" strokeWidth="1.4" />
       <path d="M8 2.75a5.25 5.25 0 0 1 0 10.5z" fill="currentColor" />
-    </svg>
-  );
-}
-
-function OpenIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3l1.5 1.75h5.5c.69 0 1.25.56 1.25 1.25v6c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25v-7.75z"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinejoin="round"
-      />
     </svg>
   );
 }

@@ -111,8 +111,8 @@ function NoteLink({ target, alias }: WikilinkProps) {
             if (error !== null) toast.error(linkOpenError(resolved, error));
             else if (fragment) cancelScrollRef.current = scrollToFragment(fragment);
           })
-          .catch(() => {
-            toast.error("Could not open linked note.");
+          .catch((err) => {
+            toast.error(linkOpenError(resolved, String(err)));
           });
       }}
       disabled={resolved === undefined || broken}

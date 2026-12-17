@@ -136,6 +136,19 @@ describe("activityStore", () => {
     expect(useActivityStore.getState().lastError).toBe("EPERM");
   });
 
+  it("loadFiles turns an OS failure into a reason and a next step", async () => {
+    // The drawer showed the raw "Permission denied (os error 13)" before;
+    // errorText says why in plain words and how to fix it.
+    listMock.mockRejectedValue(
+      new Error("Could not list /watch: Permission denied (os error 13)"),
+    );
+    useActivityStore.setState({ watchedDir: "/watch" });
+    await useActivityStore.getState().loadFiles();
+    const lastError = useActivityStore.getState().lastError;
+    expect(lastError).toContain("you do not have permission");
+    expect(lastError).toContain("chmod");
+  });
+
   // ── applyEvent / file list sorting and cap ─────────────────────────────
 
   it("applyEvent upserts the file to the front of the list", () => {

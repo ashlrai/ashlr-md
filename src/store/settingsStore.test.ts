@@ -365,3 +365,134 @@ describe("settingsStore — settings that are not readable", () => {
     expect(localStorage.getItem("mdopener-settings.bak")).toBe("42");
   });
 });
+
+// ─── User actions survive a relaunch ──────────────────────────────────────────
+
+describe("settingsStore — user actions survive a relaunch", () => {
+  /** Simulate quitting and reopening: drop memory, reload from storage. */
+  async function relaunch() {
+    const stored = localStorage.getItem("mdopener-settings");
+    useSettingsStore.setState(useSettingsStore.getInitialState(), true);
+    if (stored !== null) localStorage.setItem("mdopener-settings", stored);
+    await useSettingsStore.persist.rehydrate();
+    return useSettingsStore.getState();
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    useSettingsStore.setState(useSettingsStore.getInitialState(), true);
+  });
+
+  it("cycleTheme visits every theme once and wraps back to the first", async () => {
+    const seen: string[] = [];
+    const start = useSettingsStore.getState().theme;
+    do {
+      useSettingsStore.getState().cycleTheme();
+      seen.push(useSettingsStore.getState().theme);
+    } while (useSettingsStore.getState().theme !== start && seen.length < 50);
+    expect(seen.at(-1)).toBe(start);
+    expect(new Set(seen).size).toBe(seen.length);
+    useSettingsStore.getState().cycleTheme();
+    const theme = useSettingsStore.getState().theme;
+    expect((await relaunch()).theme).toBe(theme);
+  });
+
+  it("clamps font size and content width to the readable range", async () => {
+    const s = useSettingsStore.getState();
+    s.setFontSize(99);
+    s.setContentWidth(10);
+    expect(useSettingsStore.getState()).toMatchObject({
+      fontSize: 24,
+      contentWidth: 600,
+    });
+    s.setFontSize(1);
+    s.setContentWidth(5000);
+    expect(await relaunch()).toMatchObject({ fontSize: 13, contentWidth: 960 });
+  });
+
+  it("keeps the notification and remote-image switches", async () => {
+    const s = useSettingsStore.getState();
+    s.setNotificationsEnabled(false);
+    s.setLoadRemoteImages(false);
+    expect(await relaunch()).toMatchObject({
+      notificationsEnabled: false,
+      loadRemoteImages: false,
+    });
+  });
+
+  it("keeps a chosen vault folder, and clearing it", async () => {
+    useSettingsStore.getState().setVaultRoot("/Users/me/Notes");
+    expect((await relaunch()).vaultRoot).toBe("/Users/me/Notes");
+    useSettingsStore.getState().setVaultRoot(null);
+    expect((await relaunch()).vaultRoot).toBeNull();
+  });
+
+  it("snoozing the default-app prompt hides it for the given days", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-16T12:00:00Z") });
+    try {
+      useSettingsStore.getState().snoozeDefaultPrompt(3);
+      const until = (await relaunch()).defaultPromptSnoozedUntil;
+      expect(until).toBe(Date.now() + 3 * 24 * 60 * 60 * 1000);
+      expect(isDefaultPromptSnoozed(until)).toBe(true);
+      vi.setSystemTime(new Date("2026-12-19T12:00:01Z"));
+      expect(isDefaultPromptSnoozed(until)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("snoozes for 14 days by default", () => {
+    const before = Date.now();
+    useSettingsStore.getState().snoozeDefaultPrompt();
+    const until = useSettingsStore.getState().defaultPromptSnoozedUntil!;
+    const day = 24 * 60 * 60 * 1000;
+    expect(until - before).toBeGreaterThanOrEqual(14 * day);
+    expect(until - Date.now()).toBeLessThanOrEqual(14 * day);
+  });
+
+  it("'never ask' keeps the prompt hidden after a relaunch", async () => {
+    useSettingsStore.getState().neverAskDefault();
+    const until = (await relaunch()).defaultPromptSnoozedUntil;
+    expect(until).toBe(NEVER_ASK_DEFAULT);
+    expect(isDefaultPromptSnoozed(until)).toBe(true);
+  });
+
+  it("toggling an export profile turns it off, then back on", async () => {
+    const s = useSettingsStore.getState();
+    s.toggleExportProfile("slack-html");
+    s.toggleExportProfile("email-html");
+    expect((await relaunch()).disabledProfileIds).toEqual(["slack-html", "email-html"]);
+    useSettingsStore.getState().toggleExportProfile("slack-html");
+    expect((await relaunch()).disabledProfileIds).toEqual(["email-html"]);
+  });
+
+  it("toggling a linter rule off and on again", async () => {
+    const s = useSettingsStore.getState();
+    s.toggleLinterRule("MD013");
+    expect((await relaunch()).linterConfig.disabledRules).toEqual(["MD013"]);
+    useSettingsStore.getState().toggleLinterRule("MD013");
+    expect((await relaunch()).linterConfig.disabledRules).toEqual([]);
+  });
+
+  it("adds, edits and removes a custom snippet by label", async () => {
+    const s = useSettingsStore.getState();
+    s.addCustomSnippet({ label: "sig", template: "-- me" });
+    s.addCustomSnippet({ label: "todo", template: "- [ ] $0" });
+    useSettingsStore.getState().updateCustomSnippet("sig", { template: "Thanks, me" });
+    expect((await relaunch()).customSnippets).toEqual([
+      { label: "sig", template: "Thanks, me" },
+      { label: "todo", template: "- [ ] $0" },
+    ]);
+    useSettingsStore.getState().removeCustomSnippet("sig");
+    expect((await relaunch()).customSnippets).toEqual([
+      { label: "todo", template: "- [ ] $0" },
+    ]);
+  });
+
+  it("removing the stored settings returns defaults on the next launch", async () => {
+    useSettingsStore.getState().setFontSize(20);
+    useSettingsStore.persist.clearStorage();
+    expect(localStorage.getItem("mdopener-settings")).toBeNull();
+    expect((await relaunch()).fontSize).toBe(17);
+  });
+});

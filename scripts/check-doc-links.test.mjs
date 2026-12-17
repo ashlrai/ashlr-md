@@ -1,7 +1,5 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { writeFileSync, rmSync, readFileSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
@@ -16,18 +14,7 @@ import {
   scan,
   slug,
 } from './check-doc-links.mjs';
-
-const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
-
-function fixture(files) {
-  const root = mkdtempSync(join(tmpdir(), 'doclinks-'));
-  for (const [rel, body] of Object.entries(files)) {
-    const p = join(root, rel);
-    mkdirSync(join(p, '..'), { recursive: true });
-    writeFileSync(p, body);
-  }
-  return root;
-}
+import { REPO_ROOT, fixture } from './test-kit.mjs';
 
 test('consecutive fixture index additions cannot introduce live example links', () => {
   const root = fixture({ 'docs/index.md': '# Fixtures\n' });
@@ -222,6 +209,7 @@ test('generated dependency, build and fixture directories are not scanned', () =
   const root = fixture({
     'README.md': '# R\n[ok](./docs/a.md)\n',
     'docs/a.md': '# A\n',
+    '.github/copilot-instructions.md': '[ok](../README.md)\n',
     'node_modules/pkg/README.md': '[x](./gone.md)\n',
     'target/doc/README.md': '[x](./gone.md)\n',
     'dist/assets/README.md': '[x](./gone.md)\n',
@@ -230,7 +218,20 @@ test('generated dependency, build and fixture directories are not scanned', () =
   });
   const r = scan(root, { dirs: ['.'] });
   assert.deepEqual(r.broken, []);
-  assert.equal(r.files, 2); // README.md and docs/a.md only
+  assert.equal(r.files, 3); // README.md, docs/a.md and .github/copilot-instructions.md only
+  rmSync(root, { recursive: true });
+});
+
+test('broken relative links under .github are reported', () => {
+  const root = fixture({
+    'AGENTS.md': '# Agents\n',
+    '.github/copilot-instructions.md': 'Read [AGENTS.md](AGENTS.md).\n',
+  });
+  const r = scan(root, { dirs: ['.'] });
+  assert.deepEqual(
+    r.broken.map((b) => [b.file, b.dest]),
+    [['.github/copilot-instructions.md', 'AGENTS.md']],
+  );
   rmSync(root, { recursive: true });
 });
 

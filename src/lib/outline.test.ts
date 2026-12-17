@@ -791,3 +791,18 @@ describe("filterHeadings", () => {
     expect(filterHeadings([], "heading")).toEqual([]);
   });
 });
+
+describe("markdownLines keeps the last scan", () => {
+  it("scans a document once however many readers ask", () => {
+    const doc = "# One\n\n- [ ] task\n";
+    expect(markdownLines(`${doc}`)).toBe(markdownLines(doc));
+  });
+
+  it("scans again when the text changes, and back", () => {
+    const a = markdownLines("# One\n");
+    const b = markdownLines("# Two\n");
+    expect(b).not.toBe(a);
+    expect(b[0].text).toBe("# Two");
+    expect(markdownLines("# One\n")[0].text).toBe("# One");
+  });
+});

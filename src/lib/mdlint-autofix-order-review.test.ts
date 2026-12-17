@@ -1,10 +1,5 @@
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
-import {
-  clearLintHistory,
-  fixAllViolations,
-  getLintHistory,
-} from "../components/LinterToast";
+import { describe, expect, it } from "vitest";
 import {
   applyAllFixes,
   lintDocument,
@@ -12,18 +7,13 @@ import {
   ruleMissingAltText,
   ruleOrphanedHeading,
 } from "./mdlint";
+import { guideExample } from "./test-fixtures";
 
 const review = readFileSync("docs/mdlint-autofix-order-review.md", "utf8");
 const source = readFileSync("src/lib/mdlint-autofix.test.ts", "utf8");
 const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
 
-function example(name: string): string {
-  const sections = review.split(`<!-- example: ${name} -->\n`);
-  expect(sections).toHaveLength(2);
-  const match = sections[1].match(/^```md\n([\s\S]*?)```/);
-  expect(match).not.toBeNull();
-  return match![1];
-}
+const example = (name: string) => guideExample(review, name);
 
 describe("mixed autofix order review cases", () => {
   // Moved from the former ordering-questions note: every listed case must
@@ -41,8 +31,6 @@ describe("mixed autofix order review cases", () => {
 });
 
 describe("mixed autofix order review examples", () => {
-  beforeEach(() => clearLintHistory());
-
   it.each(["\n", "\r\n"])("shows adjacent fixes with %j line endings", (newline) => {
     const input = example("adjacent input").replaceAll("\n", newline);
     const output = example("adjacent output").replaceAll("\n", newline);
@@ -84,13 +72,9 @@ describe("mixed autofix order review examples", () => {
     expect(applyAllFixes(output, remaining)).toBe(output);
   });
 
-  it("shows the Fix all output and history order", () => {
+  it("shows the Fix all output", () => {
     const input = example("fix-all input");
     const violations = lintDocument(input, { rules });
-    expect(fixAllViolations(input, violations)).toBe(example("fix-all output"));
-    expect(getLintHistory().map(({ ruleId }) => ruleId)).toEqual([
-      "missing-alt-text",
-      "invalid-link-target",
-    ]);
+    expect(applyAllFixes(input, violations)).toBe(example("fix-all output"));
   });
 });

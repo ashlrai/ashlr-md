@@ -30,7 +30,7 @@ import {
   prevSnippetField,
   snippetCompletion,
 } from "@codemirror/autocomplete";
-import { type Extension, StateEffect } from "@codemirror/state";
+import type { Extension } from "@codemirror/state";
 import { type EditorView, keymap } from "@codemirror/view";
 import { markdownLines } from "./outline";
 import { splitRow } from "./tableEditor";
@@ -91,22 +91,6 @@ export function isInsideFencedCode(doc: string, pos: number): boolean {
     return l.kind === "code" || (l.kind === "fence" && pos > l.start);
   }
   return false;
-}
-
-/**
- * Return the text of the current line up to `pos`.
- */
-export function lineTextBefore(doc: string, pos: number): string {
-  const lineStart = doc.lastIndexOf("\n", pos - 1) + 1;
-  return doc.slice(lineStart, pos);
-}
-
-/**
- * Return true when the cursor is on a table row line (line starts with `|`).
- */
-export function isOnTableRow(doc: string, pos: number): boolean {
-  const before = lineTextBefore(doc, pos);
-  return before.trimStart().startsWith("|");
 }
 
 /**
@@ -487,9 +471,3 @@ export function buildSnippetExtension(
     tableRowKeymap(),
   ];
 }
-
-// ---------------------------------------------------------------------------
-// Exported helpers for testing
-// ---------------------------------------------------------------------------
-
-export { nextSnippetField, prevSnippetField, StateEffect };

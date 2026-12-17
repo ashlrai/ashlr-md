@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import ciWorkflow from "../.github/workflows/ci.yml?raw";
 import releaseWorkflow from "../.github/workflows/release.yml?raw";
 import agentsDoc from "../docs/AGENTS.md?raw";
+import examplesDoc from "../docs/EXAMPLES.md?raw";
 import installDoc from "../docs/INSTALL.md?raw";
 import phantomDoc from "../docs/PHANTOM.md?raw";
 import releasingDoc from "../docs/RELEASING.md?raw";
@@ -319,6 +320,14 @@ describe("doc facts: mdopen --help and docs/AGENTS.md", () => {
     }
   });
 
+  it("the end-of-flags example names a Markdown file", () => {
+    const paths = all(/^mdopen -- (\S+)/gm, usage);
+    expect(paths.length).toBeGreaterThan(0);
+    for (const path of paths) {
+      expect(path).toMatch(/^-.+\.(md|markdown|mdown|mkd|mdx)$/);
+    }
+  });
+
   it("the usage block's comments line up", () => {
     const cols = usage
       .split("\n")
@@ -502,6 +511,13 @@ describe("doc facts: README quick start", () => {
     const download = readme.split("## Download\n")[1]?.split("\n## ")[0] ?? "";
     expect(download).toContain("installers do not put `mdopen` on `PATH`");
     expect(download).toContain("Preferences, Command-line tool, Install mdopen");
+  });
+
+  it("checks for an existing Claude Code server before registering it", () => {
+    const setup = examplesDoc.split("## Claude Code\n")[1]?.split("\n## ")[0] ?? "";
+    expect(setup).toMatch(
+      /claude mcp list[\s\S]*no `ashlr-md` entry[\s\S]*claude mcp add/,
+    );
   });
 });
 

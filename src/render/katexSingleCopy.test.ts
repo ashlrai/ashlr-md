@@ -1,5 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { createBuilder, createIdResolver } from "vite";
 import { describe, expect, it } from "vitest";
 
 const root = resolve(__dirname, "../..");
@@ -8,7 +10,8 @@ const root = resolve(__dirname, "../..");
  * rehype-katex and mermaid pinned their own katex 0.16 under the root 0.17,
  * so the startup bundle carried two copies of KaTeX (about 260 KB of the
  * 1.6 MB entry chunk) and mermaid a third, and the read view rendered 0.16
- * HTML under 0.17 CSS. The `overrides` entry in package.json keeps one copy.
+ * HTML under 0.17 CSS. The Bun override covers fresh installs and Vite
+ * resolves from the root even when an older install left nested copies.
  */
 describe("one KaTeX in the dependency tree", () => {
   it("bun.lock has no nested katex", () => {
@@ -17,11 +20,22 @@ describe("one KaTeX in the dependency tree", () => {
     expect(copies).toEqual(["katex"]);
   });
 
-  it("the packages that use katex get the root copy", () => {
-    for (const user of ["rehype-katex", "mermaid", "micromark-extension-math"]) {
-      expect(
-        existsSync(resolve(root, "node_modules", user, "node_modules/katex")),
-      ).toBe(false);
+  it("bundles the root KaTeX for every consumer", async () => {
+    const { config, environments } = await createBuilder({ root });
+    const client = environments.client;
+    const resolveId = createIdResolver(config);
+    const rootKatex = await resolveId(client, "katex");
+    expect(rootKatex).toBeDefined();
+    const app = createRequire(import.meta.url);
+    const remarkMath = createRequire(app.resolve("remark-math"));
+    for (const importer of [
+      app.resolve("rehype-katex"),
+      app.resolve("mermaid"),
+      remarkMath.resolve("micromark-extension-math"),
+      app.resolve("@milkdown/crepe"),
+    ]) {
+      expect(await resolveId(client, "katex", importer), importer).toBe(rootKatex);
     }
+    expect(client.config.resolve.dedupe).toContain("katex");
   });
 });

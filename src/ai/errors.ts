@@ -7,6 +7,17 @@
 // Shared by every AI surface: the sidebar chat and quick actions, the
 // selection popover, and the editors' inline transforms.
 
+import { isMacPlatform } from "../lib/platform";
+
+/** True when `err` is a cancelled request: an AbortError, or the bridge's "Aborted" message. */
+export function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof Error && err.message === "Aborted") ||
+    (typeof err === "string" && err === "Aborted") ||
+    (err instanceof DOMException && err.name === "AbortError")
+  );
+}
+
 export interface AIErrorInfo {
   /** One or two plain sentences: what went wrong and what to do next. */
   message: string;
@@ -49,12 +60,6 @@ export const NO_PROVIDER_RUN_MESSAGE =
  */
 export const NO_PROVIDER_EXPLAIN_MESSAGE =
   "No AI provider was found, so the changes were not explained. Set one up here, then click Explain changes again.";
-
-/** Whether the app runs on macOS, read at call time. */
-export function isMacPlatform(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /Mac/.test(navigator.platform || navigator.userAgent || "");
-}
 
 /**
  * How to get an AI provider, true for the platform: the on-device model
@@ -102,7 +107,10 @@ function anthropicReason(raw: string): string | null {
   try {
     const msg = (JSON.parse(raw.slice(idx)) as { error?: { message?: unknown } }).error
       ?.message;
-    return typeof msg === "string" && msg.trim() ? msg.trim() : null;
+    // Without its closing period: the reason is quoted mid-sentence, and
+    // "...for this model.. Change what it names" read as a typo.
+    const reason = typeof msg === "string" ? msg.replace(/[.\s]+$/, "").trim() : "";
+    return reason || null;
   } catch {
     return null;
   }
@@ -211,6 +219,17 @@ export function describeAIError(err: unknown): AIErrorInfo {
           "No Anthropic API key is saved. Add one in Preferences, Anthropic API key.",
         detail,
         setup: "key",
+      };
+    }
+    // The HTTP client could not be built (a bad proxy or TLS setting), so
+    // nothing was sent and a retry fails the same way. This used to fall
+    // through to "The AI request failed. Wait a moment, then retry."
+    if (/^Anthropic client setup failed/i.test(raw)) {
+      return {
+        message:
+          "Ashlr MD could not set up its connection to Anthropic, so nothing was sent. Check ANTHROPIC_BASE_URL and your proxy settings, then send again.",
+        detail,
+        setup: "config",
       };
     }
     if (

@@ -50,7 +50,6 @@ import { MAX_FILES, useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
 import { useConversationStore } from "../store/memoryStore";
 import { useRecentStore } from "../store/recentStore";
-import { syncDocToSession } from "../store/sessionPersistenceStore";
 // ── Handler modules ───────────────────────────────────────────────────────────
 import { handleOpen, handlePresent } from "./handlers/conversation";
 import {
@@ -61,14 +60,6 @@ import {
 } from "./handlers/edit";
 import { handleExportPayload } from "./handlers/export";
 import { handleRequestReview } from "./handlers/review";
-
-// ── Re-exports (public API surface unchanged) ─────────────────────────────────
-
-export type {
-  StreamEditApplyPayload,
-  StreamEditCandidateResult,
-  StreamEditPayload,
-} from "./handlers/types";
 
 // ── Session persistence helpers (exported for use in MCP tools / tests) ────────
 
@@ -139,29 +130,32 @@ export function useMcpBridge(): void {
       vaultTimer.current = setTimeout(syncVaultNow, 200);
     };
 
-    const scheduleSessionSync = () => {
-      const { currentSessionId } = useConversationStore.getState();
-      if (!currentSessionId) return;
+    // The session a pending write belongs to. It is captured when the write is
+    // scheduled, not read when the timer fires: the timer used to re-read
+    // currentSessionId, so a message appended just before endSession() or a
+    // switch to another session was never written to disk.
+    let pendingSessionId: string | null = null;
+    const flushSessionSync = () => {
       if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
-      sessionTimer.current = setTimeout(() => {
-        const { currentSessionId: sid } = useConversationStore.getState();
-        if (sid) {
-          void persistSession(sid);
-        }
-      }, 500);
+      sessionTimer.current = null;
+      const sid = pendingSessionId;
+      pendingSessionId = null;
+      if (sid) void persistSession(sid);
     };
 
-    const schedulePersistenceSync = () => {
-      const { path, content } = useDocumentStore.getState();
-      if (path && content) {
-        void syncDocToSession(path, content).catch(() => {
-          // Non-fatal — persistence is best-effort.
-        });
+    const scheduleSessionSync = () => {
+      const { currentSessionId } = useConversationStore.getState();
+      // The session ended or changed: write the one that was pending now.
+      if (pendingSessionId !== null && pendingSessionId !== currentSessionId) {
+        flushSessionSync();
       }
+      if (!currentSessionId) return;
+      if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
+      pendingSessionId = currentSessionId;
+      sessionTimer.current = setTimeout(flushSessionSync, 500);
     };
 
     const unsubDoc = useDocumentStore.subscribe(scheduleSync);
-    const unsubDocPersistence = useDocumentStore.subscribe(schedulePersistenceSync);
     const unsubRecent = useRecentStore.subscribe(scheduleSync);
     const unsubActivity = useActivityStore.subscribe(scheduleVaultSync);
     const unsubConversation = useConversationStore.subscribe(scheduleSessionSync);
@@ -203,13 +197,13 @@ export function useMcpBridge(): void {
     return () => {
       disposed = true;
       unsubDoc();
-      unsubDocPersistence();
       unsubRecent();
       unsubActivity();
       unsubConversation();
       if (syncTimer.current !== null) clearTimeout(syncTimer.current);
       if (vaultTimer.current !== null) clearTimeout(vaultTimer.current);
-      if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
+      // Write a session log still waiting on its debounce instead of dropping it.
+      flushSessionSync();
       for (const fn of live) fn();
     };
   }, []); // Mount once — stores are singletons, no deps needed.

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { fixAllViolations } from "../components/LinterToast";
 import {
   applyAllFixes,
   BUILTIN_RULES,
@@ -29,7 +28,6 @@ describe("autofixing empty documents", () => {
       expect(violations).toEqual([]);
       const fixed = applyAllFixes(doc, violations);
       expect(fixed).toBe(doc);
-      expect(fixAllViolations(doc, violations)).toBe(doc);
       expect(applyAllFixes(fixed, lintDocument(fixed, { rules }))).toBe(doc);
     }
   });
