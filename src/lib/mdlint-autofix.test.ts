@@ -961,6 +961,23 @@ describe("image with descriptive alt text", () => {
     expect(fixed).toBe(`See ${image} and [the draft](TODO).\n`);
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
+
+  it("preserves the complete relative image syntax between two autofixes", () => {
+    const image = String.raw`![Trail map showing the \[North Loop\] detour](<../maps/north loop.svg?view=print#detour> "Trail map")`;
+    const doc = `See [the trail guide]() and ${image} beside ![](legend.svg).\n`;
+    const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "invalid-link-target",
+      "missing-alt-text",
+    ]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(
+      `See [the trail guide](TODO) and ${image} beside ![TODO: describe image](legend.svg).\n`,
+    );
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
 });
 
 describe("document with no invalid links or images", () => {
