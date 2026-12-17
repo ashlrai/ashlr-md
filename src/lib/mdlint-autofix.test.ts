@@ -32888,9 +32888,10 @@ describe("original PR 1222: undescribed image destination punctuation", () => {
   it.each([
     ["query, fragment and percent-escapes", "images/caf%C3%A9.png?size=2&v=1#top"],
     ["balanced parentheses", "img/chart_(v2).png"],
+    ["escaped closing parenthesis", "img/chart\\).png"],
     ["commas, semicolons and tildes", "a,b;c~d.png"],
     ["angle brackets with spaces", "<my images/chart (1).png>"],
-  ])("keeps a destination with punctuation unchanged (%s)", (_name, destination) => {
+  ])("fixes empty alt text once and keeps the source (%s)", (_name, destination) => {
     const rules = [ruleMissingAltText];
     const doc = `Intro.\n\n![](${destination} "Title") then *prose*.\nTail.\n`;
     const violations = lintDocument(doc, { rules });
@@ -32900,7 +32901,9 @@ describe("original PR 1222: undescribed image destination punctuation", () => {
     expect(fixed).toBe(
       `Intro.\n\n![TODO: describe image](${destination} "Title") then *prose*.\nTail.\n`,
     );
-    expect(lintDocument(fixed, { rules })).toEqual([]);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(fixed);
   });
 });
 
