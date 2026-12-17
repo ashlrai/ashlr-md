@@ -21794,6 +21794,21 @@ describe("rule:missing-alt-text undescribed image beside a described image in a 
   });
 
   it.each([
+    ["without a final newline", ""],
+    ["with a final newline", "\n"],
+  ])("fills empty alt text in the last table cell %s", (_name, ending) => {
+    const doc =
+      '| Item | Preview |\n| --- | --- |\n| Chart | ![](chart.png "Quarterly chart")';
+    const expected =
+      '| Item | Preview |\n| --- | --- |\n| Chart | ![TODO: describe image](chart.png "Quarterly chart")';
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc + ending, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyAllFixes(doc + ending, violations)).toBe(expected + ending);
+  });
+
+  it.each([
     "\n",
     "\r\n",
   ])("preserves Unicode before an empty-alt image in a table cell (%j)", (newline) => {
