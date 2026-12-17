@@ -31190,6 +31190,24 @@ describe("Original PR 1089: autofix preserves described images with Unicode alt 
 
 describe("Original PR 1112: invalid-link-target autofix: invalid link on the second line", () => {
   it.each([
+    "\n",
+    "\r\n",
+  ])("preserves the first line's matching code example and hard break (%j)", (newline) => {
+    const firstLine = "Café example: `[draft](#)`  ";
+    const doc = `${firstLine}${newline}[draft](#)`;
+    const expected = `${firstLine}${newline}[draft](TODO)`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId, range }) => [ruleId, range?.from.line])).toEqual([
+      ["invalid-link-target", 2],
+    ]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
+  it.each([
     ["empty", ""],
     ["whitespace-only", "   "],
     ["lone fragment", "#"],
