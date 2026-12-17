@@ -76,11 +76,6 @@ impl SavedReview {
     }
 }
 
-/// `~/.mdopener/reviews`, or None without a home directory.
-pub fn reviews_dir() -> Option<PathBuf> {
-    crate::mdopener_dir::reviews_dir()
-}
-
 fn fnv1a(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in bytes {
@@ -145,7 +140,8 @@ pub fn save(dir: &Path, review: &SavedReview) -> std::io::Result<bool> {
     if bytes.len() as u64 > MAX_REVIEW_FILE_BYTES {
         return Err(too_large_error(bytes.len()));
     }
-    create_private_dir(dir)?;
+    // Owner-only, as mdopener-mcp keeps the sessions directory.
+    crate::private_fs::create_private_dir(dir).map_err(|e| e.into_io())?;
     let file = review_file(dir, &review.path);
     let tmp = file.with_extension(format!("json.{}.tmp", std::process::id()));
     // Owner-only (`0600` on Unix) from creation; `create_new` also refuses to
@@ -155,12 +151,6 @@ pub fn save(dir: &Path, review: &SavedReview) -> std::io::Result<bool> {
         let _ = std::fs::remove_file(&tmp);
     })?;
     Ok(true)
-}
-
-/// `dir` (and parents) exists and is owner-only — shared with mdopener-mcp
-/// (`crate::private_fs`), which keeps the sessions directory the same way.
-fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    crate::private_fs::create_private_dir(dir).map_err(|e| e.into_io())
 }
 
 /// Whether `saved` describes the file as it is now: false (stale) when the

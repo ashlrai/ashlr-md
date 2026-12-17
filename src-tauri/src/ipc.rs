@@ -176,7 +176,7 @@ fn saved_review(id: &str, r: &ReviewRecord, now: u64) -> Option<crate::review_st
 /// can report it while the app is closed. Best effort: a failure is logged,
 /// never surfaced to the reviewer.
 fn persist_review(id: &str, r: &ReviewRecord, now: u64) {
-    let (Some(saved), Some(dir)) = (saved_review(id, r, now), crate::review_store::reviews_dir())
+    let (Some(saved), Some(dir)) = (saved_review(id, r, now), crate::mdopener_dir::reviews_dir())
     else {
         return;
     };
