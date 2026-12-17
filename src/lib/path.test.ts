@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { baseName, dirName, withoutVerbatimPrefix } from "./path";
+import {
+  baseName,
+  dirName,
+  MARKDOWN_EXT,
+  MARKDOWN_EXTENSIONS,
+  withoutVerbatimPrefix,
+} from "./path";
 
 describe("baseName", () => {
   it("returns the last path component for slash and backslash paths", () => {
@@ -47,5 +53,14 @@ describe("dirName", () => {
 
   it("reads a path with any backslash as a Windows path", () => {
     expect(dirName("C:\\vault/notes/plan.md")).toBe("C:");
+  });
+});
+
+describe("MARKDOWN_EXT", () => {
+  it("matches every Markdown extension, any case, and nothing else", () => {
+    for (const ext of MARKDOWN_EXTENSIONS)
+      expect(MARKDOWN_EXT.test(`a.${ext.toUpperCase()}`)).toBe(true);
+    expect(MARKDOWN_EXT.test("a.md.txt")).toBe(false);
+    expect(MARKDOWN_EXT.test("md")).toBe(false);
   });
 });

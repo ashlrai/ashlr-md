@@ -29,3 +29,9 @@ export function withoutVerbatimPrefix(path: string): string {
   if (path.startsWith("\\\\?\\")) return path.slice(4);
   return path;
 }
+
+/** The extensions Ashlr MD opens as Markdown (mirrors `MD_EXTENSIONS` in src-tauri). */
+export const MARKDOWN_EXTENSIONS = ["md", "markdown", "mdown", "mkd", "mdx"] as const;
+
+/** Matches a file name or path that ends in a Markdown extension. */
+export const MARKDOWN_EXT = new RegExp(`\\.(${MARKDOWN_EXTENSIONS.join("|")})$`, "i");
