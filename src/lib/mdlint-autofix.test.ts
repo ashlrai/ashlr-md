@@ -32312,6 +32312,20 @@ describe("Original PR 1148 restoration", () => {
 
 // ─── Undescribed image on a CRLF line ────────────────────────────────────────
 describe("autofix: undescribed image on a CRLF line", () => {
+  it("preserves a CRLF inside the image title as well as surrounding lines", () => {
+    const destination = 'images/chart.png "Quarterly results\r\nby region"';
+    const doc = `Opening line.\r\nSee ![](${destination}) for details.\r\nClosing line.\r\n`;
+    const expected = `Opening line.\r\nSee ![TODO: describe image](${destination}) for details.\r\nClosing line.\r\n`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each([
     ["empty alt", "![](images/chart.png)"],
     ["whitespace alt", '![   ](images/chart.png "Chart")'],
