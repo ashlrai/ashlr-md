@@ -18180,6 +18180,24 @@ describe("autofix: undescribed image at the end of a document", () => {
 // ─── Invalid link as the last thing in a document with no final newline ──────
 
 describe("autofix: invalid link in a document without a final newline", () => {
+  it.each([
+    "\n",
+    "\r\n",
+  ])("fixes a destination that spans the final line break (%j)", (newline) => {
+    const prefix = `Intro.${newline}${newline}See `;
+    const doc = `${prefix}[draft]( ${newline}  )`;
+    const expected = `${prefix}[draft](TODO)`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range?.to.offset).toBe(doc.length);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("fixes a final link alongside another default-rule violation without adding a newline", () => {
     const doc = "---\ntitle: Guide\n---\n\nRead this.   \nSee [draft]()";
     const expected = "---\ntitle: Guide\n---\n\nRead this.\nSee [draft](TODO)";
