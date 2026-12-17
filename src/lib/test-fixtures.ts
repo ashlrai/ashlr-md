@@ -36,18 +36,6 @@ export function makeTab(id: string, over: Partial<Tab> = {}): Tab {
 }
 
 /**
- * The fenced ````md` block right after `<!-- example: name -->` in a guide
- * document. The marker must appear exactly once, followed by the fence.
- */
-export function guideExample(doc: string, name: string): string {
-  const sections = doc.split(`<!-- example: ${name} -->\n`);
-  expect(sections).toHaveLength(2);
-  const match = sections[1].match(/^```md\n([\s\S]*?)```/);
-  expect(match).not.toBeNull();
-  return match![1];
-}
-
-/**
  * Snapshot the localStorage blob under `key` so it can be re-planted after a
  * setState() wipe — zustand persist middleware overwrites LS on setState.
  * Returns a restore function.

@@ -10,7 +10,6 @@ import {
   DatabaseIcon,
   ExportIcon,
   LinkIcon,
-  LinterIcon,
   MemoryIcon,
   TerminalIcon,
   VaultIcon,
@@ -30,7 +29,6 @@ import { CliSection } from "./sections/CliSection";
 import { DefaultHandlerSection } from "./sections/DefaultHandlerSection";
 import { EmbedSection } from "./sections/EmbedSection";
 import { ExportTemplateSection } from "./sections/ExportTemplateSection";
-import { LinterRulesSection } from "./sections/LinterRulesSection";
 import { McpSection } from "./sections/McpSection";
 import { MemorySection } from "./sections/MemorySection";
 import { VaultSection } from "./sections/VaultSection";
@@ -205,14 +203,6 @@ export function SettingsPanel() {
           <section className="settings-section">
             <SectionHeader icon={<ExportIcon />} title="Export templates" />
             <ExportTemplateSection />
-          </section>
-
-          <div className="settings-divider" />
-
-          {/* 10 · Linter rules */}
-          <section className="settings-section">
-            <SectionHeader icon={<LinterIcon />} title="Linter rules" />
-            <LinterRulesSection />
           </section>
         </div>
 
