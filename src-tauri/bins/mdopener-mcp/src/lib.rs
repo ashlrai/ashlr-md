@@ -3157,7 +3157,7 @@ to ask again.";
 /// app saved for `path` (none: null verdict). `stale` is true when the file
 /// is not the one that was reviewed, so an old approval is never current.
 fn disk_annotations(path: &str, note: &str) -> Value {
-    let saved = review_store::reviews_dir().and_then(|d| review_store::load(&d, path));
+    let saved = mdopener_dir::reviews_dir().and_then(|d| review_store::load(&d, path));
     // The raw OS text ("No such file or directory (os error 2)") read like a
     // fault: it is worded as the other disk tools word it.
     let read = checked_document(path, "path").and_then(|doc| {
