@@ -10,6 +10,7 @@
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { anchorElement } from "../../lib/docLinks";
 
 interface FootnoteRefProps {
   href: string;
@@ -33,14 +34,24 @@ export function FootnoteRef({ href, children, ...rest }: FootnoteRefProps) {
   const show = useCallback(() => {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
-      const def = document.getElementById(href.slice(1));
-      if (!def || !anchorRef.current) return;
+      const anchor = anchorRef.current;
+      if (!anchor) return;
+      // rehype-sanitize prefixes the definition's id a second time
+      // (`user-content-user-content-fn-1` for `#user-content-fn-1`), so a
+      // plain getElementById found nothing and the card never showed. Look
+      // it up as a click on the link does, within the enclosing embed (an
+      // embedded note numbers its footnotes from 1 too).
+      const def = anchorElement(
+        href.slice(1),
+        anchor.closest(".wikiembed") ?? document,
+      );
+      if (!def) return;
       // Clone and strip the back-reference arrow(s) before previewing.
       const clone = def.cloneNode(true) as HTMLElement;
       for (const back of clone.querySelectorAll('a[href^="#user-content-fnref"]')) {
         back.remove();
       }
-      const rect = anchorRef.current.getBoundingClientRect();
+      const rect = anchor.getBoundingClientRect();
       const left = Math.min(rect.left, window.innerWidth - 360);
       setCard({ html: clone.innerHTML, top: rect.bottom + 6, left: Math.max(8, left) });
     }, 180);

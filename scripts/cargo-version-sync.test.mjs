@@ -1,11 +1,10 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { REPO_ROOT, tmpDir } from "./test-kit.mjs";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
+const root = REPO_ROOT;
 
 /**
  * Extract version from the [package] section of a Cargo.toml file.
@@ -44,7 +43,7 @@ function checkVersions(dir, cargoPath = "src-tauri/Cargo.toml") {
 }
 
 function fixture(pkgVersion, cargoVersion) {
-  const dir = mkdtempSync(join(tmpdir(), "cargover-"));
+  const dir = tmpDir("cargover-");
   mkdirSync(join(dir, "src-tauri"), { recursive: true });
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", version: pkgVersion }));
   const esc = String.fromCharCode(34);

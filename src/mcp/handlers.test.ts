@@ -72,10 +72,6 @@ vi.mock("../store/toastStore", () => ({
   toast: { info: vi.fn(), success: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock("../store/sessionPersistenceStore", () => ({
-  syncDocToSession: vi.fn().mockResolvedValue(undefined),
-}));
-
 vi.mock("../lib/export", () => ({
   exportPdf: vi.fn().mockResolvedValue(undefined),
   exportDocx: vi.fn().mockResolvedValue(undefined),
@@ -117,7 +113,6 @@ function resetStores(): void {
     reloadNonce: 0,
     tabs: [],
     activeId: null,
-    pendingOps: [],
   });
   useUiStore.setState({ exportOpen: false, exportFormat: null, zenMode: false });
   useReviewStore.setState({ pending: null, draftComment: "" } as unknown as Parameters<

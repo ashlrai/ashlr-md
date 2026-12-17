@@ -7,6 +7,8 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(async () => ({
   plugins: [react()],
+  // Match the root KaTeX CSS even if an older install has nested renderers.
+  resolve: { dedupe: ["katex"] },
 
   // Milkdown depends on ProseMirror (CJS); pre-bundle so dev doesn't choke.
   optimizeDeps: {

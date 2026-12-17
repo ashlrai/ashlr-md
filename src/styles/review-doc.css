@@ -130,18 +130,18 @@
 }
 
 .review-card__finding-link {
-  color: var(--text);
-  text-decoration: none;
+  padding: 0;
+  border: 0;
   border-bottom: 1px solid transparent;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
   cursor: pointer;
 }
 .review-card__finding-link:hover {
   color: var(--accent);
   border-bottom-color: color-mix(in srgb, var(--accent) 50%, transparent);
-}
-
-.review-card__finding-text {
-  color: var(--text);
 }
 
 .review-card__finding-conf {

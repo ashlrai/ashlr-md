@@ -13,26 +13,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
+import { actWait } from "../../lib/test-fixtures";
 import { pollUntil } from "../../lib/test-utils";
 import { useDocumentStore } from "../../store/documentStore";
-import { MarkdownEditor } from "./MarkdownEditor";
+import { MountedEditor } from "./test-utils";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const wait = (ms: number) =>
-  act(async () => {
-    await new Promise((r) => setTimeout(r, ms));
-  });
-
-// The same content/key subscription as Shell: external replacements remount
-// the mount-once Milkdown editor, ordinary typing does not.
-function MountedEditor() {
-  const { path, content, reloadNonce } = useDocumentStore();
-  return createElement(MarkdownEditor, {
-    key: `${path}-${reloadNonce}`,
-    initialContent: content,
-  });
-}
+const wait = actWait;
 
 describe("WYSIWYG editor: edits not reported yet", () => {
   let host: HTMLDivElement;

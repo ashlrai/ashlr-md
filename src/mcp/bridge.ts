@@ -50,7 +50,6 @@ import { MAX_FILES, useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
 import { useConversationStore } from "../store/memoryStore";
 import { useRecentStore } from "../store/recentStore";
-import { syncDocToSession } from "../store/sessionPersistenceStore";
 // ── Handler modules ───────────────────────────────────────────────────────────
 import { handleOpen, handlePresent } from "./handlers/conversation";
 import {
@@ -87,7 +86,6 @@ export function useMcpBridge(): void {
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const vaultTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sessionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     // ── 1. Subscribe to store changes and push to Rust (debounced 200 ms) ──
@@ -132,60 +130,34 @@ export function useMcpBridge(): void {
       vaultTimer.current = setTimeout(syncVaultNow, 200);
     };
 
+    // The session a pending write belongs to. It is captured when the write is
+    // scheduled, not read when the timer fires: the timer used to re-read
+    // currentSessionId, so a message appended just before endSession() or a
+    // switch to another session was never written to disk.
+    let pendingSessionId: string | null = null;
+    const flushSessionSync = () => {
+      if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
+      sessionTimer.current = null;
+      const sid = pendingSessionId;
+      pendingSessionId = null;
+      if (sid) void persistSession(sid);
+    };
+
     const scheduleSessionSync = () => {
       const { currentSessionId } = useConversationStore.getState();
+      // The session ended or changed: write the one that was pending now.
+      if (pendingSessionId !== null && pendingSessionId !== currentSessionId) {
+        flushSessionSync();
+      }
       if (!currentSessionId) return;
       if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
-      sessionTimer.current = setTimeout(() => {
-        const { currentSessionId: sid } = useConversationStore.getState();
-        if (sid) {
-          void persistSession(sid);
-        }
-      }, 500);
+      pendingSessionId = currentSessionId;
+      sessionTimer.current = setTimeout(flushSessionSync, 500);
     };
 
-    // Debounced 800 ms: it used to run per store update, so every keystroke
-    // (and every non-content update — cursor moves, OT bookkeeping) wrote the
-    // whole document to IndexedDB at once. The cache is a recovery aid, so
-    // trailing-edge lag is harmless.
-    const schedulePersistenceSync = () => {
-      if (persistTimer.current !== null) clearTimeout(persistTimer.current);
-      persistTimer.current = setTimeout(() => {
-        const { path, content } = useDocumentStore.getState();
-        if (path && content) {
-          void syncDocToSession(path, content).catch(() => {
-            // Non-fatal — persistence is best-effort.
-          });
-        }
-      }, 800);
-    };
-
-    // The doc subscriptions are gated on content/path actually changing:
-    // every other store update (remote cursors, op log, dirty flag, pending
-    // ops) used to schedule a sync that pushed the whole document to Rust —
-    // and wrote it to IndexedDB — anyway.
-    const docChanged = (
-      s: ReturnType<typeof useDocumentStore.getState>,
-      prev: ReturnType<typeof useDocumentStore.getState>,
-    ) => s.content !== prev.content || s.path !== prev.path;
-    const unsubDoc = useDocumentStore.subscribe((s, prev) => {
-      if (docChanged(s, prev)) scheduleSync();
-    });
-    const unsubDocPersistence = useDocumentStore.subscribe((s, prev) => {
-      if (docChanged(s, prev)) schedulePersistenceSync();
-    });
+    const unsubDoc = useDocumentStore.subscribe(scheduleSync);
     const unsubRecent = useRecentStore.subscribe(scheduleSync);
-    const unsubActivity = useActivityStore.subscribe((s, prev) => {
-      if (
-        s.watchedDir !== prev.watchedDir ||
-        s.files !== prev.files ||
-        s.truncated !== prev.truncated ||
-        s.scanCut !== prev.scanCut ||
-        s.depthCut !== prev.depthCut
-      ) {
-        scheduleVaultSync();
-      }
-    });
+    const unsubActivity = useActivityStore.subscribe(scheduleVaultSync);
     const unsubConversation = useConversationStore.subscribe(scheduleSessionSync);
 
     syncNow();
@@ -225,14 +197,13 @@ export function useMcpBridge(): void {
     return () => {
       disposed = true;
       unsubDoc();
-      unsubDocPersistence();
       unsubRecent();
       unsubActivity();
       unsubConversation();
       if (syncTimer.current !== null) clearTimeout(syncTimer.current);
       if (vaultTimer.current !== null) clearTimeout(vaultTimer.current);
-      if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
-      if (persistTimer.current !== null) clearTimeout(persistTimer.current);
+      // Write a session log still waiting on its debounce instead of dropping it.
+      flushSessionSync();
       for (const fn of live) fn();
     };
   }, []); // Mount once — stores are singletons, no deps needed.

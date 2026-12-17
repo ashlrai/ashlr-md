@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import { REPO_ROOT } from './test-kit.mjs';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = REPO_ROOT;
 
 // Match repository-relative paths at shell word boundaries, including paths
 // quoted as a whole and commands joined without whitespace (e.g. a&&b).

@@ -156,7 +156,7 @@ pub fn plan_fixes(root: &Path) -> FixPlan {
             plan.report_only.push(ReportOnly {
                 code: "state_dir_not_a_directory".into(),
                 file: Some(root.to_path_buf()),
-                message: "~/.mdopener is not a directory (or is a symlink); not changed".into(),
+                message: "~/.mdopener is not a directory (or is a symlink), so nothing was changed. Inspect it with `ls -ld ~/.mdopener`, move or remove it, then restart Ashlr MD.".into(),
             });
             return plan;
         }
@@ -168,7 +168,11 @@ pub fn plan_fixes(root: &Path) -> FixPlan {
                 plan.report_only.push(ReportOnly {
                     code: "not_a_regular_entry".into(),
                     file: Some(path.to_path_buf()),
-                    message: "a symlink or special file; never followed or changed".into(),
+                    message: format!(
+                        "{} is a symlink or special file, so doctor --fix never follows or changes it. Inspect it with `ls -ld {}` and remove or replace it if unexpected.",
+                        path.display(),
+                        path.display()
+                    ),
                 });
                 return;
             }
@@ -323,7 +327,12 @@ pub fn apply_fixes(root: &Path, plan: &FixPlan, now: std::time::SystemTime) -> F
                         r.applied = true;
                         r.previous_mode = Some(format!("{b:04o}"));
                     }
-                    Err(e) => r.message = Some(format!("skipped: {e}")),
+                    Err(e) => {
+                        r.message = Some(format!(
+                            "skipped: could not tighten permissions ({e}). Fix manually with `chmod {target_mode} '{}'` and re-run `mdopener-mcp doctor --fix --apply`.",
+                            file.display()
+                        ));
+                    }
                 }
             }
             #[cfg(not(unix))]
@@ -337,12 +346,19 @@ pub fn apply_fixes(root: &Path, plan: &FixPlan, now: std::time::SystemTime) -> F
                     if !same {
                         r.message = Some("skipped: the file changed while it was backed up".into());
                     } else if let Err(e) = std::fs::remove_file(file) {
-                        r.message = Some(format!("skipped: {e}"));
+                        r.message = Some(format!(
+                            "skipped: could not remove {} after backing it up ({e}). Check folder permissions with `ls -ld ~/.mdopener/reviews` and re-run `mdopener-mcp doctor --fix --apply`.",
+                            file.display()
+                        ));
                     } else {
                         r.applied = true;
                     }
                 }
-                Err(e) => r.message = Some(format!("skipped: backup failed ({e}); not changed")),
+                Err(e) => {
+                    r.message = Some(format!(
+                        "skipped: backup failed ({e}); file was not changed. Check permissions (`ls -ld ~/.mdopener/reviews`) and disk space (`df -h ~/.mdopener`), then re-run `mdopener-mcp doctor --fix --apply`."
+                    ));
+                }
             },
         }
         results.push(r);
@@ -351,7 +367,7 @@ pub fn apply_fixes(root: &Path, plan: &FixPlan, now: std::time::SystemTime) -> F
 }
 
 /// The `--apply` refusal: it only means something with `--fix`.
-pub const APPLY_WITHOUT_FIX: &str = "mdopener-mcp doctor: --apply needs --fix (doctor --fix previews, doctor --fix --apply repairs)";
+pub const APPLY_WITHOUT_FIX: &str = "mdopener-mcp doctor: --apply needs --fix because --apply only commits a repair plan. Run `mdopener-mcp doctor --fix` to preview, or `mdopener-mcp doctor --fix --apply` to repair.";
 
 /// Adds the shared `ashlr.doctor` v1 wrapper (ashlr-stack
 /// docs/ashlr-handshake.md, "Doctor JSON") to `doctor --fix --json`.
@@ -431,11 +447,24 @@ pub fn run(args: &[String], root: Option<&Path>) -> (String, String, i32) {
             "--json" => json = true,
             "--help" | "-h" => return (DOCTOR_HELP.to_string(), String::new(), 0),
             other => {
+                let norm = format!("--{}", other.trim_start_matches('-').to_ascii_lowercase());
+                let hint = match crate::closest::closest(
+                    &norm,
+                    &["--fix", "--apply", "--json", "--help", "--debug"],
+                    str::to_string,
+                ) {
+                    Some(near) => format!(
+                        "Did you mean `{near}`? Run `mdopener-mcp doctor --fix` to preview repairs, or `mdopener-mcp doctor --help` for options."
+                    ),
+                    None => "Run `mdopener-mcp doctor --fix` to preview repairs, or `mdopener-mcp doctor --help` for options.".to_string(),
+                };
                 return (
                     String::new(),
-                    format!("mdopener-mcp doctor: unknown argument `{other}`\n{DOCTOR_HELP}"),
+                    format!(
+                        "mdopener-mcp doctor: unknown argument `{other}`\n{hint}\n{DOCTOR_HELP}"
+                    ),
                     2,
-                )
+                );
             }
         }
     }
@@ -448,7 +477,7 @@ pub fn run(args: &[String], root: Option<&Path>) -> (String, String, i32) {
     let Some(root) = root else {
         return (
             String::new(),
-            "mdopener-mcp doctor: no home directory; set HOME\n".into(),
+            "mdopener-mcp doctor: cannot locate ~/.mdopener because no home directory is set. Set HOME and retry, e.g. `HOME=~ mdopener-mcp doctor --fix`.\n".into(),
             1,
         );
     };

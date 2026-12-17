@@ -3363,7 +3363,7 @@ fn resource_read_export_current_fails_fast_without_ipc() {
 // ════════════════════════════════════════════════════════════════════════════
 
 use mdopener_mcp::{
-    best_snippet_for_query, canonicalize_path, cosine_similarity, grep_vault, vault_file_paths,
+    best_snippet_for_query, canonicalize_path, cosine_similarity, vault_file_paths,
     SearchResult,
 };
 
@@ -3543,143 +3543,8 @@ fn vault_file_paths_ipc_error_is_an_error() {
     assert!(err.contains("ipc-port not found"), "{err}");
 }
 
-// ── grep_vault ────────────────────────────────────────────────────────────────
-
-#[test]
-fn grep_vault_without_vault_list_is_an_error() {
-    // IPC unavailable → no vault file list → error, not an empty result set.
-    let ipc = MockIpc::new().on_get("/vault", Err("ipc-port not found".into()));
-    assert!(grep_vault("anything", 50, &ipc).is_err());
-}
-
-#[test]
-fn grep_vault_empty_vault_returns_empty() {
-    let ipc = MockIpc::new().on_get("/vault", Ok(json!({ "files": [], "recents": [] })));
-    let results = grep_vault("anything", 50, &ipc).expect("grep_vault should not error");
-    assert!(results.is_empty(), "no vault paths → no results");
-}
-
-#[test]
-fn grep_vault_with_real_temp_file_finds_match() {
-    use std::io::Write;
-    // Write a temp file with known content.
-    let mut f = tempfile::Builder::new()
-        .prefix("note")
-        .suffix(".md")
-        .tempfile()
-        .expect("tempfile");
-    writeln!(f, "# Meeting notes\nThis is about the quarterly review.").unwrap();
-    let path = f.path().to_str().unwrap().to_string();
-
-    let ipc = MockIpc::new().on_get(
-        "/vault",
-        Ok(json!({
-            "files": [{ "path": path, "name": "test.md" }],
-            "recents": []
-        })),
-    );
-    let results = grep_vault("quarterly", 50, &ipc).expect("grep_vault ok");
-    assert!(!results.is_empty(), "should find match for 'quarterly'");
-    let first = &results[0];
-    assert!(!first["path"].as_str().unwrap().is_empty());
-    assert!(first["snippet"].as_str().unwrap().contains("quarterly"));
-    assert!(first["score"].as_f64().unwrap() > 0.0);
-}
-
-/// A lone `\r` ends a line (an old Mac file), as CommonMark and the
-/// editor read it: the grep counted the whole file as line 1.
-#[test]
-fn grep_vault_splits_lone_cr_line_breaks() {
-    use std::io::Write;
-    let mut f = tempfile::Builder::new()
-        .prefix("note")
-        .suffix(".md")
-        .tempfile()
-        .expect("tempfile");
-    f.write_all(b"# Notes\rintro\r\nthe quarterly review\rtail")
-        .unwrap();
-    let path = f.path().to_str().unwrap().to_string();
-    let ipc = MockIpc::new().on_get(
-        "/vault",
-        Ok(json!({ "files": [{ "path": path, "name": "test.md" }], "recents": [] })),
-    );
-    let results = grep_vault("quarterly", 50, &ipc).expect("grep_vault ok");
-    assert_eq!(results[0]["lineNumber"], json!(3), "{results:?}");
-    assert_eq!(results[0]["snippet"], json!("the quarterly review"));
-    // One matching line of four.
-    assert_eq!(results[0]["score"], json!(0.25));
-}
-
-#[test]
-fn grep_vault_no_match_returns_empty() {
-    use std::io::Write;
-    let mut f = tempfile::Builder::new()
-        .prefix("note")
-        .suffix(".md")
-        .tempfile()
-        .expect("tempfile");
-    writeln!(f, "# Notes\nSome content here.").unwrap();
-    let path = f.path().to_str().unwrap().to_string();
-
-    let ipc = MockIpc::new().on_get(
-        "/vault",
-        Ok(json!({
-            "files": [{ "path": path, "name": "test.md" }],
-            "recents": []
-        })),
-    );
-    let results = grep_vault("xyz_never_matches_zzz", 50, &ipc).expect("grep_vault ok");
-    assert!(results.is_empty(), "no match should return empty results");
-}
-
-#[test]
-fn grep_vault_results_sorted_by_score_descending() {
-    use std::io::Write;
-    // File A: query appears once in 10 lines → low density.
-    let mut fa = tempfile::Builder::new()
-        .prefix("note")
-        .suffix(".md")
-        .tempfile()
-        .unwrap();
-    for i in 0..9 {
-        writeln!(fa, "line {i}").unwrap();
-    }
-    writeln!(fa, "found the needle here").unwrap();
-    let path_a = fa.path().to_str().unwrap().to_string();
-
-    // File B: query appears in every line → high density.
-    let mut fb = tempfile::Builder::new()
-        .prefix("note")
-        .suffix(".md")
-        .tempfile()
-        .unwrap();
-    for _ in 0..5 {
-        writeln!(fb, "needle needle needle").unwrap();
-    }
-    let path_b = fb.path().to_str().unwrap().to_string();
-
-    let ipc = MockIpc::new().on_get(
-        "/vault",
-        Ok(json!({
-            "files": [
-                { "path": path_a.clone(), "name": "a.md" },
-                { "path": path_b.clone(), "name": "b.md" }
-            ],
-            "recents": []
-        })),
-    );
-    let results = grep_vault("needle", 50, &ipc).expect("grep_vault ok");
-    assert_eq!(results.len(), 2, "both files should match");
-    let score_first = results[0]["score"].as_f64().unwrap();
-    let score_second = results[1]["score"].as_f64().unwrap();
-    assert!(
-        score_first >= score_second,
-        "results must be sorted descending by score"
-    );
-}
-
-/// Recents hold whatever the human opened. The grep and semantic searches
-/// read every one, so a dropped `.env` or a `notes.md` link to a key had its
+/// Recents hold whatever the human opened. The semantic vault search reads
+/// every one, so a dropped `.env` or a `notes.md` link to a key had its
 /// matching lines returned, though every other read refuses such files.
 #[test]
 fn vault_searches_read_only_markdown_documents() {
@@ -3712,36 +3577,8 @@ fn vault_searches_read_only_markdown_documents() {
         let paths: Vec<&str> = results.iter().filter_map(|r| r["path"].as_str()).collect();
         assert_eq!(paths, vec![canon.to_str().unwrap()], "{results:?}");
     };
-    only_notes(&grep_vault("TOKEN", 50, &ipc).unwrap());
     let embed = |_: &str| Ok(vec![1.0, 0.0]);
     only_notes(&semantic_search_vault_with("TOKEN", 50, &ipc, &embed).unwrap());
-}
-
-#[test]
-fn grep_vault_respects_limit() {
-    use std::io::Write;
-    let ipc_files: Vec<Value> = (0..10)
-        .map(|i| {
-            let mut f = tempfile::Builder::new()
-                .prefix("note")
-                .suffix(".md")
-                .tempfile()
-                .unwrap();
-            writeln!(f, "line with keyword here").unwrap();
-            // Keep file alive by leaking — acceptable in test context.
-            let path = f.path().to_str().unwrap().to_string();
-            std::mem::forget(f);
-            json!({ "path": path, "name": format!("f{i}.md") })
-        })
-        .collect();
-
-    let ipc = MockIpc::new().on_get("/vault", Ok(json!({ "files": ipc_files, "recents": [] })));
-    let results = grep_vault("keyword", 3, &ipc).expect("grep_vault ok");
-    assert!(
-        results.len() <= 3,
-        "limit=3 must cap results to 3, got {}",
-        results.len()
-    );
 }
 
 // ── tool_search_vault with semantic=false forces grep path ───────────────────
@@ -3774,14 +3611,18 @@ fn search_vault_semantic_false_uses_ipc_grep() {
 
 #[test]
 fn search_vault_semantic_false_ipc_down_falls_back_to_local_grep() {
-    use std::io::Write;
-    let mut f = tempfile::Builder::new()
-        .prefix("note")
-        .suffix(".md")
-        .tempfile()
-        .unwrap();
-    writeln!(f, "# Notes\nThis mentions the target topic explicitly.").unwrap();
-    let path = f.path().to_str().unwrap().to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.md");
+    let unrelated = dir.path().join("notes.txt");
+    let hidden = dir.path().join(".draft.md");
+    std::fs::write(
+        &path,
+        b"# Notes\rintro\r\nThis mentions the target topic explicitly.\rtail",
+    )
+    .unwrap();
+    for file in [&unrelated, &hidden] {
+        std::fs::write(file, "target topic").unwrap();
+    }
 
     // /search IPC fails; /vault succeeds so local grep can run.
     let ipc = MockIpc::new()
@@ -3789,7 +3630,7 @@ fn search_vault_semantic_false_ipc_down_falls_back_to_local_grep() {
             "/vault",
             Ok(json!({
                 "files": [{ "path": path, "name": "notes.md" }],
-                "recents": []
+                "recents": [unrelated, hidden]
             })),
         )
         .on_get("/search", Err("ipc-port not found".into()));
@@ -3811,7 +3652,17 @@ fn search_vault_semantic_false_ipc_down_falls_back_to_local_grep() {
         "should fall back to grep-local when IPC is down"
     );
     let results = text["results"].as_array().expect("results must be array");
-    assert!(!results.is_empty(), "local grep should find the match");
+    assert_eq!(results.len(), 1);
+    assert_eq!(
+        results[0]["path"],
+        std::fs::canonicalize(path).unwrap().to_str().unwrap()
+    );
+    assert_eq!(results[0]["lineNumber"], 3);
+    assert_eq!(
+        results[0]["snippet"],
+        "This mentions the target topic explicitly."
+    );
+    assert_eq!(results[0]["score"], 0.25);
 }
 
 #[test]
@@ -13344,11 +13195,16 @@ fn disk_reading_tools_refuse_a_fifo_instead_of_hanging() {
     assert!(resp.error.is_none(), "{:?}", resp.error);
 
     let v = vault.clone();
-    let found = within_seconds("grep_vault", move || {
+    let found = within_seconds("local grep vault search", move || {
         let ipc = MockIpc::new().on_get("/vault", Ok(v));
-        mdopener_mcp::grep_vault("anything", 10, &ipc)
+        mdopener_mcp::search_vault_with("anything", 10, false, &ipc, &|_: &str| {
+            Ok(vec![1.0, 0.0])
+        })
     });
-    assert_eq!(found.unwrap(), Vec::<Value>::new());
+    assert_eq!(
+        found.unwrap()["results"].as_array().map(Vec::len),
+        Some(0)
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -13957,6 +13813,69 @@ fn edit_canvas_on_invalid_json_names_the_file_and_the_next_step() {
         "{err}"
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
+}
+
+/// A non-object entry in `nodes` was answered with the whole value
+/// ("nodes[0] must be an object, got 5"), unlike every other argument error,
+/// which names the type with its value. It now says "a number (5)".
+#[test]
+fn edit_canvas_on_non_object_node_names_its_type() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("odd.canvas");
+    std::fs::write(&path, r#"{"nodes":[5],"edges":[]}"#).unwrap();
+    let resp = mdopener_mcp::tool_edit_canvas(
+        id(1),
+        &json!({ "path": path, "ops": [{ "type": "delete_node", "id": "n1" }] }),
+    );
+    let err = tool_error_text(&resp);
+    assert!(
+        err.contains("nodes[0] must be an object, got a number (5). The file was left unchanged"),
+        "{err}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        r#"{"nodes":[5],"edges":[]}"#
+    );
+}
+
+/// A canvas whose top level is not an object said only "Canvas must be a JSON
+/// object". It now shows the shape to write.
+#[test]
+fn edit_canvas_on_a_non_object_canvas_shows_the_shape() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("list.canvas");
+    std::fs::write(&path, "[]").unwrap();
+    let resp = mdopener_mcp::tool_edit_canvas(
+        id(1),
+        &json!({ "path": path, "ops": [{ "type": "delete_node", "id": "n1" }] }),
+    );
+    let err = tool_error_text(&resp);
+    assert!(
+        err.contains("the top level must be a JSON object like {\"nodes\": [], \"edges\": []}"),
+        "{err}"
+    );
+    assert!(err.contains("The file was left unchanged"), "{err}");
+}
+
+/// A canvas that cannot be written answered "Failed to write <path>: <os
+/// words>". It now says the canvas was not changed and how to fix access.
+#[cfg(unix)]
+#[test]
+fn edit_canvas_write_failure_says_what_to_fix() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("locked.canvas");
+    std::fs::write(&path, r#"{"nodes":[],"edges":[]}"#).unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+    let resp = mdopener_mcp::tool_edit_canvas(
+        id(1),
+        &json!({ "path": path, "ops": [{ "type": "add_node", "node": { "id": "a", "type": "text", "text": "hi", "x": 0, "y": 0, "width": 100, "height": 50 } }] }),
+    );
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let err = tool_error_text(&resp);
+    assert!(err.starts_with("Could not write "), "{err}");
+    assert!(err.contains("The canvas was not changed."), "{err}");
+    assert!(err.contains("`chmod u+w`"), "{err}");
 }
 
 /// The edit_canvas description listed `saved` and `content` without saying

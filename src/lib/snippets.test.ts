@@ -3,16 +3,14 @@
  *
  * Coverage:
  *   1.  isInsideFencedCode — position detection inside/outside fences
- *   2.  lineTextBefore — text on current line up to cursor
- *   3.  isOnTableRow — table row detection
- *   4.  isAtEndOfTableRow — full-row-end detection
- *   5.  BUILTIN_SNIPPETS — catalogue completeness + shape
- *   6.  rawToCompletion — Completion object shape
- *   7.  userSnippetToCompletion — custom snippet shape
- *   8.  markdownSnippetSource — context-aware completion firing + edge cases
- *   9.  buildSnippetExtension — extension array shape
- *  10.  settingsStore integration — customSnippets CRUD
- *  11.  Escaping and edge cases (nested fences, empty docs, unicode)
+ *   2.  isAtEndOfTableRow — full-row-end detection
+ *   3.  BUILTIN_SNIPPETS — catalogue completeness + shape
+ *   4.  rawToCompletion — Completion object shape
+ *   5.  userSnippetToCompletion — custom snippet shape
+ *   6.  markdownSnippetSource — context-aware completion firing + edge cases
+ *   7.  buildSnippetExtension — extension array shape
+ *   8.  settingsStore integration — customSnippets CRUD
+ *   9.  Escaping and edge cases (nested fences, empty docs, unicode)
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,8 +36,6 @@ import {
   buildSnippetExtension,
   isAtEndOfTableRow,
   isInsideFencedCode,
-  isOnTableRow,
-  lineTextBefore,
   markdownSnippetSource,
   rawToCompletion,
   tableRowKeymap,
@@ -136,69 +132,7 @@ describe("isInsideFencedCode", () => {
 });
 
 // ===========================================================================
-// 2. lineTextBefore
-// ===========================================================================
-
-describe("lineTextBefore", () => {
-  it("returns empty string when cursor is at start of document", () => {
-    expect(lineTextBefore("hello", 0)).toBe("");
-  });
-
-  it("returns text from line start to cursor", () => {
-    const doc = "line one\nline two\nline three";
-    const pos = doc.indexOf("line two") + 4; // after "line"
-    expect(lineTextBefore(doc, pos)).toBe("line");
-  });
-
-  it("returns the full first line when cursor is at its end", () => {
-    const doc = "first\nsecond";
-    expect(lineTextBefore(doc, 5)).toBe("first");
-  });
-
-  it("works on a single-line document", () => {
-    const doc = "hello world";
-    expect(lineTextBefore(doc, 5)).toBe("hello");
-  });
-
-  it("returns empty string when cursor is at start of a new line", () => {
-    const doc = "first\n";
-    expect(lineTextBefore(doc, 6)).toBe("");
-  });
-});
-
-// ===========================================================================
-// 3. isOnTableRow
-// ===========================================================================
-
-describe("isOnTableRow", () => {
-  it("returns true when the current line starts with |", () => {
-    const doc = "| col1 | col2 |";
-    expect(isOnTableRow(doc, 5)).toBe(true);
-  });
-
-  it("returns false for a non-table line", () => {
-    const doc = "some normal text";
-    expect(isOnTableRow(doc, 5)).toBe(false);
-  });
-
-  it("returns true for a separator row", () => {
-    const doc = "| --- | --- |";
-    expect(isOnTableRow(doc, 3)).toBe(true);
-  });
-
-  it("returns false for blockquote lines (starts with >)", () => {
-    const doc = "> blockquote";
-    expect(isOnTableRow(doc, 3)).toBe(false);
-  });
-
-  it("handles leading whitespace before pipe", () => {
-    const doc = "  | col1 | col2 |";
-    expect(isOnTableRow(doc, 5)).toBe(true);
-  });
-});
-
-// ===========================================================================
-// 4. isAtEndOfTableRow
+// 2. isAtEndOfTableRow
 // ===========================================================================
 
 describe("isAtEndOfTableRow", () => {
@@ -234,7 +168,7 @@ describe("isAtEndOfTableRow", () => {
 });
 
 // ===========================================================================
-// 5. BUILTIN_SNIPPETS catalogue
+// 3. BUILTIN_SNIPPETS catalogue
 // ===========================================================================
 
 describe("BUILTIN_SNIPPETS", () => {
@@ -305,7 +239,7 @@ describe("BUILTIN_SNIPPETS", () => {
 });
 
 // ===========================================================================
-// 6. rawToCompletion
+// 4. rawToCompletion
 // ===========================================================================
 
 describe("rawToCompletion", () => {
@@ -357,7 +291,7 @@ describe("rawToCompletion", () => {
 });
 
 // ===========================================================================
-// 7. userSnippetToCompletion
+// 5. userSnippetToCompletion
 // ===========================================================================
 
 describe("userSnippetToCompletion", () => {
@@ -393,7 +327,7 @@ describe("userSnippetToCompletion", () => {
 });
 
 // ===========================================================================
-// 8. markdownSnippetSource — context-aware completion
+// 6. markdownSnippetSource — context-aware completion
 // ===========================================================================
 
 describe("markdownSnippetSource", () => {
@@ -482,7 +416,7 @@ describe("markdownSnippetSource", () => {
 });
 
 // ===========================================================================
-// 9. buildSnippetExtension
+// 7. buildSnippetExtension
 // ===========================================================================
 
 describe("buildSnippetExtension", () => {
@@ -511,7 +445,7 @@ describe("buildSnippetExtension", () => {
 });
 
 // ===========================================================================
-// 10. settingsStore integration — customSnippets CRUD
+// 8. settingsStore integration — customSnippets CRUD
 // ===========================================================================
 
 describe("settingsStore — customSnippets", () => {
@@ -582,7 +516,7 @@ describe("settingsStore — customSnippets", () => {
 });
 
 // ===========================================================================
-// 11. Edge cases — escaping, empty docs, unicode, nested fences
+// 9. Edge cases — escaping, empty docs, unicode, nested fences
 // ===========================================================================
 
 describe("edge cases", () => {

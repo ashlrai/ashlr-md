@@ -72,8 +72,8 @@ bun install --frozen-lockfile --ignore-scripts
 
 info "Smoke test…"
 have=$(rustc_release)
-version_ge "$have" "$CRATE_RUST_FLOOR" || die "smoke: rustc ${have} is below ${CRATE_RUST_FLOOR}."
-test -d node_modules || die "smoke: node_modules is missing after bun install."
+version_ge "$have" "$CRATE_RUST_FLOOR" || die "smoke: rustc ${have} is below ${CRATE_RUST_FLOOR}. Run: rustup toolchain install $(read_pinned_rustc "$REPO_ROOT/rust-toolchain.toml") && bash scripts/setup.sh"
+test -d node_modules || die "smoke: node_modules is missing after bun install. Run: bun install --frozen-lockfile --ignore-scripts"
 cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 --no-deps >/dev/null
 success "Setup complete. rustc ${have}. Smoke checks passed."
 echo "Next: bash scripts/install.sh   or   SKIP_APP_BUILD=1 bash scripts/install.sh"

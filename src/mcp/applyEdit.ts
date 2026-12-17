@@ -1,9 +1,8 @@
 /**
  * Exact, unique find→replace — the frontend half of the MCP `/edit` round-trip.
  *
- * This MIRRORS the Rust `apply_unique_edit` contract (see
- * `src-tauri/src/ipc.rs`) exactly, so the agent-facing behavior is identical
- * regardless of which layer runs it:
+ * This is the one implementation of the edit contract (the IPC server in
+ * `src-tauri/src/ipc.rs` only refuses an empty `find` before asking the window):
  *   - empty `find`      → error
  *   - 0 matches         → "not found" error
  *   - exactly 1 match   → replace the single occurrence

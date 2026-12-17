@@ -23,11 +23,9 @@
 import GithubSlugger from "github-slugger";
 import { readErrorReason } from "./errorText";
 import { smoothScrollBehavior } from "./motion";
-import { baseName } from "./path";
+import { baseName, MARKDOWN_EXT, MARKDOWN_EXTENSIONS } from "./path";
 import { resolveWikilink } from "./wikilink";
 
-/** Extensions of documents a link may open in a tab. */
-const MARKDOWN_EXT = /\.(md|markdown|mdown|mkd|mdx)$/i;
 /** Extensions `read_image_data_url` reads. */
 const IMAGE_EXT = /\.(png|jpe?g|gif|svg|webp|bmp|avif)$/i;
 /** Schemes the opener plugin hands to the system (see the module doc). */
@@ -162,7 +160,7 @@ export function linkTarget(
  * src-tauri/src/document.rs).
  */
 const FILE_EXT = new Set([
-  ...["md", "markdown", "mdown", "mkd", "mdx"],
+  ...MARKDOWN_EXTENSIONS,
   ...["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "avif", "canvas", "pdf"],
   ...["txt", "text", "csv", "tsv"],
 ]);

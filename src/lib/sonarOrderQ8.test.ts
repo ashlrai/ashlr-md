@@ -117,7 +117,6 @@ describe("source guards (S9383)", () => {
       'void invoke("mcp_sync_state"',
       'void invoke("mcp_sync_vault"',
       "void persistSession(sid)",
-      "void syncDocToSession(",
       "void p.then(",
     ],
     "src/App.tsx": ["void checkForUpdates()"],

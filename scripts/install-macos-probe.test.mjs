@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, chmodSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, chmodSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { REPO_ROOT, tmpDir } from './test-kit.mjs';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = REPO_ROOT;
 const source = readFileSync(join(root, 'scripts/install.sh'), 'utf8');
 
 function probeFunction() {
@@ -29,7 +28,7 @@ function probeFunction() {
 }
 
 function runProbe(machine, cltOk) {
-  const dir = mkdtempSync(join(tmpdir(), 'ashlr-probe-'));
+  const dir = tmpDir('ashlr-probe-');
   writeFileSync(join(dir, 'uname'), `#!/bin/sh\nprintf '%s\\n' '${machine}'\n`);
   writeFileSync(
     join(dir, 'xcode-select'),

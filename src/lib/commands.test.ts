@@ -45,7 +45,10 @@ vi.mock("./export", () => ({
 
 vi.mock("./copyRichText", () => ({
   copyDocumentAsRichText: vi.fn().mockResolvedValue(undefined),
+  copyAsRichText: vi.fn().mockResolvedValue(undefined),
 }));
+
+vi.mock("@codemirror/search", () => ({ openSearchPanel: vi.fn() }));
 
 vi.mock("./tableEditor", () => ({
   buildEmptyTable: vi
@@ -80,6 +83,7 @@ const docState = {
   toggleSplitView: vi.fn(),
   setContent: vi.fn(),
   save: vi.fn(),
+  saveAs: vi.fn(),
   close: vi.fn(),
   nextTab: vi.fn(),
   prevTab: vi.fn(),
@@ -98,6 +102,8 @@ const uiState = {
 };
 
 const aiState = { toggle: vi.fn() };
+
+const activityState = { setWatchedDir: vi.fn() };
 
 const settingsState = {
   theme: "paper" as string,
@@ -137,7 +143,7 @@ vi.mock("../store/aiStore", () => ({
 
 vi.mock("../store/activityStore", () => ({
   useActivityStore: {
-    getState: () => ({ setWatchedDir: vi.fn() }),
+    getState: () => activityState,
   },
 }));
 
@@ -161,12 +167,17 @@ import { formatShortcut, matchShortcut } from "./keymap";
 
 // ── Typed access to mocked modules ───────────────────────────────────────────
 
+import { openSearchPanel } from "@codemirror/search";
 import { invoke } from "@tauri-apps/api/core";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { toast } from "../store/toastStore";
-import { copyDocumentAsRichText } from "./copyRichText";
+import { unwatchDirectory } from "./activity";
+import { copyAsRichText, copyDocumentAsRichText } from "./copyRichText";
 import { exportDocx, exportEpub, exportHtml, exportPdf } from "./export";
 import { ShownExportError } from "./exportErrors";
 import { pickAndOpen } from "./openFile";
+import { getSourceView } from "./sourceSearchBridge";
+import { waitForElement } from "./waitForElement";
 
 const invokeMock = vi.mocked(invoke);
 const toastErrorMock = vi.mocked(toast.error);
@@ -221,6 +232,7 @@ beforeEach(() => {
     ...Object.values(docState),
     ...Object.values(uiState),
     ...Object.values(aiState),
+    ...Object.values(activityState),
     ...Object.values(settingsState),
   ].filter(
     (v): v is ReturnType<typeof vi.fn> => typeof v === "function" && "mockReset" in v,
@@ -1345,5 +1357,285 @@ describe("keymap — formatShortcut", () => {
     for (const cmd of getShortcutCommands()) {
       expect(() => formatShortcut(cmd.shortcut as string)).not.toThrow();
     }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// (6) What a command does for the person who runs it
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe("Command behavior — find, replace, watch, diff hunks and exports", () => {
+  const openSearchPanelMock = vi.mocked(openSearchPanel);
+  const getSourceViewMock = vi.mocked(getSourceView);
+  const waitForElementMock = vi.mocked(waitForElement);
+  const openDialogMock = vi.mocked(openDialog);
+  const unwatchMock = vi.mocked(unwatchDirectory);
+  const copyAsRichTextMock = vi.mocked(copyAsRichText);
+
+  const run = (id: string) =>
+    getCommands()
+      .find((c) => c.id === id)!
+      .run();
+
+  /** A stand-in for the source editor that the bridge hands to commands. */
+  const sourceEditor = () => {
+    const editor = { focus: vi.fn() };
+    getSourceViewMock.mockReturnValue(editor as never);
+    return editor;
+  };
+
+  beforeEach(() => {
+    openSearchPanelMock.mockReset();
+    getSourceViewMock.mockReset().mockReturnValue(null);
+    waitForElementMock.mockReset().mockResolvedValue(null);
+    openDialogMock.mockReset().mockResolvedValue(null);
+    unwatchMock.mockReset().mockResolvedValue(undefined);
+    copyAsRichTextMock.mockReset().mockResolvedValue(undefined);
+    docState.saveAs.mockResolvedValue(undefined);
+    document.body.innerHTML = "";
+  });
+
+  // ── Find ────────────────────────────────────────────────────────────────
+
+  it("Find in Read view opens the find bar", async () => {
+    docState.viewMode = "read";
+    await run("find.document");
+    expect(uiState.openFind).toHaveBeenCalledTimes(1);
+    expect(docState.setViewMode).not.toHaveBeenCalled();
+    expect(openSearchPanelMock).not.toHaveBeenCalled();
+  });
+
+  it("Find in Source view opens the editor's own search and focuses it", async () => {
+    docState.viewMode = "source";
+    const editor = sourceEditor();
+    await run("find.document");
+    expect(openSearchPanelMock).toHaveBeenCalledWith(editor);
+    expect(editor.focus).toHaveBeenCalled();
+    // The Read view's find bar would search a view that is not on screen.
+    expect(uiState.openFind).not.toHaveBeenCalled();
+    expect(docState.setViewMode).not.toHaveBeenCalled();
+  });
+
+  it("Find in Source view before the editor has mounted does nothing", async () => {
+    docState.viewMode = "source";
+    await run("find.document");
+    expect(openSearchPanelMock).not.toHaveBeenCalled();
+    expect(uiState.openFind).not.toHaveBeenCalled();
+  });
+
+  it("Find in Edit view switches to Read view, then opens the find bar once it has rendered", async () => {
+    docState.viewMode = "edit";
+    let rendered!: () => void;
+    waitForElementMock.mockReturnValue(
+      new Promise((resolve) => {
+        rendered = () => resolve(null);
+      }),
+    );
+    await run("find.document");
+    expect(docState.setViewMode).toHaveBeenCalledWith("read");
+    expect(waitForElementMock).toHaveBeenCalledWith(".markdown-body");
+    // Not before the read view is there: the first highlight would be empty.
+    expect(uiState.openFind).not.toHaveBeenCalled();
+    rendered();
+    await vi.waitFor(() => expect(uiState.openFind).toHaveBeenCalledTimes(1));
+  });
+
+  // ── Find and replace ────────────────────────────────────────────────────
+
+  it.each([
+    "read",
+    "edit",
+  ] as const)("Find and replace from %s view switches to Source view and opens its search", async (mode) => {
+    docState.viewMode = mode;
+    const editor = sourceEditor();
+    await run("find.replace");
+    expect(docState.setViewMode).toHaveBeenCalledWith("source");
+    await vi.waitFor(() => expect(openSearchPanelMock).toHaveBeenCalledWith(editor));
+    expect(editor.focus).toHaveBeenCalled();
+  });
+
+  it("Find and replace in Source view stays there", async () => {
+    docState.viewMode = "source";
+    const editor = sourceEditor();
+    await run("find.replace");
+    await vi.waitFor(() => expect(openSearchPanelMock).toHaveBeenCalledWith(editor));
+    expect(docState.setViewMode).not.toHaveBeenCalled();
+  });
+
+  // ── Watch a folder ──────────────────────────────────────────────────────
+
+  it("Watch a folder asks for a folder, watches it and shows the drawer", async () => {
+    openDialogMock.mockResolvedValue("/work/agent-notes");
+    await run("file.activity.watch");
+    expect(openDialogMock).toHaveBeenCalledWith(
+      expect.objectContaining({ directory: true, multiple: false }),
+    );
+    expect(unwatchMock).toHaveBeenCalled();
+    expect(activityState.setWatchedDir).toHaveBeenCalledWith("/work/agent-notes");
+    expect(uiState.openActivity).toHaveBeenCalled();
+  });
+
+  it("Watch a folder, cancelled, keeps the folder being watched", async () => {
+    openDialogMock.mockResolvedValue(null);
+    await run("file.activity.watch");
+    expect(unwatchMock).not.toHaveBeenCalled();
+    expect(activityState.setWatchedDir).not.toHaveBeenCalled();
+    expect(uiState.openActivity).not.toHaveBeenCalled();
+  });
+
+  it("Watch a folder still watches the new one when the old watch fails to stop", async () => {
+    openDialogMock.mockResolvedValue("/work/next");
+    unwatchMock.mockRejectedValue(new Error("no watcher"));
+    await run("file.activity.watch");
+    expect(activityState.setWatchedDir).toHaveBeenCalledWith("/work/next");
+    expect(uiState.openActivity).toHaveBeenCalled();
+  });
+
+  // ── Diff hunks ──────────────────────────────────────────────────────────
+
+  /** A rendered diff with two hunks; returns each hunk's click spies. */
+  function diffHunks(opts: { applyDisabled?: boolean } = {}) {
+    document.body.innerHTML = `
+      <p><button id="outside">Outside</button></p>
+      <div class="diff-hunk" id="h1" tabindex="0">
+        <span tabindex="0" id="h1-line">+ line</span>
+        <button class="diff-apply-btn"${opts.applyDisabled ? " disabled" : ""}>Apply</button>
+        <button class="diff-reject-btn">Reject</button>
+      </div>
+      <div class="diff-hunk" id="h2" tabindex="0">
+        <button class="diff-apply-btn">Apply</button>
+        <button class="diff-reject-btn">Reject</button>
+      </div>`;
+    const spy = (sel: string) => {
+      const clicked = vi.fn();
+      document.querySelector(sel)!.addEventListener("click", clicked);
+      return clicked;
+    };
+    return {
+      apply1: spy("#h1 .diff-apply-btn"),
+      reject1: spy("#h1 .diff-reject-btn"),
+      apply2: spy("#h2 .diff-apply-btn"),
+      reject2: spy("#h2 .diff-reject-btn"),
+    };
+  }
+  const focus = (sel: string) => document.querySelector<HTMLElement>(sel)!.focus();
+
+  it("Apply focused diff hunk applies the hunk holding focus and no other", async () => {
+    const hunks = diffHunks();
+    focus("#h1-line");
+    await run("diff.hunk.apply");
+    expect(hunks.apply1).toHaveBeenCalledTimes(1);
+    expect(hunks.apply2).not.toHaveBeenCalled();
+    expect(hunks.reject1).not.toHaveBeenCalled();
+  });
+
+  it("Reject focused diff hunk rejects the hunk holding focus and no other", async () => {
+    const hunks = diffHunks();
+    focus("#h2");
+    await run("diff.hunk.reject");
+    expect(hunks.reject2).toHaveBeenCalledTimes(1);
+    expect(hunks.reject1).not.toHaveBeenCalled();
+    expect(hunks.apply2).not.toHaveBeenCalled();
+  });
+
+  it("a hunk that cannot be applied is not applied", async () => {
+    const hunks = diffHunks({ applyDisabled: true });
+    focus("#h1");
+    await run("diff.hunk.apply");
+    expect(hunks.apply1).not.toHaveBeenCalled();
+    expect(hunks.apply2).not.toHaveBeenCalled();
+  });
+
+  it("with focus outside every hunk, neither command touches a hunk", async () => {
+    const hunks = diffHunks();
+    focus("#outside");
+    await run("diff.hunk.apply");
+    await run("diff.hunk.reject");
+    for (const clicked of Object.values(hunks)) expect(clicked).not.toHaveBeenCalled();
+  });
+
+  // ── Save As, exports and copies ─────────────────────────────────────────
+
+  it("Save As asks the document to save under a new name", async () => {
+    await run("file.saveAs");
+    expect(docState.saveAs).toHaveBeenCalledTimes(1);
+    expect(docState.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "edit",
+    "source",
+  ] as const)("an export from %s view renders Read view first", async (mode) => {
+    docState.viewMode = mode;
+    const order: string[] = [];
+    docState.setViewMode.mockImplementation((m: string) => order.push(`view:${m}`));
+    waitForElementMock.mockImplementation(async (sel) => {
+      order.push(`wait:${sel}`);
+      return null;
+    });
+    exportHtmlMock.mockImplementation(async () => {
+      order.push("export");
+      return true;
+    });
+    await run("file.export.html");
+    expect(order).toEqual(["view:read", "wait:.markdown-body", "export"]);
+  });
+
+  it("an export from Read view leaves the view alone", async () => {
+    docState.viewMode = "read";
+    await run("file.export.docx");
+    expect(docState.setViewMode).not.toHaveBeenCalled();
+    expect(exportDocxMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("Copy as Rich HTML copies the themed document with Markdown as its plain text", async () => {
+    await run("file.copyRichHtml");
+    expect(copyAsRichTextMock).toHaveBeenCalledWith("auto");
+    expect(copyRichTextMock).not.toHaveBeenCalled();
+  });
+
+  // ── Insert table ────────────────────────────────────────────────────────
+
+  it("Insert table appends the table after the text, one blank line apart", async () => {
+    docState.content = "# Notes\n\nLast line";
+    await run("edit.insertTable");
+    const table = "| Column 1 | Column 2 |\n| --- | --- |\n|  |  |";
+    expect(docState.setContent).toHaveBeenCalledWith(
+      `# Notes\n\nLast line\n\n${table}\n`,
+    );
+
+    docState.setContent.mockClear();
+    docState.content = "# Notes\n";
+    await run("edit.insertTable");
+    expect(docState.setContent).toHaveBeenCalledWith(`# Notes\n\n${table}\n`);
+  });
+
+  it.each([
+    ["4", "2", 4, 2],
+    ["abc", "", 3, 3],
+    ["0", "-2", 3, 1],
+    ["2.9", " 5 ", 2, 5],
+  ])("Insert table reads rows %j and columns %j as %i by %i", async (rowsIn, colsIn, rows, cols) => {
+    vi.stubGlobal(
+      "prompt",
+      vi.fn().mockReturnValueOnce(rowsIn).mockReturnValueOnce(colsIn),
+    );
+    const { buildEmptyTable } = await import("./tableEditor");
+    vi.mocked(buildEmptyTable).mockClear();
+    await run("edit.insertTable");
+    expect(buildEmptyTable).toHaveBeenCalledWith(rows, cols);
+    expect(toastSuccessMock).toHaveBeenCalledWith(`Inserted ${rows}×${cols} table`);
+  });
+
+  // ── Themes ──────────────────────────────────────────────────────────────
+
+  it("the palette offers every theme but the one in use, and sets the one picked", () => {
+    settingsState.theme = "sepia";
+    const offered = getCommands()
+      .filter((c) => c.id.startsWith("theme.set.") && (c.when?.() ?? true))
+      .map((c) => c.id);
+    expect(offered).toEqual(["theme.set.paper", "theme.set.midnight"]);
+    void run("theme.set.midnight");
+    expect(settingsState.setTheme).toHaveBeenCalledWith("midnight");
   });
 });

@@ -151,8 +151,6 @@ interface ActivityState {
   removeFile: (path: string) => void;
   /** Clear the unseen badge (drawer viewed). */
   markAllSeen: () => void;
-  /** Stop watching: clear folder, files, and unseen. */
-  clearWatch: () => void;
 }
 
 /** Strip the event-only `kind` field down to a plain {@link MdFileInfo}. */
@@ -339,17 +337,6 @@ export const useActivityStore = create<ActivityState>()(
       },
 
       markAllSeen: () => set({ unseen: [] }),
-
-      clearWatch: () =>
-        set({
-          watchedDir: null,
-          files: [],
-          unseen: [],
-          lastError: null,
-          truncated: false,
-          scanCut: false,
-          depthCut: false,
-        }),
     }),
     {
       name: "mdopener-activity",

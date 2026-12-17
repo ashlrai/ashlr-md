@@ -62,12 +62,19 @@ fn resolve_file(
             return candidate
                 .to_str()
                 .map(|s| s.to_owned())
-                .ok_or_else(|| format!("{file_name} path contains non-UTF-8 characters"));
+                .ok_or_else(|| {
+                    format!(
+                        "{file_name} path contains non-UTF-8 characters, so it cannot be launched. \
+                         Move Ashlr MD to a folder with a UTF-8 path (for example /Applications), then try again."
+                    )
+                });
         }
     }
 
     Err(format!(
-        "{file_name} binary not found. Searched:\n{}",
+        "{file_name} binary not found. Searched:\n{}\n\
+         This usually means an incomplete install or a source checkout whose sidecars have not been built. \
+         Reinstall Ashlr MD from https://github.com/ashlrai/ashlr-md/releases, or from a checkout run `bash scripts/build-sidecars.sh`.",
         candidates
             .iter()
             .map(|p| format!("  • {}", p.display()))
@@ -244,6 +251,11 @@ mod tests {
             ),
             "{err}"
         );
+        assert!(
+            err.contains("https://github.com/ashlrai/ashlr-md/releases"),
+            "{err}"
+        );
+        assert!(err.contains("`bash scripts/build-sidecars.sh`"), "{err}");
     }
 
     #[test]

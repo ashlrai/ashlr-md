@@ -4,9 +4,11 @@ export default defineConfig({
   test: {
     environment: "happy-dom",
     globals: true,
-    // DOM-heavy editor suites contend for CPU when every core gets a worker.
-    // Bound parallelism so real timers keep headroom under the budget below.
-    maxWorkers: 2,
+    // Worker threads avoid per-file process fork overhead across the 250+ unit
+    // files while keeping full per-file isolation. Cap at 4 workers so 4-vCPU
+    // CI runners stay saturated without starving real timers on large hosts.
+    pool: "threads",
+    maxWorkers: 4,
     minWorkers: 1,
     // Milkdown/Crepe mounts take seconds when a shared CI or fleet host is
     // starved of CPU, so the 5 s default expired on healthy code. A passing

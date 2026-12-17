@@ -124,32 +124,37 @@ export async function restoreSession(): Promise<SessionRestore> {
   }
   const toOpen = capRestoredTabs(present, activePath);
 
+  // Open every tab in the background and show one at the end. Showing each
+  // as it opened rendered every document (and mounted the editor of each tab
+  // saved in an edit mode) only to replace it with the next, and re-issued the
+  // file watch for each.
   let opened = 0;
+  let lastId: string | null = null;
   for (const t of toOpen) {
     // A file that is there but cannot be opened (unreadable, too large, not
-    // text) gets no tab: its view mode used to be applied to the tab that
-    // was active instead, and it was counted as reopened. Recents keep
-    // their order: reopening is not opening anew.
-    if (
-      (await useDocumentStore.getState().openPath(t.path, { addRecent: false })) !==
-      null
-    ) {
-      continue;
-    }
+    // text) gets no tab. Recents keep their order: reopening is not opening
+    // anew.
+    const failed = await useDocumentStore
+      .getState()
+      .openPath(t.path, { addRecent: false, background: { viewMode: t.viewMode } });
+    if (failed !== null) continue;
     opened += 1;
-    // Always correct the view mode: openPath inherits whatever the prior active
-    // tab left in the top-level mirror, which may not match this tab's mode.
-    useDocumentStore.getState().setViewMode(t.viewMode);
+    lastId =
+      useDocumentStore.getState().tabs.find((tab) => tabHoldsPath(tab, t.path))?.id ??
+      lastId;
   }
 
-  // Re-activate the last-active document.
-  if (typeof activePath === "string" && existing.has(activePath)) {
-    // By file identity: the active path may have opened as another spelling
-    // of a file already open (other case, a link), so no tab has its path.
-    const tab = useDocumentStore
-      .getState()
-      .tabs.find((t) => tabHoldsPath(t, activePath));
-    if (tab) useDocumentStore.getState().switchTab(tab.id);
+  // Show the last-active document, else the last one opened. By file
+  // identity: the active path may have opened as another spelling of a file
+  // already open (other case, a link), so no tab has its path.
+  const active =
+    typeof activePath === "string" && existing.has(activePath)
+      ? useDocumentStore.getState().tabs.find((tab) => tabHoldsPath(tab, activePath))
+      : undefined;
+  const show = active?.id ?? lastId;
+  if (show !== null) {
+    useDocumentStore.getState().switchTab(show);
+    useDocumentStore.setState({ isLoading: false });
   }
 
   // A file that failed to open left its error in place of the document the

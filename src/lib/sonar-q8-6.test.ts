@@ -2,7 +2,7 @@
  * sonar-q8-6.test.ts — coverage for the RQ-MDSONAR6Q8 Sonar security fixes.
  *
  *   S2245  `Math.random()` id generation → `crypto.getRandomValues` via
- *          ./uniqueId (pasteImage, memoryStore, exportTemplates, aiStore and
+ *          ./uniqueId (memoryStore, exportTemplates, aiStore and
  *          ai/bridge call sites).
  *   S4036  scripts must not spawn bare command names resolved through PATH —
  *          scripts/tool-path.mjs resolves them to absolute paths first.
@@ -21,7 +21,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toolPath } from "../../scripts/tool-path.mjs";
 import { useConversationStore, useMemoryStore } from "../store/memoryStore";
 import { newTemplateId } from "./exportTemplates";
-import { pasteImageFilename } from "./pasteImage";
 import { randomBase36, uniqueId } from "./uniqueId";
 
 // Keep real source reads while allowing scoped resolver filesystem fixtures.
@@ -74,18 +73,6 @@ describe("uniqueId", () => {
 });
 
 // ─── call sites that used Math.random (S2245) ─────────────────────────────────
-
-describe("pasteImageFilename", () => {
-  it("keeps the explicit-token contract", () => {
-    expect(pasteImageFilename("png", "TOKEN")).toBe("image-TOKEN.png");
-  });
-
-  it("generates unique timestamped names without a token", () => {
-    const names = new Set(Array.from({ length: 30 }, () => pasteImageFilename("webp")));
-    expect(names.size).toBe(30);
-    for (const n of names) expect(n).toMatch(/^image-\d+-[0-9A-Z]{4}\.webp$/);
-  });
-});
 
 describe("memoryStore ids", () => {
   it("memory items get unique mem- ids", () => {

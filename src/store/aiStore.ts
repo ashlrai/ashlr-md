@@ -273,6 +273,8 @@ export const useAIStore = create<AIState>()(
       },
 
       setApiKey(key) {
+        // The user's choice replaces a legacy key still waiting to migrate.
+        clearLegacyKey();
         set({ apiKey: key });
         // Source of truth is the keychain, never localStorage.
         void persistKeyToKeychain(key);
@@ -337,10 +339,20 @@ export const useAIStore = create<AIState>()(
       name: "mdopener-ai",
       // Only persist non-secret preferences. The API key is NEVER written here —
       // it lives in the OS keychain (see secrets.rs / loadApiKey).
-      partialize: (s) => ({
-        preferredTier: s.preferredTier,
-        libraryScope: s.libraryScope,
-      }),
+      //
+      // The one exception is a legacy plaintext key an older build left in this
+      // blob: it is carried over, as found, until `loadApiKey` has it in the
+      // keychain. Every change rewrites the blob, which used to drop that key
+      // on the first write (the migration's own included), so a keychain that
+      // refused it lost the only copy.
+      partialize: (s) => {
+        const legacy = peekLegacyKey();
+        return {
+          preferredTier: s.preferredTier,
+          libraryScope: s.libraryScope,
+          ...(legacy ? { apiKey: legacy } : {}),
+        };
+      },
     },
   ),
 );

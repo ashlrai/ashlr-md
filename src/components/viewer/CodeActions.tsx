@@ -6,7 +6,7 @@
  *     command and renders the output; nothing runs without explicit confirmation.
  */
 
-import { type MouseEvent, useCallback, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -24,12 +24,8 @@ export interface CodeActionsProps {
   code: string;
   /** Language identifier (lowercased). */
   lang: string;
-  /**
-   * Called after the user confirms they want to run the command.
-   * The integrator wires this to `invoke("run_shell", { cmd })`.
-   * If undefined, the Run button is still shown but logs a console warning.
-   */
-  onRun?: (cmd: string) => void | Promise<void>;
+  /** Called with the code once the user confirms they want to run it. */
+  onRun: (cmd: string) => void | Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -41,6 +37,9 @@ export function CodeActions({ code, lang, onRun }: CodeActionsProps) {
   const [confirming, setConfirming] = useState(false);
   const [running, setRunning] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
+  const runRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const asked = useRef(false);
 
   const isRunnable = RUNNABLE_LANGS.has(lang);
 
@@ -59,23 +58,29 @@ export function CodeActions({ code, lang, onRun }: CodeActionsProps) {
 
   // ── Run (confirm phase) ───────────────────────────────────────────────────
 
-  const handleRunClick = useCallback((e: MouseEvent) => {
-    e.stopPropagation();
-    setConfirming(true);
-  }, []);
+  const handleRunClick = useCallback(
+    (e: MouseEvent) => {
+      e.stopPropagation();
+      if (!running) setConfirming(true);
+    },
+    [running],
+  );
+
+  // The question replaces the Run button, and the button replaces the
+  // question once it is answered: keyboard focus follows each swap instead of
+  // falling to the page. It lands on Cancel, so pressing Enter twice on Run
+  // does not run the command.
+  useEffect(() => {
+    if (confirming) cancelRef.current?.focus({ preventScroll: true });
+    else if (asked.current) runRef.current?.focus({ preventScroll: true });
+    asked.current = confirming;
+  }, [confirming]);
 
   const handleConfirm = useCallback(async () => {
     setConfirming(false);
     setRunning(true);
     try {
-      if (onRun) {
-        await onRun(code);
-      } else {
-        console.warn(
-          "[CodeActions] Run button clicked but no onRun handler was provided. " +
-            "Wire invoke('run_shell', { cmd }) via the onRun prop.",
-        );
-      }
+      await onRun(code);
     } finally {
       setRunning(false);
     }
@@ -92,10 +97,12 @@ export function CodeActions({ code, lang, onRun }: CodeActionsProps) {
       {/* Run button — only for shell languages */}
       {isRunnable && !confirming && (
         <button
+          ref={runRef}
           className={`run-btn${running ? " running" : ""}`}
           onClick={handleRunClick}
           type="button"
-          disabled={running}
+          // Not `disabled`: a disabled button cannot take the focus back.
+          aria-disabled={running}
           title="Run this command in shell"
         >
           {running ? (
@@ -128,7 +135,12 @@ export function CodeActions({ code, lang, onRun }: CodeActionsProps) {
           <button className="run-confirm-yes" onClick={handleConfirm} type="button">
             Yes
           </button>
-          <button className="run-confirm-no" onClick={handleCancel} type="button">
+          <button
+            ref={cancelRef}
+            className="run-confirm-no"
+            onClick={handleCancel}
+            type="button"
+          >
             Cancel
           </button>
         </span>

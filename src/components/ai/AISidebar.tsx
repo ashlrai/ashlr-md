@@ -9,7 +9,7 @@ import {
   type AIErrorInfo,
   ANTHROPIC_BILLING_URL,
   describeAIError,
-  isMacPlatform,
+  isAbortError,
 } from "../../ai/errors";
 import {
   detectProvider,
@@ -23,6 +23,7 @@ import { formatShortcut, isActionEnter } from "../../lib/keymap";
 import { type LibraryCitation, retrieveLibraryContext } from "../../lib/libraryContext";
 import { listArrowFocus } from "../../lib/listArrowFocus";
 import { smoothScrollBehavior } from "../../lib/motion";
+import { isMacPlatform } from "../../lib/platform";
 import { recordAbort, recordFailure, recordSuccess } from "../../lib/telemetry";
 import { useFocusOnOpen, useReturnFocus } from "../../lib/useReturnFocus";
 import type { ChatMessage } from "../../store/aiStore";
@@ -30,6 +31,7 @@ import { useAIStore } from "../../store/aiStore";
 import { useDocumentStore } from "../../store/documentStore";
 import { memoryBlock } from "../../store/memoryStore";
 import { useUiStore } from "../../store/uiStore";
+import { CloseIcon } from "../closeIcons";
 import { renderChatMarkdown } from "./chatMarkdown";
 import { RelatedNotes } from "./RelatedNotes";
 
@@ -295,19 +297,6 @@ function StopIcon() {
   );
 }
 
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M4 4l8 8M12 4l-8 8"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // AISidebar
 // ---------------------------------------------------------------------------
@@ -472,11 +461,7 @@ export function AISidebar() {
         );
         return true;
       } catch (e) {
-        const errMsg = e instanceof Error ? e.message : String(e);
-        const isAbort =
-          errMsg === "Aborted" ||
-          (e instanceof DOMException && e.name === "AbortError");
-        if (isAbort) {
+        if (isAbortError(e)) {
           recordAbort(resolvedProvider.id, resolvedProvider.capabilities.tier);
           stopLast();
         } else {

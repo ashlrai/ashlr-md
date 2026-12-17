@@ -105,7 +105,10 @@ pub(crate) fn write_new_export_file(path: &str, data: &[u8]) -> Result<(), Strin
     crate::document::refuse_protected_write(path)?;
     write_new(Path::new(path), data).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
-            format!("Could not save {path}: a file is already there, and this export does not replace one")
+            format!(
+                "Could not save {path}: a file is already there, and this export does not replace one. \
+                 Pass `overwrite: true` to replace it, or choose a different output path."
+            )
         } else {
             format!("Could not save {path}: {e}")
         }
@@ -243,6 +246,7 @@ mod tests {
         assert_eq!(std::fs::read(&out).unwrap(), b"first");
         let err = write_new_export_file(&out.to_string_lossy(), b"second").unwrap_err();
         assert!(err.contains("already there"), "{err}");
+        assert!(err.contains("`overwrite: true`"), "{err}");
         assert_eq!(std::fs::read(&out).unwrap(), b"first");
         #[cfg(unix)]
         {

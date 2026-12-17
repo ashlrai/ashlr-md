@@ -382,7 +382,7 @@
   transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
-.run-btn:hover:not(:disabled) {
+.run-btn:hover:not(.running) {
   background: color-mix(in srgb, var(--callout-tip-color) 12%, transparent);
   border-color: color-mix(in srgb, var(--callout-tip-color) 60%, transparent);
 }

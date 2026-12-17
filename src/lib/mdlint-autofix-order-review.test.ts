@@ -7,18 +7,13 @@ import {
   ruleMissingAltText,
   ruleOrphanedHeading,
 } from "./mdlint";
+import { guideExample } from "./test-fixtures";
 
 const review = readFileSync("docs/mdlint-autofix-order-review.md", "utf8");
 const source = readFileSync("src/lib/mdlint-autofix.test.ts", "utf8");
 const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
 
-function example(name: string): string {
-  const sections = review.split(`<!-- example: ${name} -->\n`);
-  expect(sections).toHaveLength(2);
-  const match = sections[1].match(/^```md\n([\s\S]*?)```/);
-  expect(match).not.toBeNull();
-  return match![1];
-}
+const example = (name: string) => guideExample(review, name);
 
 describe("mixed autofix order review cases", () => {
   // Moved from the former ordering-questions note: every listed case must

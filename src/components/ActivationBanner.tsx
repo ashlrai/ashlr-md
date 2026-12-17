@@ -10,38 +10,36 @@
 import { useMemo } from "react";
 import { unwatchDirectory } from "../lib/activity";
 import { detectDocKind } from "../lib/agent-detect";
+import { dirName } from "../lib/path";
+import { useSettledContent } from "../lib/settledContent";
 import { useActivationStore } from "../store/activationStore";
 import { useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
 import { useUiStore } from "../store/uiStore";
-
-function dirOf(path: string): string {
-  const sep = path.includes("\\") ? "\\" : "/";
-  const i = path.lastIndexOf(sep);
-  // i===0 means a root-level file ("/note.md") — its folder is the root, not itself.
-  return i > 0 ? path.slice(0, i) : i === 0 ? sep : path;
-}
 
 export function ActivationBanner() {
   const activatedAt = useActivationStore((s) => s.activatedAt);
   const dismissed = useActivationStore((s) => s.agentPromptDismissed);
   const dismiss = useActivationStore((s) => s.dismissAgentPrompt);
   const path = useDocumentStore((s) => s.path);
-  const content = useDocumentStore((s) => s.content);
+  const content = useSettledContent();
   const watchedDir = useActivityStore((s) => s.watchedDir);
   const setWatchedDir = useActivityStore((s) => s.setWatchedDir);
   const openActivity = useUiStore((s) => s.openActivity);
 
-  const kind = useMemo(() => detectDocKind(content).kind, [content]);
-  const isAgentDoc = kind === "plan" || kind === "diff" || kind === "multi-file";
-
   // Show only for a first-time user, on a recognized agent doc with a folder,
   // and only if they aren't already watching one (guards a wiped activationStore).
-  if (activatedAt != null || dismissed || !path || !isAgentDoc || watchedDir) {
-    return null;
-  }
+  // The document is analysed only when the banner could show: after the
+  // first run it never does, and the scan used to run on every keystroke.
+  const eligible = activatedAt == null && !dismissed && !!path && !watchedDir;
+  const kind = useMemo(
+    () => (eligible ? detectDocKind(content).kind : null),
+    [eligible, content],
+  );
+  const isAgentDoc = kind === "plan" || kind === "diff" || kind === "multi-file";
+  if (!eligible || !path || !isAgentDoc) return null;
 
-  const folder = dirOf(path);
+  const folder = dirName(path) ?? path;
 
   return (
     <div className="change-banner" role="status">
