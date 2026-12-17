@@ -307,6 +307,19 @@ it.each([
   expect(applyAllFixes(fixed, remaining)).toBe(fixed);
 });
 
+it("changes only the destination when a Unicode link label contains the same text", () => {
+  const doc = "See [Cafe\u0301 の目次 (#) 📚](#), then [目次](./guide.md).\n";
+  const expected = "See [Cafe\u0301 の目次 (#) 📚](TODO), then [目次](./guide.md).\n";
+  const rules = [ruleInvalidLinkTarget];
+  const violations = lintDocument(doc, { rules });
+
+  expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+  expect(applyFix(doc, violations[0])).toBe(expected);
+  const fixed = applyAllFixes(doc, violations);
+  expect(fixed).toBe(expected);
+  expect(lintDocument(fixed, { rules })).toEqual([]);
+});
+
 describe("invalid link at the end of a document without a final newline", () => {
   it("preserves a UTF-8 BOM and the rest of a single-line document", () => {
     const doc = "\uFEFFSee [guide](./guide.md), then open [draft](?).";
