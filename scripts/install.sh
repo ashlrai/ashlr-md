@@ -43,6 +43,10 @@ REPO_URL="${REPO_URL:-https://github.com/ashlrai/ashlr-md.git}"
 INSTALL_DIR="${INSTALL_DIR:-/Applications}"
 CLI_BIN_DIR="${CLI_BIN_DIR:-/usr/local/bin}"
 SKIP_APP_BUILD="${SKIP_APP_BUILD:-0}"
+BUILD_APP=0
+if [[ "$SKIP_APP_BUILD" != "1" && "$(uname -s)" == "Darwin" ]]; then
+  BUILD_APP=1
+fi
 
 # ── 1. Preflight checks ───────────────────────────────────────────────────────
 info "Checking prerequisites…"
@@ -66,7 +70,9 @@ pkg_hint() {
 
 check_cmd git  "$(pkg_hint git)"
 check_cmd curl "$(pkg_hint curl)"
-check_cmd bun  "Install Bun: https://bun.sh (curl -fsSL https://bun.sh/install | bash)"
+if [[ "$BUILD_APP" == "1" ]]; then
+  check_cmd bun  "Install Bun: https://bun.sh (curl -fsSL https://bun.sh/install | bash)"
+fi
 
 # macOS probe: Apple Silicon vs Intel, and Xcode Command Line Tools.
 probe_macos() {
@@ -123,8 +129,12 @@ source "$REPO_ROOT/scripts/rustc-version.sh"
 require_rustc "$REPO_ROOT"
 
 # ── 3. Install JS/TS dependencies ─────────────────────────────────────────────
-info "Installing JS dependencies (bun install)…"
-bun install --frozen-lockfile --ignore-scripts
+if [[ "$BUILD_APP" == "1" ]]; then
+  info "Installing JS dependencies (bun install)…"
+  bun install --frozen-lockfile --ignore-scripts
+else
+  info "Skipping JS dependencies (CLI and MCP only)."
+fi
 
 # ── 4. Build the sidecar binaries ─────────────────────────────────────────────
 if [[ "$(uname -s)" == "Darwin" && "$SKIP_APP_BUILD" != "1" ]]; then

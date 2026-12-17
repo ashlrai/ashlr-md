@@ -128,7 +128,7 @@ fn check_unchanged(target: &Path, expected: &str, shown: &str) -> Result<(), Str
 /// ([`crate::doc_read::MAX_DOCUMENT_BYTES`]): a FIFO named `x.md` blocked the
 /// thread running the command forever, and a multi-gigabyte file (or a link
 /// to `/dev/zero`) was read whole into memory and sent to the webview.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_markdown_file(path: String) -> Result<MarkdownFile, String> {
     let p = Path::new(&path);
     let content = crate::doc_read::read_document_following(p, crate::doc_read::MAX_DOCUMENT_BYTES)
@@ -372,7 +372,7 @@ pub(crate) fn create_temp_sibling(
 
 /// Return the subset of `paths` that still exist as files on disk.
 /// Used by session restore to skip documents that were moved/deleted.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn filter_existing(paths: Vec<String>) -> Vec<String> {
     paths
         .into_iter()
@@ -415,7 +415,7 @@ fn path_targets_obsidian_dir(path: &str) -> bool {
 /// Walk up from `start` (a file or directory) looking for an Obsidian vault
 /// marker (`.obsidian/`). Returns the vault root directory, or `None` if none
 /// is found before the filesystem root.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn detect_vault_root(start: String) -> Option<String> {
     let p = Path::new(&start);
     // Start at the containing directory when `start` is a file.
@@ -450,7 +450,7 @@ pub fn detect_vault_root(start: String) -> Option<String> {
 /// `![[/etc/hosts]]` showed that file inline in the read view, with no
 /// click, and put it into exports and the clipboard; a click on
 /// `[[../../.aws/credentials]]` opened it in a tab, where agents read it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn resolve_wikilink(
     base_dir: String,
     target: String,
@@ -689,7 +689,7 @@ fn lower_components(p: &Path) -> Vec<String> {
 /// Read a local image and return it as a `data:` URL. Used by `![[image.png]]`
 /// embeds so we never have to expose a broad `asset://` filesystem scope to the
 /// webview — images flow through the same Rust trust boundary as every other read.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_image_data_url(path: String) -> Result<String, String> {
     let p = Path::new(&path);
     let mime = match p
@@ -872,6 +872,25 @@ pub fn save_pasted_image(doc_path: String, bytes: Vec<u8>, ext: String) -> Resul
     Ok(format!("assets/{name}"))
 }
 
+/// The error when the OS reports no Downloads folder (Linux without XDG
+/// user-dirs configured is the usual case): the bare "Could not find your
+/// Downloads folder." gave no way forward.
+fn downloads_missing_error() -> String {
+    "Could not find your Downloads folder. Create a Downloads folder in your home \
+     directory (on Linux, `xdg-user-dirs-update` restores the standard folders), then \
+     paste again."
+        .to_string()
+}
+
+/// The error when `pasted-1.ext` through `pasted-100000.ext` are all taken in
+/// the paste folder: it named the folder but not what to do about it.
+fn no_free_name_error(subdir: &str) -> String {
+    format!(
+        "Could not find a free filename in {subdir}/. Delete old files from that \
+         folder, then paste again."
+    )
+}
+
 /// Save a pasted clipboard image into `<Downloads>/mdopener-paste/` and return
 /// its absolute path. This backs the opt-in "downloads" paste target, which
 /// works for an unsaved document too.
@@ -881,7 +900,7 @@ pub fn save_pasted_image(doc_path: String, bytes: Vec<u8>, ext: String) -> Resul
 /// resolved target must stay under the canonical Downloads directory.
 #[tauri::command]
 pub fn save_pasted_image_to_downloads(bytes: Vec<u8>, ext: String) -> Result<String, String> {
-    let downloads = dirs::download_dir().ok_or("Could not find your Downloads folder.")?;
+    let downloads = dirs::download_dir().ok_or_else(downloads_missing_error)?;
     let (target, _) = write_pasted_image_under(
         &downloads,
         "the Downloads folder",
@@ -946,7 +965,7 @@ fn write_pasted_image_under(
         }
         n += 1;
         if n > 100_000 {
-            return Err(format!("Could not find a free filename in {subdir}/."));
+            return Err(no_free_name_error(subdir));
         }
     };
 
@@ -976,13 +995,56 @@ pub fn open_in_obsidian(app: tauri::AppHandle, path: String) -> Result<(), Strin
     let url = format!("obsidian://open?path={encoded}");
     app.opener()
         .open_url(url, None::<&str>)
-        .map_err(|e| format!("Could not open in Obsidian (is it installed?): {e}"))
+        .map_err(obsidian_open_error)
+}
+
+/// Why Obsidian did not open: it is not installed, or its `obsidian://`
+/// link handler is not registered. Names the check and the fix.
+fn obsidian_open_error(cause: impl std::fmt::Display) -> String {
+    format!(
+        "Could not open in Obsidian: {cause}. Install Obsidian from https://obsidian.md, \
+         open it once so it registers the obsidian:// link, then try again."
+    )
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_obsidian_open_failure_says_how_to_fix_it() {
+        let m = super::obsidian_open_error("no handler");
+        assert!(
+            m.starts_with("Could not open in Obsidian: no handler."),
+            "{m}"
+        );
+        assert!(
+            m.contains("https://obsidian.md") && m.contains("try again"),
+            "{m}"
+        );
+    }
+
     use super::*;
     use std::io::Write;
+
+    /// The paste-target failures used to stop at "Could not find your
+    /// Downloads folder." and "Could not find a free filename in assets/."
+    /// with no way forward; each now says what restores the write.
+    #[test]
+    fn paste_target_errors_name_the_fix() {
+        let missing = downloads_missing_error();
+        assert!(
+            missing.starts_with("Could not find your Downloads folder."),
+            "{missing}"
+        );
+        assert!(missing.contains("Create a Downloads folder"), "{missing}");
+        assert!(missing.contains("`xdg-user-dirs-update`"), "{missing}");
+        let full = no_free_name_error("assets");
+        assert!(
+            full.starts_with("Could not find a free filename in assets/."),
+            "{full}"
+        );
+        assert!(full.contains("Delete old files"), "{full}");
+        assert!(full.contains("paste again"), "{full}");
+    }
 
     /// Image embeds checked the size from `stat` and then read the file
     /// whole: an `x.png` link to `/dev/zero` (length 0) was read until memory

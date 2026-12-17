@@ -195,6 +195,31 @@ die() { printf '%s\\n' "$*" >&2; exit 77; }
         self.assertLess(source.index('[[ -f "src-tauri/target/release/mdopener-afm" ]]'), source.index("bun run tauri build\n"))
         self.assertLess(source.index('[[ -f "src-tauri/target/release/mdopener-setdefault" ]]'), source.index("bun run tauri build\n"))
 
+    def test_cli_only_and_nonmacos_skip_bun_install(self):
+        source = (ROOT / "scripts/install.sh").read_text()
+        flag_start = source.index("BUILD_APP=0")
+        flag_section = source[flag_start:source.index("\n# ── 1.", flag_start)]
+        deps_start = source.index("# ── 3. Install JS/TS dependencies")
+        deps_section = source[deps_start:source.index("\n# ── 4.", deps_start)]
+        mocks = """
+uname() { printf '%s\\n' "$MOCK_OS"; }
+bun() { printf 'MOCK bun: %s\\n' "$*"; }
+info() { printf 'INFO %s\\n' "$*"; }
+"""
+        for os_name, skip, expect_bun in [("Darwin", "0", True), ("Darwin", "1", False), ("Linux", "0", False)]:
+            with self.subTest(os_name=os_name, skip=skip):
+                result = subprocess.run(
+                    ["/bin/bash", "--noprofile", "--norc", "-c", "set -euo pipefail\n" + mocks + flag_section + "\n" + deps_section],
+                    env={"PATH": "/nonexistent", "MOCK_OS": os_name, "SKIP_APP_BUILD": skip},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if expect_bun:
+                    self.assertIn("MOCK bun: install --frozen-lockfile --ignore-scripts", result.stdout)
+                else:
+                    self.assertNotIn("MOCK bun:", result.stdout)
+
 
 class AppInstallTests(unittest.TestCase):
     """Evaluates only the installer's app build/install section, with `bun`,

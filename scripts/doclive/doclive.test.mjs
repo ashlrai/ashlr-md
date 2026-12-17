@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { tmpDir } from '../test-kit.mjs';
 import {
   ROOT,
   checkClaim,
@@ -93,8 +93,7 @@ test('parseClaim covers every probe and rejects malformed specs', () => {
 // ── path claims ──────────────────────────────────────────────────────────────
 
 async function fixture(t) {
-  const root = await mkdtemp(resolve(tmpdir(), 'doclive-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = tmpDir('doclive-', t);
   await mkdir(resolve(root, 'docs/nested'), { recursive: true });
   await mkdir(resolve(root, 'src/mcp/handlers'), { recursive: true });
   await mkdir(resolve(root, 'src-tauri/target'), { recursive: true });
@@ -233,6 +232,9 @@ test('regenerate ignores markers inside fenced code', () => {
   const render = () => 'GENERATED';
   const src = '```md\n<!-- doclive:begin docs-index -->\nexample\n<!-- doclive:end -->\n```\n';
   assert.equal(regenerate(src, render, 'f.md'), src);
+  const before = '<!-- doclive:begin docs-index -->\n';
+  const after = '<!-- doclive:end -->\n';
+  assert.equal(regenerate(before + src + after, render, 'f.md'), before + 'GENERATED\n' + after);
 });
 
 // ── block renderers + syncBlocks ─────────────────────────────────────────────
@@ -301,6 +303,22 @@ test('watchedFiles covers WATCHED roots and markdown only', async (t) => {
   assert.ok(files.includes('docs/nested/deep.md'));
   assert.ok(files.includes('llms.txt'));
   assert.ok(!files.some((f) => f.endsWith('.txt') && f.startsWith('docs/')));
+});
+
+test('claim checks exclude hidden and build directories that the docs index includes', async (t) => {
+  const root = await fixture(t);
+  const excluded = [];
+  for (const dir of ['.hidden', 'target']) {
+    await mkdir(resolve(root, 'docs', dir));
+    const file = resolve(root, 'docs', dir, 'guide.mdx');
+    await writeFile(file, '# Extra guide\n');
+    excluded.push(file);
+  }
+  const watched = watchedFiles(root);
+  assert.ok(excluded.every((file) => !watched.includes(file)));
+  const index = renderBlock(root, 'docs-index', resolve(root, 'docs/README.md'));
+  assert.ok(index.includes('- [Extra guide](.hidden/guide.mdx)'));
+  assert.ok(index.includes('- [Extra guide](./target/guide.mdx)'));
 });
 
 // ── real repository smoke ────────────────────────────────────────────────────

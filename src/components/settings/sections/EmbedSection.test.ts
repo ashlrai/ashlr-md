@@ -74,4 +74,17 @@ describe("Settings: semantic search", () => {
     expect(embedIndex).toHaveBeenCalledOnce();
     expect(vi.mocked(embedIndex).mock.calls[0][1]).toBe(true);
   });
+
+  it("shows an actionable alert with Ollama commands when manual reindex fails", async () => {
+    vi.mocked(embedIndex).mockResolvedValueOnce(null);
+    const btn = [...host.querySelectorAll("button")].find((b) =>
+      /reindex/i.test(b.textContent ?? ""),
+    );
+    expect(btn).toBeDefined();
+    await act(async () => btn?.click());
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("Could not reindex library");
+    expect(alert?.textContent).toContain("ollama serve");
+    expect(alert?.textContent).toContain("ollama list");
+  });
 });

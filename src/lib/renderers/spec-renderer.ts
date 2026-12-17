@@ -16,6 +16,7 @@
 
 import { markdownLines } from "../outline";
 import { taskMarks } from "../tasklist";
+import { HEADING_RE, normaliseTitle } from "./headings";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -88,16 +89,6 @@ const CRITERIA_TITLES = new Set([
   "done when",
   "definition of done",
 ]);
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-const HEADING_RE = /^(#{1,6})\s+(.+)/;
-
-function normaliseTitle(text: string): string {
-  return text.toLowerCase().replace(/\s+/g, " ").trim();
-}
 
 // ---------------------------------------------------------------------------
 // Primary export

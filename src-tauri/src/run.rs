@@ -23,7 +23,7 @@ pub async fn run_shell(cmd: String) -> Result<RunOutput, String> {
         .arg(&cmd)
         .output()
         .await
-        .map_err(|e| format!("Could not start the `sh` shell to run the command: {e}"))?;
+        .map_err(|e| format!("Could not start the `sh` shell to run the command: {e}. Check that /bin/sh exists and is executable (`ls -l /bin/sh`), then run it again."))?;
 
     Ok(RunOutput {
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),

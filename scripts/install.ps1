@@ -15,7 +15,7 @@ function Get-AshlrReleaseInstaller {
     [string]$Repo = 'ashlrai/ashlr-md'
   )
   if ($Repo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') {
-    throw "ASHLR_GITHUB_REPO must look like owner/name."
+    throw "ASHLR_GITHUB_REPO ('$Repo') must look like owner/name. Set `$env:ASHLR_GITHUB_REPO = 'ashlrai/ashlr-md' (or run 'Remove-Item Env:ASHLR_GITHUB_REPO'), then re-run scripts/install.ps1."
   }
   $api = "https://api.github.com/repos/$Repo/releases/latest"
   $headers = @{
@@ -38,7 +38,7 @@ function Get-AshlrReleaseInstaller {
   }
   $url = [string]$chosen.browser_download_url
   if ($url -notlike 'https://*') {
-    throw "Refusing a non-HTTPS download URL."
+    throw "Refusing a non-HTTPS download URL for security. Download the release manually from https://github.com/$Repo/releases/latest"
   }
   [pscustomobject]@{
     Tag = [string]$release.tag_name
@@ -50,7 +50,7 @@ function Get-AshlrReleaseInstaller {
 function Test-AshlrDownloadUrl {
   param([Parameter(Mandatory = $true)][string]$Url)
   if ($Url -notlike 'https://*') {
-    throw "Refusing a non-HTTPS download URL."
+    throw "Refusing a non-HTTPS download URL for security. Pass an https:// release asset URL, or download from https://github.com/ashlrai/ashlr-md/releases/latest"
   }
   try {
     $head = Invoke-WebRequest -Uri $Url -Method Head -MaximumRedirection 5

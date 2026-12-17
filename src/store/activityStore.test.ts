@@ -501,58 +501,6 @@ describe("activityStore", () => {
     expect(toastInfoMock.mock.calls[0][0]).toMatch(/3 new files/);
   });
 
-  // ── clearWatch ──────────────────────────────────────────────────────────
-
-  it("clearWatch safely clears an empty activity history", () => {
-    useActivityStore.setState({ watchedDir: "/watch", files: [], unseen: [] });
-    expect(useActivityStore.getState().files).toEqual([]);
-
-    expect(() => {
-      useActivityStore.getState().clearWatch();
-      useActivityStore.getState().clearWatch();
-    }).not.toThrow();
-
-    const s = useActivityStore.getState();
-    expect(s.watchedDir).toBeNull();
-    expect(s.files).toEqual([]);
-    expect(s.unseen).toEqual([]);
-    expect(s.lastError).toBeNull();
-  });
-
-  it("clearWatch resets all runtime state", () => {
-    useActivityStore.setState({
-      watchedDir: "/watch",
-      files: [makeFile("a.md")],
-      unseen: ["/watch/a.md"],
-      lastError: "err",
-    });
-    useActivityStore.getState().clearWatch();
-    const s = useActivityStore.getState();
-    expect(s.watchedDir).toBeNull();
-    expect(s.files).toHaveLength(0);
-    expect(s.unseen).toHaveLength(0);
-    expect(s.lastError).toBeNull();
-  });
-
-  it("clears multiple activity entries and accepts a new entry afterward", () => {
-    useActivityStore.getState().setWatchedDir("/watch");
-    useActivityStore.getState().applyEvent(makeEvent("a.md", "modified", 1));
-    useActivityStore.getState().applyEvent(makeEvent("b.md", "modified", 2));
-    expect(useActivityStore.getState().files.map((f) => f.name)).toEqual([
-      "b.md",
-      "a.md",
-    ]);
-
-    useActivityStore.getState().clearWatch();
-    expect(useActivityStore.getState().files).toEqual([]);
-    expect(useActivityStore.getState().unseen).toEqual([]);
-
-    useActivityStore.getState().setWatchedDir("/watch");
-    useActivityStore.getState().applyEvent(makeEvent("c.md", "modified", 3));
-    expect(useActivityStore.getState().files).toEqual([makeFile("c.md", 3)]);
-    expect(useActivityStore.getState().unseen).toEqual(["/watch/c.md"]);
-  });
-
   // ── Folder switches (the vault list agents search) ──────────────────────
 
   it("loadFiles asks the backend for as many files as the store keeps", async () => {

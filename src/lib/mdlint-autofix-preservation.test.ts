@@ -9,16 +9,11 @@ import {
   ruleInvalidLinkTarget,
   ruleMissingAltText,
 } from "./mdlint";
+import { guideExample } from "./test-fixtures";
 
 const guide = readFileSync("docs/mdlint-autofix-preservation.md", "utf8");
 
-function example(name: string): string {
-  const sections = guide.split(`<!-- example: ${name} -->\n`);
-  expect(sections).toHaveLength(2);
-  const match = sections[1].match(/^```md\n([\s\S]*?)```/);
-  expect(match).not.toBeNull();
-  return match![1];
-}
+const example = (name: string) => guideExample(guide, name);
 
 describe("autofix preservation guide", () => {
   const singleRules = [ruleInvalidLinkTarget, ruleMissingAltText];

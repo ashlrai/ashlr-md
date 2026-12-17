@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 pub mod doctor_fix;
 pub mod handshake;
 // Shared with mdopen from src-tauri/src (like mdopener_dir.rs below).
+#[path = "../../../src/closest.rs"]
+mod closest;
 #[path = "../../../src/launch.rs"]
 pub mod launch;
 pub mod local_inference_probe;
@@ -468,6 +470,28 @@ fn read_session_file(path: &std::path::Path) -> std::io::Result<String> {
     Ok(text)
 }
 
+/// The error when a session log cannot be serialised: what was being done
+/// and the next step, where "Serialisation error" named neither.
+fn session_serialise_error(e: impl std::fmt::Display) -> String {
+    format!(
+        "the session log could not be serialised to JSON ({e}). Send it again; \
+         if it keeps failing, restart `mdopener-mcp`."
+    )
+}
+
+/// The error when even the newest message alone is over
+/// [`MAX_SESSION_FILE_BYTES`]: the limit it is over, and that smaller
+/// messages are the way through, which the bare size alone did not say.
+fn session_too_large_error(len: u64) -> String {
+    format!(
+        "the message is too large: the session file would be {:.1} MiB, more \
+         than the {} MiB a session file may be. Send the content in smaller \
+         messages (a single message over the limit can never be stored).",
+        len as f64 / (1024.0 * 1024.0),
+        MAX_SESSION_FILE_BYTES / (1024 * 1024)
+    )
+}
+
 /// Drop the oldest messages of `log` until it serialises (as
 /// [`persist_session`] writes it) within [`MAX_SESSION_FILE_BYTES`]. Returns
 /// how many were dropped; an error when even the newest message alone is too
@@ -476,18 +500,13 @@ fn fit_session_log(log: &mut SessionLog) -> Result<usize, String> {
     let mut dropped = 0;
     loop {
         let len = serde_json::to_string_pretty(log)
-            .map_err(|e| format!("Serialisation error: {e}"))?
+            .map_err(session_serialise_error)?
             .len() as u64;
         if len <= MAX_SESSION_FILE_BYTES {
             return Ok(dropped);
         }
         if log.messages.len() <= 1 {
-            return Err(format!(
-                "the message is too large: the session file would be {:.1} MiB, more \
-                 than the {} MiB a session file may be",
-                len as f64 / (1024.0 * 1024.0),
-                MAX_SESSION_FILE_BYTES / (1024 * 1024)
-            ));
+            return Err(session_too_large_error(len));
         }
         // Drop about the share of messages that is over, at least one, and
         // never the newest.
@@ -600,6 +619,20 @@ fn lock_sessions_dir() -> Result<std::fs::File, String> {
     Ok(lock)
 }
 
+/// The error when a session file cannot be written (atomically or not): the
+/// bare "Cannot write {path}" named no next step; the sessions folder to
+/// check is its parent.
+fn session_write_error(path: &std::path::Path, cause: impl std::fmt::Display) -> String {
+    let dir = path.parent().unwrap_or(path);
+    format!(
+        "Cannot write {}: {cause}. Check that {} is writable (`ls -ld {}`) and the \
+         disk is not full, then call the tool again.",
+        path.display(),
+        dir.display(),
+        dir.display()
+    )
+}
+
 /// Persist `log` to `~/.mdopener/sessions/{session_id}.json`, creating the
 /// directory if it does not exist. The persisted log is what every reader
 /// (another server process, this one after a restart) sees, so a failed
@@ -610,7 +643,7 @@ pub fn persist_session(session_id: &str, log: &SessionLog) -> Result<(), String>
         create_private_dir(dir)?;
     }
     let json =
-        serde_json::to_string_pretty(log).map_err(|e| format!("Serialisation error: {e}"))?;
+        serde_json::to_string_pretty(log).map_err(session_serialise_error)?;
     // Write a sibling temp file and rename it into place. Other server
     // processes re-read this file on every get and append, and an in-place
     // write lets them read a truncated log, fail to parse it, and write their
@@ -622,7 +655,7 @@ pub fn persist_session(session_id: &str, log: &SessionLog) -> Result<(), String>
     let tmp = std::path::PathBuf::from(tmp);
     let written = private_fs::write_private_file(&tmp, json.as_bytes())
         .and_then(|()| std::fs::rename(&tmp, &path))
-        .map_err(|e| format!("Cannot write {}: {e}", path.display()));
+        .map_err(|e| session_write_error(&path, e));
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -636,12 +669,25 @@ pub fn persist_session(session_id: &str, log: &SessionLog) -> Result<(), String>
 /// `mdopen -` temp files. An existing directory (created by an earlier build
 /// or by the app) is tightened too.
 fn create_private_dir(dir: &std::path::Path) -> Result<(), String> {
+    let parent = dir.parent().unwrap_or(dir);
     private_fs::create_private_dir(dir).map_err(|e| match e {
         private_fs::PrivateDirError::Create(e) => {
-            format!("Cannot create {}: {e}", dir.display())
+            format!(
+                "Cannot create {}: {e}. Check that {} is writable (`ls -ld {}`) and the \
+                 disk is not full, then call the tool again.",
+                dir.display(),
+                parent.display(),
+                parent.display()
+            )
         }
         private_fs::PrivateDirError::Permissions(e) => {
-            format!("Cannot make {} private: {e}", dir.display())
+            format!(
+                "Cannot make {} owner-only: {e}. Check that you own it (`ls -ld {}`), \
+                 fix it with `chmod 700 {}`, then call the tool again.",
+                dir.display(),
+                dir.display(),
+                dir.display()
+            )
         }
     })
 }
@@ -1986,26 +2032,7 @@ fn closest_name<'a>(name: &str, candidates: &[&'a str]) -> Option<&'a str> {
     if wanted.is_empty() {
         return None;
     }
-    candidates
-        .iter()
-        .map(|c| (edit_distance(&wanted, &norm(c)), *c))
-        .filter(|(d, _)| *d <= 2)
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, c)| c)
-}
-
-fn edit_distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut cur = vec![i + 1; b.len() + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != *cb);
-            cur[j + 1] = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
-        }
-        prev = cur;
-    }
-    prev[b.len()]
+    closest::closest(&wanted, candidates, norm)
 }
 
 /// The `-32602` message for a `tools/call` name that is not a tool: it names
@@ -2350,24 +2377,54 @@ fn app_reached_but_failed(err: &str) -> bool {
 /// file does not exist" for a missing file, as `open_file` does. The raw OS
 /// text ("No such file or directory (os error 2)") read like a fault and,
 /// with the relative path the agent passed, did not say where it looked.
+///
+/// A refused read says why and what to run: the bare "Permission denied (os
+/// error 13)" left the agent nothing to tell the user. macOS answers EPERM
+/// (1) for a folder its privacy settings keep the agent's app out of, which
+/// `chmod` does not fix. Other errors (the bounded reader's own, which say
+/// what to do) are shown as they are.
 fn cannot_read(what: &str, path: &str, e: &std::io::Error) -> String {
-    if e.kind() == std::io::ErrorKind::NotFound {
-        format!("Cannot read {what}'{path}': the file does not exist.")
-    } else {
-        format!("Cannot read {what}'{path}': {e}")
+    format!(
+        "Cannot read {what}'{path}': {}",
+        read_failure_reason(path, e, cfg!(target_os = "macos"), cfg!(windows))
+    )
+}
+
+/// The reason half of [`cannot_read`], with the platform passed in so each
+/// branch is testable on any host.
+fn read_failure_reason(path: &str, e: &std::io::Error, mac: bool, windows: bool) -> String {
+    use std::io::ErrorKind;
+    match (e.kind(), e.raw_os_error()) {
+        (ErrorKind::NotFound, _) => "the file does not exist.".to_string(),
+        (ErrorKind::PermissionDenied, Some(_)) if windows => {
+            "access was denied. Clear Read-only or grant your user access in the file's \
+             Properties, then call the tool again."
+                .to_string()
+        }
+        (ErrorKind::PermissionDenied, Some(1)) if mac => {
+            "macOS blocked access to that folder. Allow the app running this MCP server \
+             (your agent or terminal) in System Settings > Privacy & Security > Files and \
+             Folders (or Full Disk Access), restart it, then call the tool again."
+                .to_string()
+        }
+        (ErrorKind::PermissionDenied, Some(_)) => format!(
+            "permission denied. Give your user read access with `chmod u+r {}`, then call \
+             the tool again.",
+            shell_quote(path)
+        ),
+        _ => e.to_string(),
     }
 }
 
-/// `raw` with a leading `~` (alone, or followed by `/`, or `\` on Windows)
-/// replaced by the home directory, as a shell would have done. Agents write
-/// `~/notes/plan.md` as freely as people do, and no shell expands it inside a
-/// JSON argument, so it used to be resolved as a folder named `~` in this
-/// server's working directory ("'/repo/~/notes/plan.md': the file does not
-/// exist"). `~user` and a `~` later in the path are kept as given, and so is
-/// everything when there is no home directory.
-pub fn expand_home(raw: &str) -> std::borrow::Cow<'_, str> {
-    mdopener_dir::expand_home(raw)
+/// `path` single-quoted for a POSIX shell, so a hint's command can be pasted
+/// as it is even when the path holds spaces or quotes.
+fn shell_quote(path: &str) -> String {
+    format!("'{}'", path.replace('\'', "'\\''"))
 }
+
+/// Agents write `~/notes/plan.md` as freely as people do and no shell expands
+/// it inside a JSON argument, so every path argument goes through this.
+pub use mdopener_dir::expand_home;
 
 pub fn agent_path(raw: &str) -> String {
     let raw = &*expand_home(raw);
@@ -3137,7 +3194,7 @@ to ask again.";
 /// app saved for `path` (none: null verdict). `stale` is true when the file
 /// is not the one that was reviewed, so an old approval is never current.
 fn disk_annotations(path: &str, note: &str) -> Value {
-    let saved = review_store::reviews_dir().and_then(|d| review_store::load(&d, path));
+    let saved = mdopener_dir::reviews_dir().and_then(|d| review_store::load(&d, path));
     // The raw OS text ("No such file or directory (os error 2)") read like a
     // fault: it is worded as the other disk tools word it.
     let read = checked_document(path, "path").and_then(|doc| {
@@ -3605,11 +3662,7 @@ pub fn disk_vault_scan(dir: &std::path::Path) -> DiskVaultScan {
                 .file_name()
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default();
-            !name.starts_with('.')
-                && std::path::Path::new(&*name)
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+            !name.starts_with('.') && has_markdown_extension(p)
         };
         let real = std::fs::canonicalize(path).ok();
         match &real {
@@ -4646,7 +4699,15 @@ pub fn handle_resource_read(id: Value, uri: &str, ipc: &dyn IpcClient) -> Respon
                 .map(|d| uri_path_candidates(&d).find(|c| c != raw && advertised(c)));
             match found {
                 Err(e) => {
-                    return Response::err(id, -32602, format!("Invalid `file://` URI {uri}: {e}"))
+                    return Response::err(
+                        id,
+                        -32602,
+                        format!(
+                            "Invalid `file://` URI {uri}: {e}. A file resource's path must be \
+                             percent-encoded UTF-8, as resources/list names it \
+                             (`file:///a%20b.md`); call resources/list for valid URIs."
+                        ),
+                    )
                 }
                 Ok(Some(c)) => c,
                 Ok(None) => {
@@ -4690,7 +4751,7 @@ pub fn handle_resource_read(id: Value, uri: &str, ipc: &dyn IpcClient) -> Respon
                     "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": text }]
                 }),
             ),
-            Err(e) => Response::err(id, -32002, format!("Cannot read {p}: {e}")),
+            Err(e) => Response::err(id, -32002, cannot_read("", &p, &e)),
         };
     }
     Response::err(id, -32602, unknown_resource_msg(uri))
@@ -4797,12 +4858,6 @@ pub fn unknown_resource_msg(uri: &str) -> String {
         .map(|u| format!(" Did you mean `{u}`?"))
         .unwrap_or_default();
     format!("{shown}{hint} Call resources/list for the resources this server provides.")
-}
-
-/// True if `path` is one of the files the app currently advertises as part of
-/// the vault or recents (queried live). Used to scope `resources/read`.
-pub fn is_advertised_path(path: &str, ipc: &dyn IpcClient) -> bool {
-    ipc.get("/vault").is_ok_and(|v| lists_path(&v, path))
 }
 
 /// True if the app's `/vault` reply `v` lists `path` among its files or
@@ -5017,12 +5072,6 @@ fn ollama_base() -> Result<String, String> {
         local_inference_probe::gate::read_config_value().as_ref(),
     );
     ollama_base_gated(std::env::var("OLLAMA_HOST").ok().as_deref(), allow_remote)
-}
-
-/// `allowRemote` as the shared gate sees it: forced false when
-/// `localInference.offline` is set (or not a boolean: fails closed).
-pub fn local_inference_offline_allow_remote(root: Option<&Value>) -> bool {
-    local_inference_probe::gate::effective_allow_remote(root)
 }
 
 /// [`ollama_base_from`] plus the shared `localInference` gate (same rules as
@@ -5374,6 +5423,13 @@ fn read_regular_file(path: impl AsRef<std::path::Path>, limit: u64) -> std::io::
 /// `MD_EXTENSIONS` (src-tauri/src/document.rs).
 pub const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
 
+/// Whether `p`'s extension is one of [`MD_EXTENSIONS`], in any case.
+fn has_markdown_extension(p: &std::path::Path) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
 /// Resolve a caller-supplied path for a tool that reads a document straight
 /// from disk (no app involved), refusing anything that is not a Markdown
 /// document. The check runs on the canonical path, so a `notes.md` symlink to
@@ -5428,11 +5484,7 @@ fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocumen
         .and_then(|n| n.to_str())
         .map(|n| n.starts_with('.'))
         .unwrap_or(true);
-    let markdown = p
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-        .unwrap_or(false);
+    let markdown = has_markdown_extension(p);
     // A directory used to be refused as "only Markdown documents ... can be
     // opened", which did not say what was wrong with it or what to pass.
     if p.is_dir() {
@@ -5772,10 +5824,6 @@ impl UnreadDocuments {
             if n == 1 { "it" } else { "they" }
         ))
     }
-}
-
-pub fn grep_vault(query: &str, limit: u64, ipc: &dyn IpcClient) -> Result<Vec<Value>, String> {
-    Ok(grep_paths(query, limit, &vault_file_paths(ipc)?))
 }
 
 /// Grep `paths` on disk for `query` (case-insensitive), best match ratio first.
@@ -7405,7 +7453,12 @@ pub fn tool_edit_canvas(id: Value, args: &Value) -> Response {
     let save = args["save"].as_bool().unwrap_or(true);
     if save {
         if let Err(e) = replace_file(std::path::Path::new(&path), serialised.as_bytes()) {
-            return tool_error(id, format!("Failed to write {path}: {e}"));
+            return tool_error(id, format!(
+                    "Could not write {path}: {e}. The canvas was not changed. Make the file and its \
+                     folder writable (`chmod u+w` and the path, or `ls -ld` on the folder to see \
+                     who owns it), free disk space if it is full, then call edit_canvas again."
+                ),
+            );
         }
     }
 
@@ -7491,7 +7544,7 @@ struct RawCanvas {
 fn parse_canvas_json(raw: &str) -> Result<RawCanvas, String> {
     let v: Value = serde_json::from_str(raw).map_err(|e| format!("Invalid JSON: {e}"))?;
     let Value::Object(mut rest) = v else {
-        return Err("Canvas must be a JSON object".into());
+        return Err("the top level must be a JSON object like {\"nodes\": [], \"edges\": []}".into());
     };
     let nodes = take_canvas_items(&mut rest, "nodes")?;
     let edges = take_canvas_items(&mut rest, "edges")?;
@@ -7515,7 +7568,10 @@ fn take_canvas_items(
         .enumerate()
         .map(|(i, item)| match item {
             Value::Object(m) => Ok(m),
-            other => Err(format!("{key}[{i}] must be an object, got {other}")),
+            other => Err(format!(
+                "{key}[{i}] must be an object, got {}",
+                json_type_phrase(&other)
+            )),
         })
         .collect()
 }
@@ -10400,6 +10456,52 @@ pub fn tool_export_metadata(id: Value, args: &Value, ipc: &dyn IpcClient) -> Res
 mod errmsg_tests {
     use super::*;
 
+    #[test]
+    fn a_refused_read_says_why_and_what_to_run() {
+        let denied = std::io::Error::from_raw_os_error(13);
+        assert_eq!(
+            read_failure_reason("/n/it's.md", &denied, false, false),
+            "permission denied. Give your user read access with `chmod u+r '/n/it'\\''s.md'`, \
+             then call the tool again."
+        );
+        // macOS EPERM is its privacy settings, which chmod does not fix.
+        let blocked = std::io::Error::from_raw_os_error(1);
+        let mac = read_failure_reason("/Users/a/Desktop/a.md", &blocked, true, false);
+        assert!(mac.starts_with("macOS blocked access"), "{mac}");
+        assert!(
+            mac.contains("Privacy & Security > Files and Folders"),
+            "{mac}"
+        );
+        assert!(read_failure_reason("/a.md", &blocked, false, false).contains("chmod u+r"));
+        // Windows reports access denied as 5.
+        let win = read_failure_reason(
+            "C:\\a.md",
+            &std::io::Error::from_raw_os_error(13),
+            false,
+            true,
+        );
+        assert!(win.contains("Clear Read-only"), "{win}");
+        assert!(!win.contains("chmod"), "{win}");
+    }
+
+    #[test]
+    fn a_missing_file_and_other_reasons_keep_their_wording() {
+        let gone = std::io::Error::from_raw_os_error(2);
+        assert_eq!(
+            cannot_read("path_a ", "/n/a.md", &gone),
+            "Cannot read path_a '/n/a.md': the file does not exist."
+        );
+        // The bounded reader's own errors already name the next step.
+        let own = std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "refused: a custom reason",
+        );
+        assert_eq!(
+            read_failure_reason("/a.md", &own, false, false),
+            "refused: a custom reason"
+        );
+    }
+
     fn ollama_err(raw: &[u8]) -> String {
         parse_ollama_answer(raw).unwrap_err()
     }
@@ -10443,6 +10545,74 @@ mod errmsg_tests {
         assert!(parse_ollama_url("ftp://h")
             .unwrap_err()
             .contains("http://127.0.0.1:11434"));
+    }
+
+    /// A session file that cannot be written named only the path and the OS
+    /// cause ("Cannot write /x/sessions/s.json: permission denied"); it now
+    /// names the folder to check and the next step.
+    #[test]
+    fn a_session_write_failure_names_the_folder_and_the_fix() {
+        let e = session_write_error(
+            std::path::Path::new("/home/me/.mdopener/sessions/abc.json"),
+            "permission denied",
+        );
+        assert!(
+            e.starts_with("Cannot write /home/me/.mdopener/sessions/abc.json: permission denied"),
+            "{e}"
+        );
+        assert!(e.contains("`ls -ld /home/me/.mdopener/sessions`"), "{e}");
+        assert!(e.contains("call the tool again"), "{e}");
+    }
+
+    /// A session that cannot be serialised or is too large to fit the file
+    /// said only "Serialisation error" / the bare sizes; both now say what to
+    /// do next.
+    #[test]
+    fn a_session_save_failure_says_what_to_do_next() {
+        let e = session_serialise_error("map key must be a string");
+        assert!(e.contains("map key must be a string"), "{e}");
+        assert!(e.contains("Send it again"), "{e}");
+        assert!(e.ends_with("restart `mdopener-mcp`."), "{e}");
+
+        let e = session_too_large_error(MAX_SESSION_FILE_BYTES + 1);
+        assert!(e.contains("the message is too large"), "{e}");
+        assert!(e.contains("smaller messages"), "{e}");
+    }
+
+    /// A sessions directory that cannot be created or made private named
+    /// only the path and the OS cause; both now end on the check and the
+    /// retry.
+    #[cfg(unix)]
+    #[test]
+    fn a_private_dir_failure_names_the_check_and_the_retry() {
+        // /dev/null/x can never be a directory.
+        let e = create_private_dir(std::path::Path::new("/dev/null/x")).unwrap_err();
+        assert!(e.starts_with("Cannot create /dev/null/x: "), "{e}");
+        assert!(e.contains("`ls -ld /dev/null`"), "{e}");
+        assert!(e.contains("disk is not full"), "{e}");
+        assert!(e.ends_with("call the tool again."), "{e}");
+    }
+
+    /// A `file://` resource URI that cannot be percent-decoded was refused
+    /// with only "Invalid `file://` URI …: …"; it now says the valid form and
+    /// where the served URIs are listed.
+    #[test]
+    fn an_invalid_file_uri_says_the_valid_form() {
+        struct NoIpc;
+        impl IpcClient for NoIpc {
+            fn get(&self, _path: &str) -> Result<Value, String> {
+                Err("ipc-port not found".to_string())
+            }
+            fn post(&self, _path: &str, _body: Value) -> Result<Value, String> {
+                Err("ipc-port not found".to_string())
+            }
+        }
+        let err = handle_resource_read(json!(1), "file:///%FF", &NoIpc)
+            .error
+            .unwrap();
+        assert!(err.message.contains("Invalid `file://` URI file:///%FF"), "{err:?}");
+        assert!(err.message.contains("percent-encoded UTF-8"), "{err:?}");
+        assert!(err.message.contains("resources/list"), "{err:?}");
     }
 
     #[test]

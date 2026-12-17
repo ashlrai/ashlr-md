@@ -317,6 +317,21 @@ fn payload_for(
 // Commands
 // ---------------------------------------------------------------------------
 
+/// Why the folder watch could not start, and what to do. The watcher's own
+/// text ("No path was found.", "OS file watch limit reached") named neither
+/// the folder nor a fix; on Linux the usual cause is the inotify limit.
+fn watch_failed(path: &str, e: &notify::Error) -> String {
+    let fix = if matches!(e.kind, notify::ErrorKind::MaxFilesWatch) {
+        "The system's file-watch limit is reached: close other apps that watch folders, or on Linux \
+         raise it with `sudo sysctl fs.inotify.max_user_watches=524288`."
+    } else if matches!(e.kind, notify::ErrorKind::PathNotFound) {
+        "The folder is gone: pick it again."
+    } else {
+        "Pick the folder again; if it keeps failing, restart Ashlr MD."
+    };
+    format!("Could not watch {path} for agent activity: {e}. {fix}")
+}
+
 /// Start watching `path` recursively for Markdown file creates, modifies,
 /// removals and renames. Replaces any previously active directory watch.
 ///
@@ -357,13 +372,13 @@ pub fn watch_directory(
         let Ok(event) = res else { return };
         router.handle(&event);
     })
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| watch_failed(&path, &e))?;
 
     // Activate the watch before storing (must be mut).
     let mut watcher = watcher;
     watcher
         .watch(&watch_root, RecursiveMode::Recursive)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| watch_failed(&path, &e))?;
 
     // Store — dropping the old watcher (if any) stops the previous watch.
     *state.dir.lock().unwrap() = Some(path);
@@ -416,13 +431,13 @@ pub struct MdFileScan {
 /// Recursively scan `path` for Markdown files (same extensions + skip rules),
 /// returning up to `limit` (default 100) sorted by mtime descending (newest
 /// first).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_markdown_files(path: String, limit: Option<usize>) -> Result<Vec<MdFileInfo>, String> {
     scan_markdown_files(path, limit).map(|scan| scan.files)
 }
 
 /// [`list_markdown_files`] that also says whether the walk was cut short.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scan_markdown_files(path: String, limit: Option<usize>) -> Result<MdFileScan, String> {
     let root = PathBuf::from(&path);
     if !root.is_dir() {
@@ -588,6 +603,24 @@ impl Walk {
 #[cfg(test)]
 mod tests {
     use super::{list_markdown_files, scan_newest, ActivityFilePayload, EventRouter};
+
+    #[test]
+    fn a_failed_folder_watch_names_the_folder_and_the_fix() {
+        use notify::{Error, ErrorKind};
+        let limit = super::watch_failed("/vault", &Error::new(ErrorKind::MaxFilesWatch));
+        assert!(
+            limit.starts_with("Could not watch /vault for agent activity: ")
+                && limit.contains("`sudo sysctl fs.inotify.max_user_watches=524288`"),
+            "{limit}"
+        );
+        let gone = super::watch_failed("/vault", &Error::new(ErrorKind::PathNotFound));
+        assert!(
+            gone.contains("The folder is gone: pick it again."),
+            "{gone}"
+        );
+        let other = super::watch_failed("/vault", &Error::generic("boom"));
+        assert!(other.contains("restart Ashlr MD"), "{other}");
+    }
 
     #[test]
     fn scanning_a_missing_folder_says_what_to_do() {

@@ -1,17 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { applyAllFixes, lintDocument, ruleInvalidLinkTarget } from "./mdlint";
+import { guideExample } from "./test-fixtures";
 
 const guide = readFileSync("docs/mdlint-link-rule-boundaries.md", "utf8");
 const rules = [ruleInvalidLinkTarget];
 
-function example(name: string): string {
-  const sections = guide.split(`<!-- example: ${name} -->\n`);
-  expect(sections).toHaveLength(2);
-  const match = sections[1].match(/^```md\n([\s\S]*?)```/);
-  expect(match).not.toBeNull();
-  return match![1];
-}
+const example = (name: string) => guideExample(guide, name);
 
 describe("link rule boundary guide", () => {
   it("shows the reported links and the exact result of Fix all", () => {

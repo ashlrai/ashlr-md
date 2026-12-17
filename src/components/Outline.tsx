@@ -8,6 +8,7 @@
 // resolve by that id in the document's own body (anchorElement).
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CloseIcon } from "./closeIcons";
 import "../styles/outline.css";
 import { anchorElement } from "../lib/docLinks";
 import { formatShortcut } from "../lib/keymap";
@@ -26,19 +27,6 @@ import { useUiStore } from "../store/uiStore";
 
 /** Per-depth indent step (px) for the heading tree. */
 const INDENT_STEP = 12;
-
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M4 4l8 8M12 4l-8 8"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 /**
  * The rendered heading with id `slug` in the open document's body, not one
@@ -67,11 +55,19 @@ export function Outline() {
   const path = useDocumentStore((s) => s.path);
   const viewMode = useDocumentStore((s) => s.viewMode);
 
-  // Rebuild only when the document content changes, or KaTeX loads: a math
-  // heading takes its slug from the text KaTeX renders.
+  // Parsed only while the panel is open. It stays mounted, closed and inert,
+  // for its slide-out, and slugging every heading took 10 to 14 ms per
+  // keystroke on a 143 kB document with nobody looking. Closed, it keeps the
+  // list it last showed, so the slide-out does not empty; opening reads the
+  // current text again.
+  const shown = useRef(content);
+  if (open) shown.current = content;
+  const source = shown.current;
+  // Rebuild only when that text changes, or KaTeX loads: a math heading
+  // takes its slug from the text KaTeX renders.
   const mathReady = useMathReady();
   // biome-ignore lint/correctness/useExhaustiveDependencies: mathReady changes what parseHeadings returns
-  const headings = useMemo(() => parseHeadings(content), [content, mathReady]);
+  const headings = useMemo(() => parseHeadings(source), [source, mathReady]);
   const labels = useMemo(() => {
     const names = headingLabels(headings);
     return new Map(headings.map((heading, index) => [heading, names[index]]));

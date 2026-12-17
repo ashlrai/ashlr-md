@@ -1,9 +1,9 @@
-import { type CanvasEditOp, parseCanvas } from "./canvas";
+import { parseCanvas } from "./canvas";
 
-export type CanvasEdit = Extract<
-  CanvasEditOp,
-  { type: "move_node" | "resize_node" | "edit_text" }
->;
+export type CanvasEdit =
+  | { type: "move_node"; id: string; x: number; y: number }
+  | { type: "resize_node"; id: string; width: number; height: number }
+  | { type: "edit_text"; id: string; text: string };
 
 /** Patch the original JSON, never the lossy display model. Unknown data stays. */
 export function editCanvas(content: string, edit: CanvasEdit): string {

@@ -6,7 +6,6 @@
  * resulting Promise<UnlistenFn> so the bridge can collect them for cleanup.
  */
 
-import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { errorText } from "../../lib/errorText";
 import { useDocumentStore } from "../../store/documentStore";
@@ -17,6 +16,12 @@ import {
   findAllOccurrences,
   inDocumentStyle,
 } from "../applyEdit";
+import {
+  replyEditOutcome,
+  replyEditResult,
+  replyStreamEditApplyResult,
+  replyStreamEditPreview,
+} from "./reply";
 import type {
   EditPayload,
   SetContentPayload,
@@ -39,6 +44,27 @@ import type {
 async function saveForAgent(): Promise<string | null> {
   const doc = useDocumentStore.getState();
   return doc.save({ agent: true, tabId: doc.activeId ?? undefined });
+}
+
+/**
+ * Apply a successful edit outcome to the open document: replace its content,
+ * save it when asked, and resync the bridge. Returns `null` when it applied
+ * (and saved, when `save` was asked) or the save's reason when it did not.
+ */
+async function applyOutcome(
+  outcome: { ok: boolean; content?: string },
+  save: boolean,
+  syncNow: () => void,
+): Promise<string | null> {
+  let saveError: string | null = null;
+  if (outcome.ok && outcome.content !== undefined) {
+    useDocumentStore.getState().setContent(outcome.content);
+    if (save) {
+      saveError = await saveForAgent();
+    }
+    syncNow();
+  }
+  return saveError;
 }
 
 function notSaved(reason: string, what = "Edit applied to"): string {
@@ -169,15 +195,7 @@ export function handleSetContent(syncNow: () => void): Promise<UnlistenFn> {
         error = `Replacing the content failed in app: ${errorText(err)}`;
       }
     }
-    if (editId === undefined) return;
-    await invoke("mcp_edit_result", {
-      editId,
-      ok: error === null,
-      replaced: error === null ? 1 : 0,
-      error,
-    }).catch((e2) => {
-      console.error("[mcp bridge] mcp_edit_result reply for set-content failed:", e2);
-    });
+    await replyEditOutcome("set-content", editId, error);
   });
 }
 
@@ -195,14 +213,7 @@ export function handleAtomicEdit(syncNow: () => void): Promise<UnlistenFn> {
         reply = { ok: false, replaced: 0, error: NO_DOCUMENT_OPEN };
       } else {
         const outcome = applyUniqueEdit(liveContent, find, replace);
-        let saveError: string | null = null;
-        if (outcome.ok && outcome.content !== undefined) {
-          useDocumentStore.getState().setContent(outcome.content);
-          if (save) {
-            saveError = await saveForAgent();
-          }
-          syncNow();
-        }
+        const saveError = await applyOutcome(outcome, save ?? false, syncNow);
         reply = {
           ok: outcome.ok && saveError === null,
           replaced: outcome.replaced,
@@ -219,9 +230,7 @@ export function handleAtomicEdit(syncNow: () => void): Promise<UnlistenFn> {
     // One reply only. When sending it fails, a second "Edit failed" reply
     // would tell the agent an edit that was applied did not happen, and a
     // retry would apply it twice.
-    await invoke("mcp_edit_result", { editId, ...reply }).catch((e2) => {
-      console.error("[mcp bridge] mcp_edit_result reply for edit failed:", e2);
-    });
+    await replyEditResult("edit", { editId, ...reply });
   });
 }
 
@@ -241,17 +250,15 @@ export function handleStreamEdit(syncNow: () => void): Promise<UnlistenFn> {
     if (assertPath) {
       const openPath = useDocumentStore.getState().path;
       if (!openPath || openPath !== assertPath) {
-        await invoke("mcp_stream_edit_preview", {
+        // No `matchCount`: the window did not search, and a 0 here used
+        // to read as "`find` is not in the document".
+        await replyStreamEditPreview({
           editId,
           ok: false,
           diff: "",
           candidates: null,
-          // No `matchCount`: the window did not search, and a 0 here used
-          // to read as "`find` is not in the document".
           previewLines,
           error: pathMismatch(assertPath),
-        }).catch(() => {
-          /* non-fatal */
         });
         return;
       }
@@ -259,16 +266,14 @@ export function handleStreamEdit(syncNow: () => void): Promise<UnlistenFn> {
 
     const docPath = openDocumentPath();
     if (docPath === null) {
-      await invoke("mcp_stream_edit_preview", {
+      // No `matchCount`: there is no document to search.
+      await replyStreamEditPreview({
         editId,
         ok: false,
         diff: "",
         candidates: null,
-        // No `matchCount`: there is no document to search.
         previewLines,
         error: NO_DOCUMENT_OPEN,
-      }).catch(() => {
-        /* non-fatal */
       });
       return;
     }
@@ -284,7 +289,7 @@ export function handleStreamEdit(syncNow: () => void): Promise<UnlistenFn> {
           useDocumentStore.getState().setContent(outcome.content);
           syncNow();
         }
-        await invoke("mcp_stream_edit_preview", {
+        await replyStreamEditPreview({
           editId,
           ok: outcome.ok,
           diff: "",
@@ -294,8 +299,6 @@ export function handleStreamEdit(syncNow: () => void): Promise<UnlistenFn> {
           matchCount: outcome.ok ? 1 : findAllOccurrences(liveContent, find).length,
           previewLines,
           error: outcome.error ?? null,
-        }).catch(() => {
-          /* non-fatal */
         });
         return;
       }
@@ -325,7 +328,7 @@ export function handleStreamEdit(syncNow: () => void): Promise<UnlistenFn> {
           }))
         : null;
 
-      await invoke("mcp_stream_edit_preview", {
+      await replyStreamEditPreview({
         editId,
         ok: result.ok,
         diff: result.diff ?? "",
@@ -333,20 +336,16 @@ export function handleStreamEdit(syncNow: () => void): Promise<UnlistenFn> {
         matchCount: result.matchCount,
         previewLines,
         error: result.error ?? null,
-      }).catch(() => {
-        /* non-fatal */
       });
     } catch (err) {
-      await invoke("mcp_stream_edit_preview", {
+      // No `matchCount`: the count did not reach a reply, so none is sent.
+      await replyStreamEditPreview({
         editId,
         ok: false,
         diff: "",
         candidates: null,
-        // No `matchCount`: the count did not reach a reply, so none is sent.
         previewLines,
         error: `stream-edit failed in app: ${errorText(err)}`,
-      }).catch(() => {
-        /* non-fatal */
       });
     }
   });
@@ -361,14 +360,12 @@ export function handleStreamEditApply(syncNow: () => void): Promise<UnlistenFn> 
     if (assertPath) {
       const openPath = useDocumentStore.getState().path;
       if (!openPath || openPath !== assertPath) {
-        await invoke("mcp_stream_edit_apply_result", {
+        await replyStreamEditApplyResult({
           editId,
           ok: false,
           replaced: 0,
           matchIndex,
           error: pathMismatch(assertPath),
-        }).catch(() => {
-          /* non-fatal */
         });
         return;
       }
@@ -382,42 +379,36 @@ export function handleStreamEditApply(syncNow: () => void): Promise<UnlistenFn> 
     const replace = applyPayload.replace ?? "";
 
     if (!find) {
-      await invoke("mcp_stream_edit_apply_result", {
+      await replyStreamEditApplyResult({
         editId,
         ok: false,
         replaced: 0,
         matchIndex,
         error: "`find` is required in stream-edit-apply payload.",
-      }).catch(() => {
-        /* non-fatal */
       });
       return;
     }
 
     const docPath = openDocumentPath();
     if (docPath === null) {
-      await invoke("mcp_stream_edit_apply_result", {
+      await replyStreamEditApplyResult({
         editId,
         ok: false,
         replaced: 0,
         matchIndex,
         error: NO_DOCUMENT_OPEN,
-      }).catch(() => {
-        /* non-fatal */
       });
       return;
     }
 
     const stale = stalePreview(applyPayload.originalEditId, find, replace, docPath);
     if (stale !== null) {
-      await invoke("mcp_stream_edit_apply_result", {
+      await replyStreamEditApplyResult({
         editId,
         ok: false,
         replaced: 0,
         matchIndex,
         error: stale,
-      }).catch(() => {
-        /* non-fatal */
       });
       return;
     }
@@ -430,15 +421,8 @@ export function handleStreamEditApply(syncNow: () => void): Promise<UnlistenFn> 
       if (outcome.ok && applyPayload.originalEditId) {
         streamEditPreviews.delete(applyPayload.originalEditId);
       }
-      let saveError: string | null = null;
-      if (outcome.ok && outcome.content !== undefined) {
-        useDocumentStore.getState().setContent(outcome.content);
-        if (save) {
-          saveError = await saveForAgent();
-        }
-        syncNow();
-      }
-      await invoke("mcp_stream_edit_apply_result", {
+      const saveError = await applyOutcome(outcome, save, syncNow);
+      await replyStreamEditApplyResult({
         editId,
         ok: outcome.ok && saveError === null,
         replaced: outcome.replaced,
@@ -448,21 +432,17 @@ export function handleStreamEditApply(syncNow: () => void): Promise<UnlistenFn> 
         // its last occurrence) says how many occurrences there are, as a
         // stream_edit refusal does. The refusals above did not search, so
         // they send none.
-        ...(outcome.ok
-          ? {}
-          : { matchCount: findAllOccurrences(liveContent, find).length }),
-      }).catch(() => {
-        /* non-fatal */
+        matchCount: outcome.ok
+          ? undefined
+          : findAllOccurrences(liveContent, find).length,
       });
     } catch (err) {
-      await invoke("mcp_stream_edit_apply_result", {
+      await replyStreamEditApplyResult({
         editId,
         ok: false,
         replaced: 0,
         matchIndex,
         error: `stream-edit-apply failed: ${errorText(err)}`,
-      }).catch(() => {
-        /* non-fatal */
       });
     }
   });

@@ -15,8 +15,7 @@
  * and splices replacement nodes (or removes spans) in the parent's children.
  */
 
-import type { Parents, Root, Text } from "mdast";
-import { walk } from "./walk";
+import { splitTextOnMatches } from "./remark-split-text";
 
 /** Remark plugin: removes %%comment%% spans from visible text. */
 export function remarkComments() {
@@ -25,49 +24,7 @@ export function remarkComments() {
   // the stateful `g` regex is never shared across concurrent renders.
   const COMMENT_RE = /%%(?:(?!%%)[\s\S])+%%/g;
 
-  return (tree: Root) => {
-    walk(tree, "text", (node: Text, index, parent: Parents) => {
-      if (!node.value.includes("%%")) return;
-
-      // Skip text inside code contexts.
-      if (["code", "inlineCode"].includes(parent.type)) {
-        return;
-      }
-
-      // Build a replacement array by keeping only the non-comment spans.
-      const replacement: Text[] = [];
-      let last = 0;
-      COMMENT_RE.lastIndex = 0;
-      let m: RegExpExecArray | null = COMMENT_RE.exec(node.value);
-      while (m !== null) {
-        const start = m.index;
-        // Keep the text before the comment.
-        if (start > last) {
-          replacement.push({ type: "text", value: node.value.slice(last, start) });
-        }
-        // Comment content is intentionally dropped.
-        last = start + m[0].length;
-        m = COMMENT_RE.exec(node.value);
-      }
-
-      if (replacement.length === 0 && last === 0) {
-        // No comments found - leave node untouched.
-        return;
-      }
-
-      // Keep trailing text after the last comment.
-      if (last < node.value.length) {
-        replacement.push({ type: "text", value: node.value.slice(last) });
-      }
-
-      if (replacement.length === 0) {
-        // The entire node was a comment; remove it.
-        parent.children.splice(index, 1);
-        return index;
-      }
-
-      parent.children.splice(index, 1, ...replacement);
-      return index + replacement.length;
-    });
-  };
+  // `%%…%%` inside code stays literal; a match becomes no nodes — the comment
+  // content is dropped, and the shared splice keeps only the text around it.
+  return splitTextOnMatches("%%", ["code", "inlineCode"], COMMENT_RE, () => []);
 }

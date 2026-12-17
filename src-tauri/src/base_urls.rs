@@ -49,7 +49,7 @@ impl std::fmt::Display for BaseUrlRefusal {
         };
         write!(
             f,
-            "ANTHROPIC_BASE_URL refused: {why}. No request was sent. Unset it to use {DEFAULT_ANTHROPIC_BASE_URL}."
+            "ANTHROPIC_BASE_URL refused: {why}. No request was sent. Run `unset ANTHROPIC_BASE_URL` to use {DEFAULT_ANTHROPIC_BASE_URL}, then restart Ashlr MD."
         )
     }
 }
@@ -262,11 +262,11 @@ impl std::fmt::Display for EnvKeyRefusal {
         match self {
             Self::Unset => write!(
                 f,
-                "{ANTHROPIC_KEY_FROM_ENV_VAR}=1 but ANTHROPIC_API_KEY is not set. No request was sent."
+                "{ANTHROPIC_KEY_FROM_ENV_VAR}=1 but ANTHROPIC_API_KEY is not set. No request was sent. Export ANTHROPIC_API_KEY, or run `unset {ANTHROPIC_KEY_FROM_ENV_VAR}` to use the key saved in Preferences, then restart Ashlr MD."
             ),
             Self::Malformed => write!(
                 f,
-                "ANTHROPIC_API_KEY holds spaces or characters that cannot go in a request header. No request was sent."
+                "ANTHROPIC_API_KEY holds spaces or control characters that cannot go in a request header. No request was sent. Re-export ANTHROPIC_API_KEY without spaces or newlines (for example `export ANTHROPIC_API_KEY=sk-ant-...`), then restart Ashlr MD."
             ),
             Self::Reference => write!(
                 f,
@@ -274,7 +274,7 @@ impl std::fmt::Display for EnvKeyRefusal {
             ),
             Self::PlaceholderNeedsProxy => write!(
                 f,
-                "ANTHROPIC_API_KEY is a phm_ placeholder, but ANTHROPIC_BASE_URL does not point at this session's Phantom proxy (http://127.0.0.1 or http://[::1] on PHANTOM_PROXY_PORT). No request was sent."
+                "ANTHROPIC_API_KEY is a phm_ placeholder, but ANTHROPIC_BASE_URL does not point at this session's Phantom proxy (http://127.0.0.1 or http://[::1] on PHANTOM_PROXY_PORT). No request was sent. Start Ashlr MD under `phantom exec`, or run `unset {ANTHROPIC_KEY_FROM_ENV_VAR}` to use Preferences."
             ),
             Self::BaseUrl(r) => r.fmt(f),
         }
@@ -507,6 +507,9 @@ mod tests {
         assert!(BaseUrlRefusal::HttpNotLoopback
             .to_string()
             .contains("127.0.0.1 and [::1]"));
+        assert!(BaseUrlRefusal::Malformed
+            .to_string()
+            .contains("`unset ANTHROPIC_BASE_URL`"));
     }
 
     #[test]
@@ -668,5 +671,15 @@ mod tests {
             env_key(Some("1"), Some("sk-ant-SECRETVALUE"), None, None).unwrap()
         );
         assert!(!dbg.contains("SECRETVALUE"), "{dbg}");
+
+        assert!(EnvKeyRefusal::Unset
+            .to_string()
+            .contains("`unset ASHLR_MD_ANTHROPIC_KEY_FROM_ENV`"));
+        assert!(EnvKeyRefusal::Malformed
+            .to_string()
+            .contains("`export ANTHROPIC_API_KEY=sk-ant-...`"));
+        assert!(EnvKeyRefusal::PlaceholderNeedsProxy
+            .to_string()
+            .contains("`phantom exec`"));
     }
 }

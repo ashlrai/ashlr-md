@@ -16,6 +16,7 @@ vi.mock("../../lib/shiki", () => ({
   highlightCode: vi.fn(async (code: string) => `<pre>${code}</pre>`),
 }));
 
+import { highlightCode } from "../../lib/shiki";
 import { CodeBlock } from "./CodeBlock";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -27,6 +28,34 @@ describe("CodeBlock", () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+  });
+
+  it("requires a fresh confirmation when a displayed command changes", async () => {
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const render = (code: string) =>
+      act(async () => root.render(createElement(CodeBlock, { code, lang: "bash" })));
+    await render("echo first");
+    await act(async () => host.querySelector<HTMLButtonElement>(".run-btn")!.click());
+    expect(host.querySelector(".run-confirm")).not.toBeNull();
+
+    // The document can update before highlighting the replacement has finished.
+    let finish!: (html: string) => void;
+    vi.mocked(highlightCode).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await render("echo second");
+    expect(host.querySelector(".run-confirm")).toBeNull();
+    expect(host.querySelector("pre")?.textContent).toBe("echo second");
+    await act(async () => finish("<pre>echo second</pre>"));
+    await act(async () => host.querySelector<HTMLButtonElement>(".run-btn")!.click());
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(".run-confirm-yes")!.click(),
+    );
+    expect(invokeMock).toHaveBeenLastCalledWith("run_shell", { cmd: "echo second" });
   });
 
   it("shows a rejected run as a plain reason and a next step", async () => {

@@ -2,24 +2,22 @@ import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reapplyHunks } from './resolve-conflicts.mjs';
+import { REPO_ROOT, tmpDir } from './test-kit.mjs';
 
-const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO = REPO_ROOT;
 const SCRIPT = join(REPO, 'scripts', 'resolve-conflicts.mjs');
 
 function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'resolve-conflicts-test-'));
-  const home = mkdtempSync(join(tmpdir(), 'resolve-conflicts-home-'));
+  const dir = tmpDir('resolve-conflicts-test-');
+  const home = tmpDir('resolve-conflicts-home-');
   const env = {
     ...process.env,
     HOME: home,

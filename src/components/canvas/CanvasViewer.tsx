@@ -32,6 +32,7 @@ import { type CanvasEdit, editCanvas } from "../../lib/canvas-edit";
 import { linkOpenError } from "../../lib/docLinks";
 import { errorText } from "../../lib/errorText";
 import { isActionEnter, isDismissEscape } from "../../lib/keymap";
+import { baseName } from "../../lib/path";
 import { extractSection, isImageTarget } from "../../lib/transclude";
 import { clamp } from "../../lib/values";
 import { resolveWikilink } from "../../lib/wikilink";
@@ -82,7 +83,9 @@ export function CanvasViewer({ content }: { content: string }) {
     (edit: CanvasEdit, source: string, tabId: string | null) => {
       const store = useDocumentStore.getState();
       if (store.activeId !== tabId || store.content !== source) {
-        toast.error("Canvas changed during editing. Please try again.");
+        toast.error(
+          "Not applied: the canvas changed while you were editing it. Make the edit again.",
+        );
         return false;
       }
       try {
@@ -561,7 +564,7 @@ function CanvasFileNodeView({
     };
   }, [node.file, node.subpath, isImage]);
 
-  const fileName = node.file.split("/").pop() ?? node.file;
+  const fileName = baseName(node.file);
 
   return (
     <div

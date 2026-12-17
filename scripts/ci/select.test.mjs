@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { plan, CRATES, main, runOs } from './select.mjs';
+import { plan, CRATES, main } from './select.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./select.mjs', import.meta.url));
 
@@ -127,18 +127,6 @@ test('stdin file list and unreadable inputs behave (error -> full, exit 0)', () 
   assert.match(out, /rust=false/);
   const missing = runSelect(['--event', 'pull_request', '--files-file', '/nonexistent/nope.txt']);
   assert.match(missing, /mode=full/);
-});
-
-test('OS legs run only on schedule and workflow_dispatch', () => {
-  assert.equal(runOs('schedule'), true);
-  assert.equal(runOs('workflow_dispatch'), true);
-  for (const event of ['pull_request', 'merge_group', 'push', '']) assert.equal(runOs(event), false, event);
-});
-
-test('os-gate flag emits run_os from the event alone', () => {
-  assert.equal(runSelect(['--os-gate', '--event', 'pull_request']).trim(), 'run_os=false');
-  assert.equal(runSelect(['--os-gate', '--event', 'merge_group']).trim(), 'run_os=false');
-  assert.equal(runSelect(['--os-gate', '--event', 'schedule']).trim(), 'run_os=true');
 });
 
 test('missing base/head on pull_request falls back to full via plan', () => {

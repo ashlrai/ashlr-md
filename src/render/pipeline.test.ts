@@ -33,6 +33,13 @@ describe("parseMarkdown: the read view's untrusted-input policy", () => {
     expect(hrefs).toContain("https://example.com");
   });
 
+  it("applies the URL policy to image sources too", () => {
+    const tree = parseMarkdown("![a](javascript:alert(1)) ![b](pic.png)");
+    const srcs = elements(tree, "img").map((n) => String(n.properties.src ?? ""));
+    expect(srcs.some((s) => /^javascript:/i.test(s))).toBe(false);
+    expect(srcs).toContain("pic.png");
+  });
+
   it("keeps relative links and mailto links", () => {
     const tree = parseMarkdown("[n](notes/plan.md#Goals) [m](mailto:a@b.co)");
     const hrefs = elements(tree, "a").map((a) => a.properties.href);

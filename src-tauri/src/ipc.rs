@@ -176,7 +176,7 @@ fn saved_review(id: &str, r: &ReviewRecord, now: u64) -> Option<crate::review_st
 /// can report it while the app is closed. Best effort: a failure is logged,
 /// never surfaced to the reviewer.
 fn persist_review(id: &str, r: &ReviewRecord, now: u64) {
-    let (Some(saved), Some(dir)) = (saved_review(id, r, now), crate::review_store::reviews_dir())
+    let (Some(saved), Some(dir)) = (saved_review(id, r, now), crate::mdopener_dir::reviews_dir())
     else {
         return;
     };
@@ -561,7 +561,11 @@ fn parse_session_file(path: &std::path::Path) -> Result<Vec<SessionMessage>, Str
     use std::io::Read as _;
     let meta = std::fs::metadata(path).ok().filter(|m| m.is_file());
     let Some(meta) = meta else {
-        return Err(format!("{} is not a regular file", path.display()));
+        return Err(format!(
+            "{} is not a regular file, so it was not read as a session; check the session id, \
+             or move that path aside to start the session afresh.",
+            path.display()
+        ));
     };
     let too_large = |len: u64| {
         format!(
@@ -578,14 +582,24 @@ fn parse_session_file(path: &std::path::Path) -> Result<Vec<SessionMessage>, Str
     let mut text = String::new();
     std::fs::File::open(path)
         .and_then(|f| f.take(MAX_SESSION_FILE_BYTES + 1).read_to_string(&mut text))
-        .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+        .map_err(|e| {
+            format!(
+                "Cannot read {}: {e}. Check that the file is readable and valid UTF-8 \
+                 (`ls -l` shows its permissions), or move it aside to start the session afresh.",
+                path.display()
+            )
+        })?;
     // It grew while it was read.
     if text.len() as u64 > MAX_SESSION_FILE_BYTES {
         return Err(too_large(text.len() as u64));
     }
     match serde_json::from_str::<SessionFile>(&text) {
         Ok(SessionFile::Log { messages } | SessionFile::Bare(messages)) => Ok(messages),
-        Err(e) => Err(format!("{} is not a session file: {e}", path.display())),
+        Err(e) => Err(format!(
+            "{} is not a session file: {e}. Move it aside to start the session afresh, or \
+             restore it from a backup.",
+            path.display()
+        )),
     }
 }
 
@@ -617,6 +631,11 @@ fn load_own_session(
     Ok((vec![], false))
 }
 
+/// The next step shared by every failure to use `~/.mdopener/sessions`
+/// (mdopener-mcp words its own the same way).
+const SESSIONS_DIR_FIX: &str =
+    "Check that ~/.mdopener/sessions is writable and the disk has space (`ls -ld ~/.mdopener/sessions`).";
+
 /// Hold the sessions directory's lock file while reading and rewriting a
 /// session, so the app and mdopener-mcp (which takes the same lock) never
 /// write back a stale copy over each other's appends.
@@ -627,16 +646,16 @@ fn lock_sessions_dir(dir: &std::path::Path) -> Result<std::fs::File, String> {
     // a session from the app undid the server's `0700`/`0600`.
     crate::private_fs::create_private_dir(dir).map_err(|e| match e {
         crate::private_fs::PrivateDirError::Create(e) => {
-            format!("Cannot create sessions dir: {e}")
+            format!("Cannot create the sessions folder: {e}. {SESSIONS_DIR_FIX}")
         }
         crate::private_fs::PrivateDirError::Permissions(e) => {
-            format!("Cannot make the sessions dir private: {e}")
+            format!("Cannot make the sessions folder private: {e}. {SESSIONS_DIR_FIX}")
         }
     })?;
     let lock = crate::private_fs::open_lock_file(dir)
-        .map_err(|e| format!("Cannot open the sessions lock: {e}"))?;
+        .map_err(|e| format!("Cannot open the sessions lock: {e}. {SESSIONS_DIR_FIX}"))?;
     lock.lock()
-        .map_err(|e| format!("Cannot lock the sessions dir: {e}"))?;
+        .map_err(|e| format!("Cannot lock the sessions folder: {e}. {SESSIONS_DIR_FIX}"))?;
     Ok(lock)
 }
 
@@ -677,10 +696,10 @@ fn write_session_file(
     let target = dir.join(&name);
     let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
     crate::private_fs::write_private_file(&tmp, json.as_bytes())
-        .map_err(|e| format!("Write failed: {e}"))?;
+        .map_err(|e| format!("Could not save the conversation: {e}. {SESSIONS_DIR_FIX}"))?;
     std::fs::rename(&tmp, &target).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("Rename failed: {e}")
+        format!("Could not save the conversation: {e}. {SESSIONS_DIR_FIX}")
     })?;
     Ok(merged)
 }
@@ -707,7 +726,9 @@ fn cited_once(m: &SessionMessage) -> SessionMessage {
 fn fit_session_json(merged: &mut Vec<SessionMessage>) -> Result<String, String> {
     loop {
         let json = serde_json::to_string_pretty(&SessionFileOut { messages: merged })
-            .map_err(|e| format!("JSON serialisation failed: {e}"))?;
+            .map_err(|e| {
+                format!("Could not encode the conversation as JSON: {e}. It was not saved; send the message again.")
+            })?;
         let len = json.len() as u64;
         if len <= MAX_SESSION_FILE_BYTES {
             return Ok(json);
@@ -758,7 +779,9 @@ pub fn mcp_persist_session(
 /// 32 bytes of OS CSPRNG randomness as 64 lowercase hex chars.
 fn generate_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
-    getrandom::getrandom(&mut bytes).map_err(|e| format!("Token generation failed: {e}"))?;
+    getrandom::getrandom(&mut bytes).map_err(|e| {
+        format!("Could not generate the IPC token ({e}): the system random source failed. Agents cannot reach Ashlr MD until it starts; quit and reopen the app, and restart your Mac if it happens again")
+    })?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -800,14 +823,29 @@ pub fn remove_port_file() {
 /// Start the IPC HTTP server on a background thread.  Returns the bound port.
 /// Call this once from `.setup()`.
 pub fn start(app: AppHandle) -> Result<u16, String> {
+    start_server(app).map_err(|e| ipc_start_failed(&e))
+}
+
+/// What a failed [`start`] means for the user and what to do: the reason
+/// alone ("IPC server bind failed: ...") said neither that agents and
+/// `mdopen` lose the app nor how to get it back.
+fn ipc_start_failed(why: &str) -> String {
+    format!(
+        "{why}. Agents (MCP) and `mdopen` cannot reach Ashlr MD until it starts; quit and reopen \
+         Ashlr MD, and check that no firewall or security tool blocks loopback (127.0.0.1) connections."
+    )
+}
+
+fn start_server(app: AppHandle) -> Result<u16, String> {
     // Bind to any free loopback port.
-    let server = Server::http("127.0.0.1:0").map_err(|e| format!("IPC server bind failed: {e}"))?;
+    let server =
+        Server::http("127.0.0.1:0").map_err(|e| format!("Could not start the IPC server: {e}. Agents cannot reach Ashlr MD until it starts; quit and reopen the app, and check that nothing blocks loopback connections (a firewall or VPN)"))?;
 
     let port = server
         .server_addr()
         .to_ip()
         .map(|a| a.port())
-        .ok_or("could not get IPC server port")?;
+        .ok_or("Could not read the IPC server's port after it started")?;
 
     let token = generate_token()?;
     // Write the token first, then the port — the port file is the MCP binary's
@@ -819,7 +857,7 @@ pub fn start(app: AppHandle) -> Result<u16, String> {
     std::thread::Builder::new()
         .name("mdopener-ipc".into())
         .spawn(move || run_server(server, app, bearer))
-        .map_err(|e| format!("IPC thread spawn failed: {e}"))?;
+        .map_err(|e| format!("Could not start the IPC server thread: {e}. Agents cannot reach Ashlr MD until it starts; quit other apps to free memory, then reopen the app"))?;
 
     Ok(port)
 }
@@ -966,7 +1004,33 @@ fn content_path_body(path: Option<String>) -> serde_json::Value {
 /// the endpoint would otherwise answer `ok` for an open that never happens.
 /// Returns the canonical path.
 pub(crate) fn checked_agent_path(raw: &str) -> Result<String, String> {
-    checked_agent_document(raw).map(|d| d.path)
+    checked_agent_document(raw)
+        .map(|d| d.path)
+        .map_err(|e| e.to_string())
+}
+
+/// Why [`checked_agent_document`] refused a path, holding the path as
+/// resolved. `Display` words it for an agent; a `mdopener://` link words it
+/// for the person who followed the link ([`crate::deep_link`]).
+#[derive(Debug, PartialEq)]
+pub(crate) enum PathRefusal {
+    /// Not a Markdown name, a dotfile, or not a regular file.
+    NotMarkdown(String),
+    /// A Markdown name with no file behind it.
+    Missing(String),
+}
+
+impl std::fmt::Display for PathRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotMarkdown(abs) => write!(
+                f,
+                "Refusing to open '{abs}': agents can open only Markdown documents (.md, \
+                 .markdown, .mdown, .mkd, .mdx) that are not dotfiles."
+            ),
+            Self::Missing(abs) => write!(f, "Cannot open '{abs}': the file does not exist."),
+        }
+    }
 }
 
 /// [`checked_agent_path`], keeping the identity of the file checked so a read
@@ -975,7 +1039,7 @@ pub(crate) fn checked_agent_path(raw: &str) -> Result<String, String> {
 /// check is not followed.
 pub(crate) fn checked_agent_document(
     raw: &str,
-) -> Result<crate::doc_read::CheckedDocument, String> {
+) -> Result<crate::doc_read::CheckedDocument, PathRefusal> {
     let abs = std::fs::canonicalize(raw)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| raw.to_string());
@@ -988,13 +1052,10 @@ pub(crate) fn checked_agent_document(
     let meta = crate::doc_read::checked_metadata(p).ok();
     let not_a_file = meta.as_ref().is_some_and(|m| !m.is_file());
     if !markdown || hidden || not_a_file {
-        return Err(format!(
-            "Refusing to open '{abs}': agents can open only Markdown documents (.md, \
-             .markdown, .mdown, .mkd, .mdx) that are not dotfiles."
-        ));
+        return Err(PathRefusal::NotMarkdown(abs));
     }
     let Some(meta) = meta else {
-        return Err(format!("Cannot open '{abs}': the file does not exist."));
+        return Err(PathRefusal::Missing(abs));
     };
     Ok(crate::doc_read::CheckedDocument {
         path: abs,
@@ -1827,95 +1888,6 @@ fn vault_truncated_note(limit: Option<usize>, scan_cut: bool, depth_cut: bool) -
     )
 }
 
-/// Apply a single exact find→replace, requiring the `find` string to appear
-/// EXACTLY once. Returns the new content, or a human-readable error explaining
-/// why the edit could not be applied unambiguously.
-///
-/// NOTE: the production `/edit` path now applies this on the FRONTEND (against the
-/// live document — see `applyUniqueEdit` in `src/mcp/applyEdit.ts`, which mirrors
-/// this exact 0/1/>1-match contract). This reference implementation is retained
-/// as the canonical spec and is exercised by the unit tests below to lock the
-/// contract the TS port must uphold.
-#[cfg_attr(not(test), allow(dead_code))]
-fn apply_unique_edit(content: &str, find: &str, replace: &str) -> Result<String, String> {
-    if find.is_empty() {
-        return Err("`find` must not be empty.".into());
-    }
-    let matches = find_matches(content, find);
-    match matches.len() {
-        0 => Err("`find` string not found in the current document. It must match the document \
-                  exactly, whitespace included (a line break matches LF or CRLF): read the live \
-                  text with get_current_content and copy `find` from it."
-            .into()),
-        1 => {
-            let (start, end) = matches[0];
-            // The replacement takes the line break of the line it starts on.
-            let line_end = content[start..]
-                .find('\n')
-                .map(|i| start + i)
-                .or_else(|| content[..start].rfind('\n'));
-            let eol = match line_end {
-                Some(i) if i > 0 && content.as_bytes()[i - 1] == b'\r' => "\r\n",
-                _ => "\n",
-            };
-            let replace = replace.replace("\r\n", "\n").replace('\n', eol);
-            Ok(format!("{}{replace}{}", &content[..start], &content[end..]))
-        }
-        n => Err(format!(
-            "`find` string is not unique ({n} matches). Include more surrounding context to disambiguate."
-        )),
-    }
-}
-
-/// The non-overlapping matches of `find` in `content`, as byte ranges: a
-/// line break in `find` (`\n` or `\r\n`) matches either in `content`, and
-/// every other character matches exactly, as `findMatches` in
-/// `src/mcp/applyEdit.ts` reads them. A match never starts between the
-/// `\r` and the `\n` of a line break.
-#[cfg_attr(not(test), allow(dead_code))]
-fn find_matches(content: &str, find: &str) -> Vec<(usize, usize)> {
-    let parts: Vec<&str> = find
-        .split('\n')
-        .map(|p| p.strip_suffix('\r').unwrap_or(p))
-        .collect();
-    // The end of a match of `parts` at `at`, if one starts there.
-    let match_at = |at: usize| -> Option<usize> {
-        let mut i = at;
-        for (k, part) in parts.iter().enumerate() {
-            if !content[i..].starts_with(part) {
-                return None;
-            }
-            i += part.len();
-            if k + 1 < parts.len() {
-                if content[i..].starts_with("\r\n") {
-                    i += 2;
-                } else if content[i..].starts_with('\n') {
-                    i += 1;
-                } else {
-                    return None;
-                }
-            }
-        }
-        Some(i)
-    };
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at <= content.len() {
-        if !content.is_char_boundary(at) {
-            at += 1;
-            continue;
-        }
-        match match_at(at) {
-            Some(end) if end > at => {
-                out.push((at, end));
-                at = end;
-            }
-            _ => at += 1,
-        }
-    }
-    out
-}
-
 /// How long the IPC worker thread parks waiting for the frontend to apply an
 /// edit and report back via `mcp_edit_result`. Generous: the frontend work
 /// (find/replace, `setContent`, and an optional save) is sub-millisecond, but the
@@ -2101,8 +2073,8 @@ fn handle_edit(mut req: Request, app: &AppHandle) {
     };
 
     // Guard the cheap, server-knowable failures up front so we don't bother the
-    // frontend (or burn a round-trip) on them. An empty `find` is always invalid;
-    // this also matches `apply_unique_edit`'s contract exactly.
+    // frontend (or burn a round-trip) on them. An empty `find` is always invalid,
+    // as `applyUniqueEdit` in `src/mcp/applyEdit.ts` also refuses it.
     if body.find.is_empty() {
         return send_json(
             req,
@@ -2565,22 +2537,37 @@ fn read_json_from<T: serde::de::DeserializeOwned>(
     let mut buf = String::new();
     body.take(max + 1)
         .read_to_string(&mut buf)
-        .map_err(|e| (400, format!("Failed to read request body: {e}")))?;
+        .map_err(|e| (400, format!("Failed to read the request body: {e}. Send the whole body as UTF-8 JSON, then retry.")))?;
     if buf.len() as u64 > max {
-        return Err((413, format!("Request body is larger than {max} bytes.")));
+        return Err((413, format!("Request body is larger than {max} bytes. Send a smaller document or split the request.")));
     }
-    serde_json::from_str(&buf).map_err(|e| (400, format!("Invalid JSON body: {e}")))
+    serde_json::from_str(&buf).map_err(|e| (400, format!("Invalid JSON body: {e}. Send one JSON object with the fields the endpoint documents (docs/AGENTS.md) and `Content-Type: application/json`.")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        add_unread, annotation_tasks, app_export_path, apply_unique_edit, parse_tasks,
+        add_unread, annotation_tasks, app_export_path, parse_tasks,
         review_timeout, same_path, search_body, searchable_documents, stream_edit_apply_refusal,
         stream_edit_refusal, InflightEdit, StreamEditApplyOutcome, StreamEditPreviewOutcome,
         EDIT_SLOTS, EXPORT_SLOTS, MAX_INFLIGHT_EDITS, SEARCH_UNREAD_LISTED,
     };
     use std::sync::atomic::Ordering;
+
+    /// A sessions folder that cannot be used says what failed and the exact
+    /// command to look at it, not the bare OS error.
+    #[test]
+    fn unusable_sessions_dir_names_the_fix() {
+        let tmp = std::env::temp_dir().join(format!("mdo-sess-err-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        // A file where the folder should be.
+        let blocker = tmp.join("sessions");
+        std::fs::write(&blocker, b"x").unwrap();
+        let err = super::lock_sessions_dir(&blocker).unwrap_err();
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(err.starts_with("Cannot "), "{err}");
+        assert!(err.contains("`ls -ld ~/.mdopener/sessions`"), "{err}");
+    }
 
     /// A refused stream edit answered `{ ok: false, error }` and dropped the
     /// window's `matchCount`. It is carried beside them; the error is as it was.
@@ -2840,70 +2827,6 @@ mod tests {
         );
         drop(exports);
         assert_eq!(EXPORT_SLOTS.inflight.load(Ordering::Acquire), 0);
-    }
-
-    #[test]
-    fn edit_replaces_a_unique_match() {
-        let doc = "# Title\n\nHello world.\n";
-        assert_eq!(
-            apply_unique_edit(doc, "Hello world.", "Hello there.").unwrap(),
-            "# Title\n\nHello there.\n"
-        );
-    }
-
-    #[test]
-    fn edit_errors_when_find_is_missing() {
-        let err = apply_unique_edit("abc", "xyz", "q").unwrap_err();
-        assert!(err.contains("not found"), "got: {err}");
-    }
-
-    #[test]
-    fn edit_errors_when_find_is_not_unique() {
-        // "the" appears twice — must refuse rather than guess.
-        let err = apply_unique_edit("the cat sat on the mat", "the", "a").unwrap_err();
-        assert!(err.contains("not unique"), "got: {err}");
-        assert!(err.contains('2'), "should report the match count: {err}");
-    }
-
-    #[test]
-    fn edit_matches_line_breaks_either_way() {
-        // An LF `find` matches a CRLF document, and the replacement takes
-        // CRLF there; it used to be "not found".
-        let doc = "\u{feff}# T\r\n\r\nOne\r\nTwo\r\n";
-        assert_eq!(
-            apply_unique_edit(doc, "One\nTwo", "Uno\nDos\nTres").unwrap(),
-            "\u{feff}# T\r\n\r\nUno\r\nDos\r\nTres\r\n"
-        );
-        assert_eq!(
-            apply_unique_edit("a\nb\n", "a\r\nb", "x\r\ny").unwrap(),
-            "x\ny\n"
-        );
-        let err = apply_unique_edit("a\r\nb a\nb", "a\nb", "q").unwrap_err();
-        assert!(err.contains("(2 matches)"), "got: {err}");
-        assert_eq!(
-            apply_unique_edit("a\r\nb\r\n", "\nb", "\nc").unwrap(),
-            "a\r\nc\r\n"
-        );
-        let mixed = "lf one\nlf two\ncr one\r\ncr two\r\n";
-        assert_eq!(
-            apply_unique_edit(mixed, "cr one\ncr", "x\ny").unwrap(),
-            "lf one\nlf two\nx\r\ny two\r\n"
-        );
-    }
-
-    #[test]
-    fn edit_rejects_empty_find() {
-        assert!(apply_unique_edit("anything", "", "x").is_err());
-    }
-
-    #[test]
-    fn edit_replaces_only_the_first_when_unique() {
-        // A multi-line unique anchor replaced cleanly.
-        let doc = "line one\nUNIQUE ANCHOR\nline three";
-        assert_eq!(
-            apply_unique_edit(doc, "UNIQUE ANCHOR", "replaced").unwrap(),
-            "line one\nreplaced\nline three"
-        );
     }
 
     /// Helper: extract (text, checked) pairs for terse assertions.
@@ -4052,6 +3975,50 @@ mod tests {
             .collect();
         listed.sort();
         assert_eq!(listed, found);
+    }
+
+    /// Bodies and session files the app refuses say what to send or do next,
+    /// not only what the parser saw.
+    #[test]
+    fn refusals_say_what_to_do_next() {
+        let (status, msg) = super::read_json_from::<serde_json::Value>("{ nope".as_bytes(), 64)
+            .err()
+            .unwrap();
+        assert_eq!(status, 400);
+        assert!(
+            msg.starts_with("Invalid JSON body: ")
+                && msg.contains("Content-Type: application/json"),
+            "{msg}"
+        );
+        let (status, msg) = super::read_json_from::<serde_json::Value>(&[b' '; 70][..], 64)
+            .err()
+            .unwrap();
+        assert_eq!(status, 413);
+        assert!(
+            msg.contains("larger than 64 bytes") && msg.contains("split"),
+            "{msg}"
+        );
+
+        let d = Scratch::new("refusals");
+        let bad = d.0.join("bad.json");
+        std::fs::write(&bad, "not json").unwrap();
+        let err = parse_session_file(&bad).err().unwrap();
+        assert!(
+            err.contains("is not a session file") && err.contains("Move it aside"),
+            "{err}"
+        );
+        let err = parse_session_file(&d.0).err().unwrap();
+        assert!(
+            err.contains("is not a regular file") && err.contains("check the session id"),
+            "{err}"
+        );
+
+        let down = super::ipc_start_failed("Could not start the IPC server: in use");
+        assert!(
+            down.contains("Agents (MCP) and `mdopen` cannot reach Ashlr MD")
+                && down.contains("quit and reopen"),
+            "{down}"
+        );
     }
 
     /// The app read a session file whole however large it was. Past 16 MiB

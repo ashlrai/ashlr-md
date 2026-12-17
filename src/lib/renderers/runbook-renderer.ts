@@ -18,6 +18,7 @@
 
 import { listItem, markdownLines } from "../outline";
 import { taskMarks } from "../tasklist";
+import { HEADING_RE, normaliseTitle } from "./headings";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -98,13 +99,8 @@ const VERIFICATION_TITLES = new Set([
 // Helpers
 // ---------------------------------------------------------------------------
 
-const HEADING_RE = /^(#{1,6})\s+(.+)/;
 const BOLD_STEP_RE = /^\*\*[Ss]tep\s+(\d+)[:.]\*\*\s*(.*)/;
 const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})(\w*)/;
-
-function normaliseTitle(text: string): string {
-  return text.toLowerCase().replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
-}
 
 /**
  * Extract all fenced code block contents from a markdown body string.
@@ -280,7 +276,8 @@ export function parseRunbook(content: string): ParsedRunbook {
     if (headingMatch) {
       const level = headingMatch[1].length;
       const headingText = headingMatch[2].trim();
-      const normTitle = normaliseTitle(headingText);
+      // Emphasis and code marks are not part of a runbook title.
+      const normTitle = normaliseTitle(headingText.replace(/[*_`]/g, ""));
 
       if (level === 1 && !title) {
         title = headingText;

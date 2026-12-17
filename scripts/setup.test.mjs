@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { REPO_ROOT, tmpDir } from './test-kit.mjs';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = REPO_ROOT;
 
 test('the root lockfile uses the format supported by the guardian on Bun 1.1.42', () => {
   const lock = readFileSync(join(root, 'bun.lock'), 'utf8');
@@ -35,7 +34,7 @@ test('setup, install and contributor scripts parse', () => {
   }
 });
 
-test('LICENSE and all JS and Rust manifests declare MIT consistently', () => {
+test('LICENSE and all JS, Rust, and packaging manifests declare MIT consistently', () => {
   const license = readFileSync(join(root, 'LICENSE'), 'utf8');
   assert.match(license, /^MIT License\r?\n/);
   for (const rel of [
@@ -56,6 +55,84 @@ test('LICENSE and all JS and Rust manifests declare MIT consistently', () => {
     const toml = readFileSync(join(root, rel), 'utf8');
     assert.match(toml, /^\s*license\s*=\s*"MIT"\s*$/m, `${rel} must declare license = "MIT"`);
   }
+  const winget = readFileSync(join(root, 'packaging/winget/ashlrai.AshlrMD.locale.en-US.yaml'), 'utf8');
+  assert.match(winget, /^License:\s*MIT\s*$/m);
+  assert.match(winget, /^LicenseUrl:.*\/LICENSE"?\s*$/m);
+  const pkgbuild = readFileSync(join(root, 'packaging/linux/aur/PKGBUILD'), 'utf8');
+  assert.match(pkgbuild, /^license=\('MIT'\)\s*$/m);
+  assert.match(readFileSync(join(root, 'README.md'), 'utf8'), /\[MIT\]\(\.\/LICENSE\)/);
+  assert.match(readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8'), /\[MIT License\]\(\.\/LICENSE\)/);
+});
+
+test('no stale job notes or build outputs are tracked in git', () => {
+  const listed = spawnSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' });
+  assert.equal(listed.status, 0, listed.stderr);
+  const forbidden = [
+    /(?:^|\/)(?:BRIDGE_NOTES|RESULT|task_plan|notes)\.md$/,
+    /(?:^|\/)\.bridge-evidence(?:\/|$)/,
+    /(?:^|\/)(?:dist|target|node_modules|coverage|__pycache__|\.release-staging)(?:\/|$)/,
+    /(?:^|\/)(?:junit\.xml|vitest-results\.json|\.DS_Store)$/,
+    /\.pyc$/,
+  ];
+  const bad = listed.stdout
+    .split('\0')
+    .filter((rel) => rel && existsSync(join(root, rel)))
+    .filter((rel) => forbidden.some((re) => re.test(rel)));
+  assert.deepEqual(bad, [], `Unexpected tracked note or build artifact:\n${bad.join('\n')}`);
+});
+
+test('issue and PR templates exist with valid metadata and doc links', () => {
+  const prTemplate = readFileSync(join(root, '.github/PULL_REQUEST_TEMPLATE.md'), 'utf8');
+  assert.match(prTemplate, /scripts\/ci-local\.sh/);
+  assert.match(prTemplate, /CONTRIBUTING\.md#contribute-with-an-agent/);
+
+  const issueConfig = readFileSync(join(root, '.github/ISSUE_TEMPLATE/config.yml'), 'utf8');
+  assert.match(issueConfig, /SECURITY\.md#reporting-a-vulnerability/);
+  assert.match(issueConfig, /\/discussions\b/);
+
+  for (const rel of [
+    '.github/ISSUE_TEMPLATE/bug_report.md',
+    '.github/ISSUE_TEMPLATE/feature_request.md',
+  ]) {
+    const body = readFileSync(join(root, rel), 'utf8');
+    assert.match(body, /^---\r?\n[\s\S]*?\r?\n---\r?\n/, `${rel} must start with YAML frontmatter`);
+    assert.match(body, /^name:\s+\S/m, `${rel} must set name`);
+    assert.match(body, /^about:\s+\S/m, `${rel} must set about`);
+    assert.match(body, /^title:\s+\S/m, `${rel} must set title`);
+    assert.match(body, /^labels:\s+\S/m, `${rel} must set labels`);
+  }
+  const bugReport = readFileSync(join(root, '.github/ISSUE_TEMPLATE/bug_report.md'), 'utf8');
+  assert.match(bugReport, /mdopener-mcp --version --json/);
+  assert.match(bugReport, /mdopener-mcp doctor --json/);
+});
+
+test('ci-local.sh covers every blocking fast CI step, runs scrub.pl, and rejects an unknown base ref', () => {
+  const script = readFileSync(join(root, 'scripts/ci-local.sh'), 'utf8');
+  for (const required of [
+    'bun run typecheck',
+    'bunx biome check src',
+    'scripts/setup.test.mjs',
+    'scripts/test-apt-dependency-plan.py',
+    'scripts/test-apt-https-sources.py',
+    'scripts/test-prefetch-tauri-bundler-tools.py',
+    'scripts/ci/apt-budget.test.py',
+    'bun run test:unit',
+    'scripts/package-scripts.test.mjs',
+    'bun run check:doc-links',
+    'bun run check:version',
+    'bun run check:workflow-bash',
+    'bun run check:crypto',
+    'bun run test:conflicts',
+    '.github/tests/secret-shape/scrub.pl --check --allow-fixtures',
+  ]) {
+    assert.ok(script.includes(required), `scripts/ci-local.sh must include ${required}`);
+  }
+  const badRef = spawnSync('bash', ['scripts/ci-local.sh', 'refs/does-not-exist-999999'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  assert.notEqual(badRef.status, 0);
+  assert.match(badRef.stderr, /base ref 'refs\/does-not-exist-999999' not found/);
 });
 
 test('PowerShell setup names the rustc floor and does not prompt', () => {
@@ -169,7 +246,7 @@ test('PowerShell setup and install errors name the fix', () => {
 });
 
 test('rustc 1.85.1 without rustup is refused before cargo', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ashlr-rustc-'));
+  const dir = tmpDir('ashlr-rustc-');
   const bin = join(dir, 'bin');
   spawnSync('mkdir', ['-p', bin]);
   writeFileSync(join(bin, 'rustc'), '#!/bin/sh\necho "rustc 1.85.1 (fake)"\n');
@@ -195,7 +272,7 @@ test('rustc 1.85.1 without rustup is refused before cargo', () => {
 
 for (const missing of ['cargo', 'cargo-clippy', 'rustfmt', '']) {
   test(missing ? `rustup installs the pin when ${missing} is missing` : 'rustup reuses a complete pin', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ashlr-rustup-'));
+    const dir = tmpDir('ashlr-rustup-');
     const bin = join(dir, 'bin');
     const log = join(dir, 'rustup.log');
     spawnSync('mkdir', ['-p', bin]);
@@ -235,7 +312,7 @@ for (const missing of ['cargo', 'cargo-clippy', 'rustfmt', '']) {
 }
 
 test('a compiler at the crate floor is accepted when rustup is absent', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ashlr-floor-'));
+  const dir = tmpDir('ashlr-floor-');
   const bin = join(dir, 'bin');
   spawnSync('mkdir', ['-p', bin]);
   writeFileSync(join(bin, 'rustc'), '#!/bin/sh\necho "rustc 1.90.0 (fake)"\n');
@@ -253,4 +330,14 @@ test('a compiler at the crate floor is accepted when rustup is absent', () => {
   );
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /meets the requirement \(1\.90\)/);
+});
+
+test('setup.sh and install.ps1 smoke and validation errors include actionable commands', () => {
+  const setupSh = readFileSync(join(root, 'scripts/setup.sh'), 'utf8');
+  assert.match(setupSh, /smoke: rustc.*rustup toolchain install/);
+  assert.match(setupSh, /smoke: node_modules is missing.*bun install --frozen-lockfile --ignore-scripts/);
+
+  const installPs1 = readFileSync(join(root, 'scripts/install.ps1'), 'utf8');
+  assert.match(installPs1, /ASHLR_GITHUB_REPO.*Remove-Item Env:ASHLR_GITHUB_REPO/);
+  assert.match(installPs1, /Refusing a non-HTTPS download URL.*releases\/latest/);
 });

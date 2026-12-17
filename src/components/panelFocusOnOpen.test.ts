@@ -61,7 +61,7 @@ describe("side panels take focus when opened", () => {
     });
     act(() => root.render(createElement(Outline)));
     trigger.focus();
-    act(() => useUiStore.getState().openOutline());
+    act(() => useUiStore.getState().toggleOutline());
     const first = host.querySelector<HTMLElement>(".outline-item");
     expect(first).not.toBeNull();
     expect(document.activeElement).toBe(first);
@@ -73,7 +73,7 @@ describe("side panels take focus when opened", () => {
     useDocumentStore.setState({ path: null, content: "" });
     act(() => root.render(createElement(Outline)));
     trigger.focus();
-    act(() => useUiStore.getState().openOutline());
+    act(() => useUiStore.getState().toggleOutline());
     expect(document.activeElement).toBe(host.querySelector(".outline-panel__close"));
   });
 

@@ -266,17 +266,23 @@ export class IncrementalMarkdown {
       this.stats.blockStructureUnchanged = true;
       // With no existing review, file-reference changes cannot create one.
       // A bare leading word + delimiter/EOL could become a severity marker;
-      // keep those edits on the full review-analysis path.
+      // keep those edits on the full review-analysis path. A `confidence` line
+      // feeds the summary's confidence numbers without being marker-shaped
+      // (reviewDoc.ts), so editing one must re-scan too.
       const candidate = /^[A-Za-z]+[ \t]*(?:[:)|\u2014\u2013-]|$)/;
+      const confidence = /\bconfidence\b/i;
       this.stats.reviewSignalsUnchanged = changes.every((change) => {
         const oldStart = this.source.lastIndexOf("\n", change.fromA - 1) + 1;
         const newStart = source.lastIndexOf("\n", change.fromB - 1) + 1;
         const oldEnd = this.source.indexOf("\n", change.toA);
         const newEnd = source.indexOf("\n", change.toB);
+        const before = this.source.slice(oldStart, oldEnd < 0 ? undefined : oldEnd);
+        const after = source.slice(newStart, newEnd < 0 ? undefined : newEnd);
         return (
-          !candidate.test(
-            this.source.slice(oldStart, oldEnd < 0 ? undefined : oldEnd),
-          ) && !candidate.test(source.slice(newStart, newEnd < 0 ? undefined : newEnd))
+          !candidate.test(before) &&
+          !candidate.test(after) &&
+          !confidence.test(before) &&
+          !confidence.test(after)
         );
       });
       let oldEnd = 0;

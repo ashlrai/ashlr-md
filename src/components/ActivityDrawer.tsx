@@ -7,6 +7,7 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readErrorReason } from "../lib/errorText";
+import { CloseIcon } from "./closeIcons";
 import "../styles/activity-drawer.css";
 import {
   type MdFileInfo,
@@ -50,19 +51,6 @@ function relativeTime(mtimeMs: number, now: number): string {
 // ---------------------------------------------------------------------------
 // Icons
 // ---------------------------------------------------------------------------
-
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M4 4l8 8M12 4l-8 8"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 function FolderIcon() {
   return (

@@ -14,7 +14,7 @@ import {
   useState,
 } from "react";
 import type { Components } from "react-markdown";
-import { type DocKind, detectDocKind } from "../../lib/agent-detect";
+import { type DocInfo, type DocKind, detectDocKind } from "../../lib/agent-detect";
 import {
   anchorElement,
   imageSource,
@@ -26,14 +26,13 @@ import {
 } from "../../lib/docLinks";
 import { useMathReady } from "../../lib/math";
 import { smoothScrollBehavior } from "../../lib/motion";
-import type { OtOperation } from "../../lib/ot";
 import type { CalloutType } from "../../lib/remark-callouts";
 import {
   builtInKindRegistry,
   type KindRegistry,
 } from "../../lib/renderers/kind-registry";
 import { PlanStatusRenderer } from "../../lib/renderers/plan-status-renderer";
-import { detectReviewDoc } from "../../lib/reviewDoc";
+import { detectReviewDoc, type ReviewSummary } from "../../lib/reviewDoc";
 import { IncrementalMarkdown } from "../../render/incremental";
 import { useDocumentStore } from "../../store/documentStore";
 import {
@@ -464,6 +463,19 @@ const components: Components = {
   },
 };
 
+/**
+ * The document-kind analysis the badge needs: detectDocKind's heuristics, then
+ * a kind registry's frontmatter match (custom registry, else the built-in
+ * `kind: plan`), whose renderer name wins over the detected kind.
+ */
+function docInfo(content: string, kindRegistry: KindRegistry | undefined): DocInfo {
+  const detected = detectDocKind(content);
+  if (!kindRegistry && builtInKindRegistry.render(content).renderer === "plain")
+    return detected;
+  const { renderer } = (kindRegistry ?? builtInKindRegistry).render(content);
+  return { ...detected, kind: renderer === "plain" ? null : renderer };
+}
+
 const KIND_LABEL: Record<NonNullable<DocKind>, string> = {
   plan: "Plan",
   diff: "Diff",
@@ -512,58 +524,6 @@ function DocKindBadge({
   );
 }
 
-// ── OT margin badges ──────────────────────────────────────────────────────────
-
-/**
- * A single diff-style margin badge summarising one remote OT operation.
- *
- * Rendered as an absolutely-positioned overlay anchored to the first affected
- * line.  The badge shows the agent id and a +N / -N character-count summary.
- * CSS classes follow the existing `.doc-kind-badge` naming convention so they
- * pick up the design-system colour tokens automatically.
- */
-function OtChangeBadge({ op }: { op: OtOperation }) {
-  const s = op.summary;
-  if (!s) return null;
-
-  const label = op.agentId.length > 12 ? `${op.agentId.slice(0, 10)}…` : op.agentId;
-
-  return (
-    <div
-      className="ot-change-badge"
-      data-agent={op.agentId}
-      data-first-line={s.firstLine}
-      data-last-line={s.lastLine}
-      title={`${op.agentId}: +${s.insertedChars} / -${s.deletedChars} chars (lines ${s.firstLine + 1} to ${s.lastLine + 1})`}
-    >
-      <span className="ot-change-badge-agent">{label}</span>
-      {s.insertedChars > 0 && (
-        <span className="ot-change-badge-ins">+{s.insertedChars}</span>
-      )}
-      {s.deletedChars > 0 && (
-        <span className="ot-change-badge-del">-{s.deletedChars}</span>
-      )}
-    </div>
-  );
-}
-
-/**
- * Overlay container that renders all pending remote OT badges.
- * Positioned relative to `.markdown-body`; each badge is absolutely placed
- * using a CSS custom property `--ot-line` that CSS rules can map to a top
- * offset via `calc(var(--ot-line) * <line-height>)`.
- */
-function OtChangeBadgeLayer({ ops }: { ops: OtOperation[] }) {
-  if (ops.length === 0) return null;
-  return (
-    <div className="ot-change-badge-layer" aria-live="polite">
-      {ops.map((op) => (
-        <OtChangeBadge key={op.id} op={op} />
-      ))}
-    </div>
-  );
-}
-
 // ── Renderer ──────────────────────────────────────────────────────────────────
 
 interface RendererProps {
@@ -589,30 +549,34 @@ export const Renderer = memo(function Renderer({
     () => markdown.render(content),
     [markdown, content, mathReady],
   );
-  const info = useMemo(() => {
-    const detected = detectDocKind(content);
-    if (!kindRegistry && builtInKindRegistry.render(content).renderer === "plain")
-      return detected;
-    const { renderer } = (kindRegistry ?? builtInKindRegistry).render(content);
-    return { ...detected, kind: renderer === "plain" ? null : renderer };
-  }, [content, kindRegistry]);
-  // Bespoke summary for agent review / findings docs. null for ordinary docs,
-  // so this is entirely non-invasive — nothing below changes when it's null.
-  const review = useMemo(
-    () => (kindRegistry && info.kind !== "review" ? null : detectReviewDoc(content)),
-    [content, kindRegistry, info.kind],
-  );
-
-  // Subscribe to pending remote OT ops for the margin badge layer.
-  const pendingOps = useDocumentStore((s) => s.pendingOps);
+  // Document analysis (kind badge + review summary) scans the whole document,
+  // which is most of the per-edit cost on a long one. The render above just
+  // diffed it: when the edit could not move a heading, task mark, fence,
+  // frontmatter or findings signal, the previous result is reused verbatim
+  // instead of scanning again on every keystroke.
+  const analysis = useRef<{
+    content: string;
+    kindRegistry: KindRegistry | undefined;
+    info: DocInfo;
+    review: ReviewSummary | null;
+  } | null>(null);
+  const cached = analysis.current;
+  const reusable = cached !== null && cached.kindRegistry === kindRegistry;
+  const info =
+    reusable && (cached.content === content || markdown.stats.blockStructureUnchanged)
+      ? cached.info
+      : docInfo(content, kindRegistry);
+  const review =
+    reusable && (cached.content === content || markdown.stats.reviewSignalsUnchanged)
+      ? cached.review
+      : kindRegistry && info.kind !== "review"
+        ? null
+        : detectReviewDoc(content);
+  analysis.current = { content, kindRegistry, info, review };
 
   // Classified semantic doc type (PLAN/REVIEW/SPEC/RUNBOOK/GENERIC).
   // Used to auto-select the best renderer and apply CSS hints.
   const currentDocType = useUiStore((s) => s.currentDocType);
-
-  // Stable selector avoids unnecessary re-renders when the array reference
-  // changes but the ops themselves haven't.
-  const hasBadges = pendingOps.length > 0;
 
   // The open document's renderer (not an embed's) shows the remote images bar.
   const embedded = useContext(DocPathContext) !== undefined;
@@ -639,7 +603,6 @@ export const Renderer = memo(function Renderer({
         )
       )}
       {info.kind === "plan" && <PlanStatusRenderer content={content} />}
-      {hasBadges && <OtChangeBadgeLayer ops={pendingOps} />}
       {!embedded && <RemoteImagesBanner rootRef={rootRef} />}
       <TaskSourceContext.Provider value={taskSource}>
         {rendered}

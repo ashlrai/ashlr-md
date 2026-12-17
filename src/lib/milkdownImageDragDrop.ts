@@ -8,16 +8,11 @@
  *  - {@link reorderImageInMarkdown} — given source Markdown, move the image at
  *                                     `fromIndex` to `toIndex` in document order
  *                                     and return the updated Markdown string.
- *  - {@link makeDragDropPlugin} — returns a ProseMirror Plugin that intercepts
- *                                 `dragstart` / `drop` events on image nodes and
- *                                 fires `onReorder` so the host component can
- *                                 call `documentStore.setContent()`.
  *
  * The reorder helpers operate on the raw Markdown string (not on the ProseMirror
  * document), so they are easy to unit-test without a live editor.
  */
 
-import { Plugin, PluginKey } from "@milkdown/kit/prose/state";
 import { proseText } from "./outline";
 import { clamp } from "./values";
 
@@ -150,89 +145,4 @@ export function reorderImageInMarkdown(
     eol +
     withoutDragged.slice(insertAt)
   );
-}
-
-// ── ProseMirror plugin ─────────────────────────────────────────────────────────
-
-export interface ImageDragDropPluginOptions {
-  /**
-   * Called when the user successfully drops an image at a new position.
-   * `fromIndex` and `toIndex` are document-order indices into the image list
-   * returned by {@link extractImageRefs}.
-   *
-   * The host is responsible for calling `reorderImageInMarkdown` and updating
-   * the document store.
-   */
-  onReorder: (fromIndex: number, toIndex: number) => void;
-}
-
-const IMAGE_DRAG_DROP_KEY = new PluginKey("imageDragDrop");
-
-/**
- * Returns a ProseMirror Plugin that:
- *  1. On `dragstart` over an image node — stores its document-order index in
- *     `event.dataTransfer` so the drop handler can identify it.
- *  2. On `drop` over an image node — reads the stored index and fires
- *     `options.onReorder(fromIndex, toIndex)`.
- *
- * The plugin uses a standard DOM event approach (capture on the editor's
- * wrapper DOM), which is compatible with Milkdown Crepe's plugin architecture.
- */
-export function makeDragDropPlugin(options: ImageDragDropPluginOptions): Plugin {
-  /** The index of the image node being dragged, -1 when no drag is active. */
-  let dragFromIndex = -1;
-
-  /**
-   * Locate the nearest `img` or `[data-image-index]` ancestor of `target` and
-   * return the data-image-index attribute value, or -1.
-   */
-  function imageIndexFromTarget(target: EventTarget | null): number {
-    let el = target as Element | null;
-    while (el) {
-      const idx = el.getAttribute?.("data-image-index");
-      if (idx !== null && idx !== undefined) return Number(idx);
-      el = el.parentElement;
-    }
-    return -1;
-  }
-
-  return new Plugin({
-    key: IMAGE_DRAG_DROP_KEY,
-    view(editorView) {
-      const dom = editorView.dom;
-
-      const onDragStart = (event: DragEvent) => {
-        const idx = imageIndexFromTarget(event.target);
-        if (idx < 0) return;
-        dragFromIndex = idx;
-        event.dataTransfer?.setData("text/x-image-index", String(idx));
-      };
-
-      const onDrop = (event: DragEvent) => {
-        if (dragFromIndex < 0) return;
-        const toIdx = imageIndexFromTarget(event.target);
-        if (toIdx >= 0 && toIdx !== dragFromIndex) {
-          event.preventDefault();
-          options.onReorder(dragFromIndex, toIdx);
-        }
-        dragFromIndex = -1;
-      };
-
-      const onDragEnd = () => {
-        dragFromIndex = -1;
-      };
-
-      dom.addEventListener("dragstart", onDragStart as EventListener, true);
-      dom.addEventListener("drop", onDrop as EventListener, true);
-      dom.addEventListener("dragend", onDragEnd);
-
-      return {
-        destroy() {
-          dom.removeEventListener("dragstart", onDragStart as EventListener, true);
-          dom.removeEventListener("drop", onDrop as EventListener, true);
-          dom.removeEventListener("dragend", onDragEnd);
-        },
-      };
-    },
-  });
 }

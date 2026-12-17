@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { detectDocKind } from "../../lib/agent-detect";
 import { parseCanvas } from "../../lib/canvas";
 import { formatShortcut } from "../../lib/keymap";
+import { useSettledContent } from "../../lib/settledContent";
 import { computeDocStats } from "../../lib/wordcount";
 import { useDocumentStore } from "../../store/documentStore";
 import { THEMES, useSettingsStore } from "../../store/settingsStore";
@@ -11,7 +12,8 @@ const plural = (n: number) => (n === 1 ? "" : "s");
 
 export function StatusBar() {
   const path = useDocumentStore((s) => s.path);
-  const content = useDocumentStore((s) => s.content);
+  // Counted after a typing pause: each count rescans the whole document.
+  const content = useSettledContent();
   const isDirty = useDocumentStore((s) => s.isDirty);
   const theme = useSettingsStore((s) => s.theme);
   const themeLabel = THEMES.find((t) => t.id === theme)?.label ?? "";

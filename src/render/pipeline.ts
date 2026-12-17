@@ -45,6 +45,9 @@ let mathProcessor: typeof processor | undefined;
 // The classes rehype-katex renders.
 const MATH_CLASSES = ["language-math", "math-display", "math-inline"];
 
+// Looked up by property name; a Map so keys like `constructor` never match.
+const URL_ATTRIBUTES = new Map(Object.entries(urlAttributes));
+
 const unrendered = new WeakSet<Root>();
 
 /**
@@ -70,11 +73,11 @@ export function parseMarkdown(source: string): Root {
     ) {
       unrendered.add(tree);
     }
-    for (const [key, tags] of Object.entries(urlAttributes)) {
-      if (
-        Object.hasOwn(node.properties, key) &&
-        (tags === null || tags.includes(node.tagName))
-      ) {
+    // Walk the element's own properties (usually none or one) rather than
+    // every URL attribute name for every element.
+    for (const key in node.properties) {
+      const tags = URL_ATTRIBUTES.get(key);
+      if (tags !== undefined && (tags === null || tags.includes(node.tagName))) {
         node.properties[key] = defaultUrlTransform(String(node.properties[key] || ""));
       }
     }

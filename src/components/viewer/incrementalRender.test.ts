@@ -79,6 +79,31 @@ it("detects new review findings and updates existing severities after word edits
   }
 });
 
+it("updates a review's confidence numbers after an inline digit edit", async () => {
+  // A bare `confidence 80` line is editable prose (not marker-shaped), so the
+  // incremental renderer reports an unchanged block structure; it must still
+  // be treated as a review signal, or the card would show the stale value.
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  let content = "High: first finding\n\nLow: second finding\n\nconfidence 80\n";
+  const render = async () => {
+    await act(async () => root.render(createElement(Renderer, { content })));
+  };
+  try {
+    await render();
+    expect(host.querySelector(".review-card__confidence")?.textContent).toContain(
+      "80%",
+    );
+    content = content.replace("confidence 80", "confidence 90");
+    await render();
+    expect(host.querySelector(".review-card__confidence")?.textContent).toContain(
+      "90%",
+    );
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("re-evaluates custom registry and plan status with unchanged cached Markdown", async () => {
   const host = document.createElement("div");
   const root = createRoot(host);
