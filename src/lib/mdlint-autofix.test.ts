@@ -3429,6 +3429,8 @@ describe("autofix: whitespace-only image description", () => {
     ["a medium mathematical space", "\u205f"],
     ["an ideographic space", "\u3000"],
     ["a byte order mark", "\ufeff"],
+    ["a Unicode line separator", "\u2028"],
+    ["a Unicode paragraph separator", "\u2029"],
     ["a line break inside the brackets", " \n "],
     ["a CRLF and mixed whitespace inside the brackets", " \t\r\n\u00a0 "],
   ])("replaces %s with the placeholder and preserves the destination", (_kind, blank) => {
