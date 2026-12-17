@@ -5349,9 +5349,14 @@ describe("rule:invalid-link-target", () => {
       "日本 [a](TODO) と [b](TODO) 後\r\n",
     ],
     [
-      "both cells of one table row",
+      "two links in one table cell",
       "| Step | Link |\n| --- | --- |\n| [setup]() then [guide](#) | ok |\n",
       "| Step | Link |\n| --- | --- |\n| [setup](TODO) then [guide](TODO) | ok |\n",
+    ],
+    [
+      "links in separate cells of one table row",
+      "| Step | Link |\r\n| :--- | ---: |\r\n| Read [setup]() first | Then [guide](#) \\| review |\r\n",
+      "| Step | Link |\r\n| :--- | ---: |\r\n| Read [setup](TODO) first | Then [guide](TODO) \\| review |\r\n",
     ],
     [
       "one heading line",
