@@ -216,9 +216,13 @@ function DiffHunkActions({
             content.split(inLineBreaksOf(content, hunk.find, hunk.replace).find)
               .length - 1;
           if (occurrences === 0) {
-            toast.error("Patch not found: the document may have already changed.");
+            toast.error(
+              "Patch not found: the document no longer contains the lines it replaces, so it may already be applied or edited. Reload the diff from the current text.",
+            );
           } else {
-            toast.error("Patch anchor is ambiguous: include more context lines.");
+            toast.error(
+              "Patch anchor is ambiguous: those lines appear more than once. Add unchanged lines above and below the change so it matches one place.",
+            );
           }
           return;
         }
@@ -236,7 +240,9 @@ function DiffHunkActions({
         onApplied();
       } else {
         if (!openPath) {
-          toast.error("Open a document first so the patch target can be located.");
+          toast.error(
+            "Open a document first: the patch names its file relative to the open one. Open the document, then apply again.",
+          );
           return;
         }
         const baseDir = dirName(openPath) ?? openPath;
