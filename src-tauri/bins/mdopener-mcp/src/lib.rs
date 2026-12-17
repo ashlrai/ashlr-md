@@ -2377,12 +2377,49 @@ fn app_reached_but_failed(err: &str) -> bool {
 /// file does not exist" for a missing file, as `open_file` does. The raw OS
 /// text ("No such file or directory (os error 2)") read like a fault and,
 /// with the relative path the agent passed, did not say where it looked.
+///
+/// A refused read says why and what to run: the bare "Permission denied (os
+/// error 13)" left the agent nothing to tell the user. macOS answers EPERM
+/// (1) for a folder its privacy settings keep the agent's app out of, which
+/// `chmod` does not fix. Other errors (the bounded reader's own, which say
+/// what to do) are shown as they are.
 fn cannot_read(what: &str, path: &str, e: &std::io::Error) -> String {
-    if e.kind() == std::io::ErrorKind::NotFound {
-        format!("Cannot read {what}'{path}': the file does not exist.")
-    } else {
-        format!("Cannot read {what}'{path}': {e}")
+    format!(
+        "Cannot read {what}'{path}': {}",
+        read_failure_reason(path, e, cfg!(target_os = "macos"), cfg!(windows))
+    )
+}
+
+/// The reason half of [`cannot_read`], with the platform passed in so each
+/// branch is testable on any host.
+fn read_failure_reason(path: &str, e: &std::io::Error, mac: bool, windows: bool) -> String {
+    use std::io::ErrorKind;
+    match (e.kind(), e.raw_os_error()) {
+        (ErrorKind::NotFound, _) => "the file does not exist.".to_string(),
+        (ErrorKind::PermissionDenied, Some(_)) if windows => {
+            "access was denied. Clear Read-only or grant your user access in the file's \
+             Properties, then call the tool again."
+                .to_string()
+        }
+        (ErrorKind::PermissionDenied, Some(1)) if mac => {
+            "macOS blocked access to that folder. Allow the app running this MCP server \
+             (your agent or terminal) in System Settings > Privacy & Security > Files and \
+             Folders (or Full Disk Access), restart it, then call the tool again."
+                .to_string()
+        }
+        (ErrorKind::PermissionDenied, Some(_)) => format!(
+            "permission denied. Give your user read access with `chmod u+r {}`, then call \
+             the tool again.",
+            shell_quote(path)
+        ),
+        _ => e.to_string(),
     }
+}
+
+/// `path` single-quoted for a POSIX shell, so a hint's command can be pasted
+/// as it is even when the path holds spaces or quotes.
+fn shell_quote(path: &str) -> String {
+    format!("'{}'", path.replace('\'', "'\\''"))
 }
 
 /// Agents write `~/notes/plan.md` as freely as people do and no shell expands
@@ -10413,6 +10450,52 @@ pub fn tool_export_metadata(id: Value, args: &Value, ipc: &dyn IpcClient) -> Res
 #[cfg(test)]
 mod errmsg_tests {
     use super::*;
+
+    #[test]
+    fn a_refused_read_says_why_and_what_to_run() {
+        let denied = std::io::Error::from_raw_os_error(13);
+        assert_eq!(
+            read_failure_reason("/n/it's.md", &denied, false, false),
+            "permission denied. Give your user read access with `chmod u+r '/n/it'\\''s.md'`, \
+             then call the tool again."
+        );
+        // macOS EPERM is its privacy settings, which chmod does not fix.
+        let blocked = std::io::Error::from_raw_os_error(1);
+        let mac = read_failure_reason("/Users/a/Desktop/a.md", &blocked, true, false);
+        assert!(mac.starts_with("macOS blocked access"), "{mac}");
+        assert!(
+            mac.contains("Privacy & Security > Files and Folders"),
+            "{mac}"
+        );
+        assert!(read_failure_reason("/a.md", &blocked, false, false).contains("chmod u+r"));
+        // Windows reports access denied as 5.
+        let win = read_failure_reason(
+            "C:\\a.md",
+            &std::io::Error::from_raw_os_error(13),
+            false,
+            true,
+        );
+        assert!(win.contains("Clear Read-only"), "{win}");
+        assert!(!win.contains("chmod"), "{win}");
+    }
+
+    #[test]
+    fn a_missing_file_and_other_reasons_keep_their_wording() {
+        let gone = std::io::Error::from_raw_os_error(2);
+        assert_eq!(
+            cannot_read("path_a ", "/n/a.md", &gone),
+            "Cannot read path_a '/n/a.md': the file does not exist."
+        );
+        // The bounded reader's own errors already name the next step.
+        let own = std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "refused: a custom reason",
+        );
+        assert_eq!(
+            read_failure_reason("/a.md", &own, false, false),
+            "refused: a custom reason"
+        );
+    }
 
     fn ollama_err(raw: &[u8]) -> String {
         parse_ollama_answer(raw).unwrap_err()
