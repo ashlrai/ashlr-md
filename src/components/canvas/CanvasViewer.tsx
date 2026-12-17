@@ -31,8 +31,8 @@ import {
 import { type CanvasEdit, editCanvas } from "../../lib/canvas-edit";
 import { linkOpenError } from "../../lib/docLinks";
 import { errorText } from "../../lib/errorText";
-import { baseName } from "../../lib/path";
 import { isActionEnter, isDismissEscape } from "../../lib/keymap";
+import { baseName } from "../../lib/path";
 import { extractSection, isImageTarget } from "../../lib/transclude";
 import { clamp } from "../../lib/values";
 import { resolveWikilink } from "../../lib/wikilink";
