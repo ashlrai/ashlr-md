@@ -33361,22 +33361,24 @@ describe("rule:missing-alt-text empty alt text inside a blockquote", () => {
 });
 
 describe("invalid link in a list item", () => {
-  it.each(["\n", "\r\n"])(
-    "keeps the nested list marker and continuation indentation inside a wrapped link label (%j)",
-    (newline) => {
-      const before = ["- Release checklist", "  1. Read the [release"].join(newline);
-      const after = ["  2. Publish the release.", "- Follow up", ""].join(newline);
-      const doc = `${before}${newline}     guide](#) before publishing.${newline}${after}`;
-      const expected = `${before}${newline}     guide](TODO) before publishing.${newline}${after}`;
-      const rules = [ruleInvalidLinkTarget];
-      const violations = lintDocument(doc, { rules });
+  it.each([
+    ["\n", "#"],
+    ["\r\n", "#"],
+    ["\n", " \t "],
+    ["\r\n", " \t "],
+  ])("keeps a wrapped link label and its list text (newline %j, destination %j)", (newline, destination) => {
+    const before = ["- Release checklist", "  1. Read the [release"].join(newline);
+    const after = ["  2. Publish the release.", "- Follow up", ""].join(newline);
+    const doc = `${before}${newline}     guide](${destination}) before publishing.${newline}${after}`;
+    const expected = `${before}${newline}     guide](TODO) before publishing.${newline}${after}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
 
-      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
-      expect(applyFix(doc, violations[0])).toBe(expected);
-      expect(applyAllFixes(doc, violations)).toBe(expected);
-      expect(lintDocument(expected, { rules })).toEqual([]);
-    },
-  );
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
 
   it.each(["\n", "\r\n"])(
     "keeps a tab after a numbered marker and preserves inline code (%j)",
