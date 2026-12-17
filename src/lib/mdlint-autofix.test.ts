@@ -1486,6 +1486,35 @@ describe("empty link on a line with trailing spaces", () => {
 });
 
 describe("empty link and image description on separate lines", () => {
+  it("fixes a table link and a quoted list image across mixed line endings", () => {
+    const doc =
+      "| Draft | Published |\r\n" +
+      "| --- | --- |\r\n" +
+      "| [draft](#) | [guide](./guide.md) |\r\n" +
+      "\n" +
+      "> Figures\n" +
+      '> - ![](chart.png "Results")\r\n' +
+      "> - ![Overview](overview.png)";
+    const expected =
+      "| Draft | Published |\r\n" +
+      "| --- | --- |\r\n" +
+      "| [draft](TODO) | [guide](./guide.md) |\r\n" +
+      "\n" +
+      "> Figures\n" +
+      '> - ![TODO: describe image](chart.png "Results")\r\n' +
+      "> - ![Overview](overview.png)";
+    const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId, range }) => [ruleId, range?.from.line])).toEqual([
+      ["invalid-link-target", 3],
+      ["missing-alt-text", 6],
+    ]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each([
     ["\n", true],
     ["\n", false],
