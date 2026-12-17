@@ -26,6 +26,17 @@ use tauri::AppHandle;
 #[cfg(target_os = "macos")]
 use tauri::Emitter;
 
+/// A failed read or write on the on-device model's helper process. The bare
+/// "Failed to write to sidecar stdin: Broken pipe" said nothing to do next;
+/// a broken pipe means the helper exited, so sending again starts a new one.
+#[cfg(any(test, target_os = "macos"))]
+fn sidecar_io_error(step: &str, cause: impl std::fmt::Display) -> String {
+    format!(
+        "Could not {step} the on-device model's helper process: {cause}. It likely exited; \
+         send the request again, or pick another AI provider in the AI sidebar."
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Re-use the DeltaPayload / DonePayload / ErrorPayload types from ai.rs.
 // They are not pub there, so we redefine the identical shapes here.
@@ -127,18 +138,14 @@ mod macos {
         pub stream: bool,
     }
 
-    /// Lines the sidecar writes per request.
+    /// Lines the sidecar writes per request. The init line's fields
+    /// ([`SidecarInit`]) are unknown keys here, which serde skips.
     #[derive(Deserialize)]
-    #[allow(dead_code)]
     pub(super) struct SidecarLine {
         pub id: Option<String>,
         pub delta: Option<String>,
         pub done: Option<bool>,
         pub error: Option<String>,
-        // Fields present only in the init line — ignored after startup.
-        pub available: Option<bool>,
-        pub reason: Option<String>,
-        pub model: Option<String>,
     }
 
     // -----------------------------------------------------------------------
@@ -314,10 +321,10 @@ mod macos {
 
         proc.stdin
             .write_all(req_line.as_bytes())
-            .map_err(|e| format!("Failed to write to sidecar stdin: {e}"))?;
+            .map_err(|e| super::sidecar_io_error("write to", e))?;
         proc.stdin
             .flush()
-            .map_err(|e| format!("Failed to flush sidecar stdin: {e}"))?;
+            .map_err(|e| super::sidecar_io_error("write to", e))?;
 
         // Read response lines until we see done=true or error.
         loop {
@@ -325,7 +332,7 @@ mod macos {
             let n = proc
                 .stdout
                 .read_line(&mut line)
-                .map_err(|e| format!("Failed to read from sidecar stdout: {e}"))?;
+                .map_err(|e| super::sidecar_io_error("read from", e))?;
 
             if n == 0 {
                 // Sidecar closed stdout unexpectedly.
@@ -457,5 +464,23 @@ pub async fn afm_generate(
              Use Ollama or a cloud AI provider instead."
                 .to_string(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sidecar_io_error;
+
+    #[test]
+    fn a_sidecar_pipe_failure_names_the_cause_and_the_next_step() {
+        let w = sidecar_io_error("write to", "Broken pipe (os error 32)");
+        assert!(
+            w.starts_with("Could not write to the on-device model's helper process: Broken pipe"),
+            "{w}"
+        );
+        assert!(w.contains("send the request again"), "{w}");
+        assert!(w.contains("another AI provider"), "{w}");
+        assert!(!w.contains("sidecar"), "{w}");
+        assert!(sidecar_io_error("read from", "x").contains("read from the on-device"));
     }
 }

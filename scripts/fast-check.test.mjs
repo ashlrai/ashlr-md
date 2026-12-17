@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { REPO_ROOT, tmpDir } from './test-kit.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = REPO_ROOT;
 
 function fixture(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'md-fast-check-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tmpDir('md-fast-check-', t);
   // Archive only tracked files needed by typecheck, lint and workflow-bash,
   // so the fixture is independent of local edits.
   const archive = join(dir, 'fixture.tar');
@@ -44,6 +42,8 @@ function fixture(t) {
   rmSync(archive);
   mkdirSync(join(dir, 'scripts'), { recursive: true });
   cpSync(join(root, 'scripts/fast-check.sh'), join(dir, 'scripts/fast-check.sh'));
+  // test-kit.mjs is copied, not archived: it may not exist on origin/main yet.
+  cpSync(join(root, 'scripts/test-kit.mjs'), join(dir, 'scripts/test-kit.mjs'));
   symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir');
   execFileSync('git', ['init', '-q'], { cwd: dir });
   execFileSync('git', ['add', '.'], { cwd: dir });

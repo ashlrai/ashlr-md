@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { annotation, firstBiome, firstBiomeGithub, firstTsc, firstVitest, firstVitestText, workflowFile } from './first-failure.mjs';
+import { REPO_ROOT } from '../test-kit.mjs';
 
 test('tsc annotation keeps the first file:line and drops the rest', () => {
   const text = [
@@ -36,8 +38,8 @@ test('biome github reporter keeps one file:line on every OS', () => {
 });
 
 test('checkout forces LF so Windows Biome does not reformat CRLF', () => {
-  const attributes = readFileSync(new URL('../../.gitattributes', import.meta.url), 'utf8');
-  const biome = JSON.parse(readFileSync(new URL('../../biome.json', import.meta.url), 'utf8'));
+  const attributes = readFileSync(join(REPO_ROOT, '.gitattributes'), 'utf8');
+  const biome = JSON.parse(readFileSync(join(REPO_ROOT, 'biome.json'), 'utf8'));
   assert.match(attributes, /^\* text=auto eol=lf$/m);
   assert.equal(biome.formatter.lineEnding, 'lf');
 });

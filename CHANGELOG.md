@@ -16,6 +16,8 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ### Fixed
 
+- Typing in a long document does less work per keystroke (about 29 ms of CPU down to 13 ms on a 10,000-line note). The closed Outline no longer re-reads every heading on each keystroke, the status bar's word count and task progress update after a short pause in typing (and at once for another document or tab), and the first-run agent-doc banner no longer analyses the document after the first run.
+- An Anthropic key saved by an old build (in plain text, before keys moved to the system keychain) is kept until the keychain has it. The first change to an AI preference, or the migration itself, used to drop it from storage, so a keychain that refused the key lost it at the next launch. Setting or removing the key in Preferences replaces it.
 - The first highlighted code block in a session shows its colors sooner. Each language grammar loads when a code block names it; eleven used to load with the highlighter (about 1 MB of JavaScript where a `bash` block needs 41 kB). Fenced code inside a `markdown` block is highlighted in any language Shiki has, where it was only in those eleven.
 - In Preferences, the "Default (no template)" choice sits inside the export-template listbox with the other templates; it was rendered outside it, so assistive tech announced a stray option that belonged to no list.
 - A finding in the review summary card scrolls to that finding. Each entry linked to an id no heading has (the title without its severity tag), so a click did nothing, or went to another heading with the same title; findings written as list items or bold leads had no target at all.
@@ -37,6 +39,7 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ### Changed
 
+- Typing in the read view no longer rescans the whole document to update the kind badge and review summary. Those scans read only block structure and signal lines, which a word-level edit cannot move, so the incremental renderer's diff now decides whether to keep the previous result; on a 10,000-line document the per-edit render median drops by about half. The kind detector also ran once each for the badge, the status bar and the activation banner; one result now serves all three.
 - Opening a file, resolving a wikilink, scanning a folder for notes, reading an image and the API key store no longer freeze the window while they run. These commands ran on the main thread, so a big vault or a slow keychain stalled typing and scrolling; they now run on the async runtime. Saves stay serialized.
 - The app starts with less to load: KaTeX (about 267 KB of the 1.22 MB startup script, and 29 KB of the startup stylesheet) now loads the first time a document holds math instead of at every launch. A math document opened first shows its TeX source for a moment, then the rendered math; exports wait for it.
 - The Windows and macOS typecheck, lint, unit test and install smoke jobs run only on the daily schedule and manual dispatch, not on pull requests or in the merge queue, so they cannot hold a merge. `Check (Linux)` is unchanged. ([#2221](https://github.com/ashlrai/ashlr-md/pull/2221))

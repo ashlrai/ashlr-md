@@ -10,7 +10,6 @@ import {
   ANTHROPIC_BILLING_URL,
   describeAIError,
   isAbortError,
-  isMacPlatform,
 } from "../../ai/errors";
 import {
   detectProvider,
@@ -24,6 +23,7 @@ import { formatShortcut, isActionEnter } from "../../lib/keymap";
 import { type LibraryCitation, retrieveLibraryContext } from "../../lib/libraryContext";
 import { listArrowFocus } from "../../lib/listArrowFocus";
 import { smoothScrollBehavior } from "../../lib/motion";
+import { isMacPlatform } from "../../lib/platform";
 import { recordAbort, recordFailure, recordSuccess } from "../../lib/telemetry";
 import { useFocusOnOpen, useReturnFocus } from "../../lib/useReturnFocus";
 import type { ChatMessage } from "../../store/aiStore";

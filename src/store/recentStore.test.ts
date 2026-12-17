@@ -5,6 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
 }));
 
+import { captureStorageBlob } from "../lib/test-fixtures";
 import { getStoredState } from "../test-setup";
 import { isMissingFileError, type RecentFile, useRecentStore } from "./recentStore";
 
@@ -28,13 +29,7 @@ function reset() {
  *   restore();                               // re-plant the saved blob
  *   simulateReload();                        // restore from blob → memory
  */
-function captureBlob(): () => void {
-  const raw = localStorage.getItem(STORE_KEY);
-  return () => {
-    if (raw) localStorage.setItem(STORE_KEY, raw);
-    else localStorage.removeItem(STORE_KEY);
-  };
-}
+const captureBlob = () => captureStorageBlob(STORE_KEY);
 
 function simulateReload() {
   const raw = localStorage.getItem(STORE_KEY);

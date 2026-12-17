@@ -76,11 +76,6 @@ impl SavedReview {
     }
 }
 
-/// `~/.mdopener/reviews`, or None without a home directory.
-pub fn reviews_dir() -> Option<PathBuf> {
-    crate::mdopener_dir::reviews_dir()
-}
-
 fn fnv1a(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in bytes {
@@ -122,6 +117,17 @@ pub fn load(dir: &Path, path: &str) -> Option<SavedReview> {
     (saved.schema == SCHEMA && saved.path == path).then_some(saved)
 }
 
+/// The error when a review is too large to store: it was not saved, and the
+/// limit it is over, where the bare byte count said neither.
+fn too_large_error(bytes: usize) -> std::io::Error {
+    std::io::Error::other(format!(
+        "the review is {} bytes, more than the {MAX_REVIEW_FILE_BYTES} a review file may \
+         be, so it was not saved. The verdicts still show in the session; save a review of \
+         a smaller document to keep one on disk.",
+        bytes
+    ))
+}
+
 /// Save `review` in `dir` unless a newer review of the same path is already
 /// saved. Returns whether it was written.
 pub fn save(dir: &Path, review: &SavedReview) -> std::io::Result<bool> {
@@ -132,12 +138,10 @@ pub fn save(dir: &Path, review: &SavedReview) -> std::io::Result<bool> {
     }
     let bytes = serde_json::to_vec_pretty(review).map_err(std::io::Error::other)?;
     if bytes.len() as u64 > MAX_REVIEW_FILE_BYTES {
-        return Err(std::io::Error::other(format!(
-            "review is {} bytes, more than the {MAX_REVIEW_FILE_BYTES} a review file may be",
-            bytes.len()
-        )));
+        return Err(too_large_error(bytes.len()));
     }
-    create_private_dir(dir)?;
+    // Owner-only, as mdopener-mcp keeps the sessions directory.
+    crate::private_fs::create_private_dir(dir).map_err(|e| e.into_io())?;
     let file = review_file(dir, &review.path);
     let tmp = file.with_extension(format!("json.{}.tmp", std::process::id()));
     // Owner-only (`0600` on Unix) from creation; `create_new` also refuses to
@@ -147,12 +151,6 @@ pub fn save(dir: &Path, review: &SavedReview) -> std::io::Result<bool> {
         let _ = std::fs::remove_file(&tmp);
     })?;
     Ok(true)
-}
-
-/// `dir` (and parents) exists and is owner-only — shared with mdopener-mcp
-/// (`crate::private_fs`), which keeps the sessions directory the same way.
-fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    crate::private_fs::create_private_dir(dir).map_err(|e| e.into_io())
 }
 
 /// Whether `saved` describes the file as it is now: false (stale) when the
@@ -298,7 +296,10 @@ mod tests {
         let p = doc(home.path(), "x");
         let mut r = rec(&p, "r", "approved", 1, 2);
         r.comments = Some("c".repeat(MAX_REVIEW_FILE_BYTES as usize));
-        assert!(save(&dir, &r).is_err());
+        let err = save(&dir, &r).unwrap_err();
+        // The bare byte count said nothing about what happened or the way out.
+        assert!(err.to_string().contains("was not saved"), "{err}");
+        assert!(err.to_string().contains("smaller document"), "{err}");
         assert!(load(&dir, &p).is_none());
     }
 

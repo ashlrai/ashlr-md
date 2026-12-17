@@ -1,19 +1,8 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scan, report } from './check-crypto.mjs';
-
-function fixture(files) {
-  const root = mkdtempSync(join(tmpdir(), 'pqcheck-'));
-  for (const [rel, body] of Object.entries(files)) {
-    const p = join(root, rel);
-    mkdirSync(join(p, '..'), { recursive: true });
-    writeFileSync(p, body);
-  }
-  return root;
-}
+import { fixture } from './test-kit.mjs';
 
 test('hashes, HMAC and symmetric AEAD are not flagged', () => {
   const root = fixture({ 'src/a.ts': "createHash('sha256'); createHmac('sha256', k); chacha20poly1305", 'src/b.rs': 'use sha2::Sha256;' });

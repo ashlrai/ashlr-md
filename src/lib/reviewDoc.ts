@@ -216,6 +216,19 @@ function parseConfidence(raw: string): number | undefined {
  * but are NOT required — the severity-finding threshold is the gate.
  */
 export function detectReviewDoc(markdown: string): ReviewSummary | null {
+  if (markdown === cachedMarkdown) return cachedSummary;
+  cachedMarkdown = markdown;
+  cachedSummary = scanReviewDoc(markdown);
+  return cachedSummary;
+}
+
+// The Renderer asks for the summary on every content change; the last result
+// is kept, like markdownLines' own last-source cache. The result is shared:
+// callers must not modify it.
+let cachedMarkdown: string | null = null;
+let cachedSummary: ReviewSummary | null = null;
+
+function scanReviewDoc(markdown: string): ReviewSummary | null {
   if (!markdown || markdown.trim() === "") return null;
 
   const { lines, offset } = stripFrontmatter(markdown);

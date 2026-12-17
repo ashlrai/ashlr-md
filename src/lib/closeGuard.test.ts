@@ -42,28 +42,9 @@ import {
   unsavedTabs,
 } from "./closeGuard";
 import { notePendingEdit, registerPendingEdits } from "./pendingEdits";
+import { makeTab } from "./test-fixtures";
 
-function tab(id: string, over: Partial<Tab> = {}): Tab {
-  return {
-    id,
-    key: `/d/${id}.md`,
-    path: `/d/${id}.md`,
-    fileName: `${id}.md`,
-    content: "x",
-    diskContent: "x",
-    size: 1,
-    viewMode: "read",
-    isDirty: false,
-    externalChange: false,
-    pendingDisk: null,
-    diskVersion: null,
-    pendingVersion: null,
-    missing: false,
-    reloadNonce: 0,
-    splitView: false,
-    ...over,
-  };
-}
+const tab = makeTab;
 
 function load(tabs: Tab[], activeId: string) {
   const a = tabs.find((t) => t.id === activeId) as Tab;

@@ -474,6 +474,17 @@ fn read_config(path: &std::path::Path) -> Result<Option<String>, String> {
     })
 }
 
+/// The error when the merged config cannot be serialised to JSON: the file
+/// was not changed, and the entry can still be added by hand. The bare
+/// "JSON serialisation error" named neither.
+fn serialise_config_error(path: &std::path::Path, e: impl std::fmt::Display) -> String {
+    format!(
+        "Could not serialise the merged config for {}: {e}. Nothing was written; \
+         add the ashlr-md entry to it by hand instead.",
+        path.display()
+    )
+}
+
 /// Write a client's config file, with a next step when that fails.
 fn write_config(path: &std::path::Path, text: &str) -> Result<(), String> {
     fs::write(path, text).map_err(|e| {
@@ -602,7 +613,16 @@ fn merge_cursor_config(existing: Option<&str>, mcp_path: &str) -> Result<String,
         "ashlr-md".to_string(),
         json!({ "command": mcp_path, "args": [] }),
     );
-    serde_json::to_string_pretty(&root).map_err(|e| format!("JSON serialisation error: {e}"))
+    serde_json::to_string_pretty(&root).map_err(cursor_serialise_error)
+}
+
+/// The suffix [`merge_cursor_config`] returns after its caller prepends the
+/// config path: what was not changed, and the manual route around it.
+fn cursor_serialise_error(e: impl std::fmt::Display) -> String {
+    format!(
+        "could not be serialised to JSON ({e}), so it was not changed. \
+         Add the ashlr-md entry to it by hand instead."
+    )
 }
 
 // ── Codex ─────────────────────────────────────────────────────────────────────
@@ -668,7 +688,7 @@ pub fn install_claude_hook(app: tauri::AppHandle) -> Result<String, String> {
     }
 
     let serialised = serde_json::to_string_pretty(&root)
-        .map_err(|e| format!("JSON serialisation error: {e}"))?;
+        .map_err(|e| serialise_config_error(&settings_path, e))?;
     write_config(&settings_path, &serialised)?;
 
     Ok(match outcome {
@@ -1528,6 +1548,24 @@ mod tests {
         write_config(&file, "{}").unwrap();
         assert_eq!(read_config(&file), Ok(Some("{}".to_string())));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A serialisation failure names the file that was not changed and the
+    /// manual route around it, where "JSON serialisation error" named neither.
+    #[test]
+    fn a_serialise_error_names_the_file_and_the_way_around() {
+        let file = std::path::Path::new("/tmp/mcp.json");
+        let err = serialise_config_error(file, "map key must be a string");
+        assert!(err.contains("/tmp/mcp.json"), "{err}");
+        assert!(err.contains("map key must be a string"), "{err}");
+        assert!(err.contains("Nothing was written"), "{err}");
+        assert!(err.ends_with("by hand instead."), "{err}");
+
+        // The Cursor merge reports through the caller's "{path} {why}" prefix.
+        let suffix = cursor_serialise_error("map key must be a string");
+        assert!(suffix.contains("map key must be a string"), "{suffix}");
+        assert!(suffix.contains("was not changed"), "{suffix}");
+        assert!(suffix.ends_with("by hand instead."), "{suffix}");
     }
 
     #[test]

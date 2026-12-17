@@ -6,11 +6,12 @@ Generated from [mdlint-autofix.test.ts](../src/lib/mdlint-autofix.test.ts).
 Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations;
 [table] declarations run once per row. Search the test file for a name.
 
-## Link fixtures (298)
+## Link fixtures (302)
 
 `describe("rule:invalid-link-target")`
 
 ```text
+- [table] "fixes the link in a final table row without adding a newline (%j)"
 - "preserves Unicode separators in prose around an invalid link"
 - [table] "fixes a line-start href after a soft break while preserving literal href mentions in prose (%j)"
 - [table] "fixes a link in a nested blockquote without changing its markers (%j)"
@@ -118,6 +119,8 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - "replaces both invalid hrefs in a blockquote and keeps both labels, with no trailing newline"
 - "keeps a valid link unchanged and turns the invalid href into TODO when both share one line"
 - [table] "replaces the invalid href on a line between two unaffected lines and preserves both neighbors (%s)"
+- [table] "repairs only the href between two plain text lines (%s)"
+- "fixes the middle line and preserves matching link examples on both neighboring lines"
 - "fixes two invalid hrefs on separate lines around a valid link and leaves all surrounding text unchanged"
 - [table] "is idempotent: applying the invalid-link fix twice yields the same complete output as once (%s)"
 - "a second autofix leaves the first result unchanged for empty, lone # and lone ? destinations"
@@ -155,8 +158,10 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - "leaves a document containing only a [42] citation untouched"
 - [table] "repairs an invalid link and preserves a valid link exactly (valid destination %j)"
 - [table] "fixes an adjacent invalid link without changing its valid namesake (valid first: %s)"
+- [table] "preserves a multiline link title beside an invalid destination (%j)"
 - [table] "fixes an invalid link next to a valid image in either order (destination %j)"
 - [table] "replaces the invalid href and keeps the described image exactly (%s)"
+- [table] "preserves a reference-style image after an invalid link whose text matches the image reference (%j)"
 - [table] "leaves a described HTTPS image and the prose around it unchanged with %j line endings"
 - [table] "preserves a described image whose source has a fragment (%s)"
 - "preserves a described image with an HTTPS source and its query, fragment and title"
@@ -311,7 +316,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - [table] "replaces invalid destinations %j and %j with TODO when each link fills its own line"
 ```
 
-## Image fixtures (116)
+## Image fixtures (117)
 
 `describe("rule:missing-alt-text")`
 
@@ -391,6 +396,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - "fixes only the whitespace-only alt when adjacent images share a literal destination"
 - "preserves an absolute image source and title when fixing whitespace-only alt text"
 - "autofixes Unicode whitespace-only alt text without changing a Unicode source or CRLF"
+- [table] "fixes whitespace-only alt text and preserves a source with a wrapped title (%j)"
 - [table] "autofixes whitespace-only alt text that spans a line break (%j) and keeps the source on its own line"
 - [table] "replaces a whitespace-only description in a blockquote with the placeholder and keeps the titled source (%s)"
 - [table] "fixes the documented example's empty and whitespace-only descriptions, keeping both sources (%j)"

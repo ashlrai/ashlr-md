@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, mkdir, writeFile, readFile, cp, rm, symlink } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, cp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { tmpDir } from '../test-kit.mjs';
 import { blocks, launchedDirectly, regenerate, root, run, sources } from './sync.mjs';
 
 const expected = {
@@ -51,12 +52,11 @@ async function aliasDirectory(target, link) {
 }
 
 test('direct launch canonicalizes both the invoked path and this module', async (t) => {
-  const directory = await mkdtemp(resolve(tmpdir(), 'md-release-freshness-'));
+  const directory = tmpDir('md-release-freshness-', t);
   const realDir = resolve(directory, 'real');
   const via = resolve(directory, 'via');
   t.after(async () => {
     await rm(via, { recursive: true, force: true });
-    await rm(directory, { recursive: true, force: true });
   });
   await mkdir(realDir);
   const target = resolve(realDir, 'target.mjs');
@@ -73,8 +73,7 @@ test('direct launch canonicalizes both the invoked path and this module', async 
 });
 
 async function fixture(t) {
-  const directory = await mkdtemp(resolve(tmpdir(), 'md-release-freshness-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = tmpDir('md-release-freshness-', t);
   for (const path of ['src-tauri', 'docs/nested', 'samples', 'landing', 'scripts/freshness']) {
     await mkdir(resolve(directory, path), { recursive: true });
   }

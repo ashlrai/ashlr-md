@@ -176,7 +176,7 @@ fn saved_review(id: &str, r: &ReviewRecord, now: u64) -> Option<crate::review_st
 /// can report it while the app is closed. Best effort: a failure is logged,
 /// never surfaced to the reviewer.
 fn persist_review(id: &str, r: &ReviewRecord, now: u64) {
-    let (Some(saved), Some(dir)) = (saved_review(id, r, now), crate::review_store::reviews_dir())
+    let (Some(saved), Some(dir)) = (saved_review(id, r, now), crate::mdopener_dir::reviews_dir())
     else {
         return;
     };
@@ -780,7 +780,7 @@ pub fn mcp_persist_session(
 fn generate_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
     getrandom::getrandom(&mut bytes).map_err(|e| {
-        format!("Could not generate the IPC token ({e}): the system random source failed")
+        format!("Could not generate the IPC token ({e}): the system random source failed. Agents cannot reach Ashlr MD until it starts; quit and reopen the app, and restart your Mac if it happens again")
     })?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
@@ -839,7 +839,7 @@ fn ipc_start_failed(why: &str) -> String {
 fn start_server(app: AppHandle) -> Result<u16, String> {
     // Bind to any free loopback port.
     let server =
-        Server::http("127.0.0.1:0").map_err(|e| format!("Could not start the IPC server: {e}"))?;
+        Server::http("127.0.0.1:0").map_err(|e| format!("Could not start the IPC server: {e}. Agents cannot reach Ashlr MD until it starts; quit and reopen the app, and check that nothing blocks loopback connections (a firewall or VPN)"))?;
 
     let port = server
         .server_addr()
@@ -857,7 +857,7 @@ fn start_server(app: AppHandle) -> Result<u16, String> {
     std::thread::Builder::new()
         .name("mdopener-ipc".into())
         .spawn(move || run_server(server, app, bearer))
-        .map_err(|e| format!("Could not start the IPC server thread: {e}"))?;
+        .map_err(|e| format!("Could not start the IPC server thread: {e}. Agents cannot reach Ashlr MD until it starts; quit other apps to free memory, then reopen the app"))?;
 
     Ok(port)
 }
@@ -1888,95 +1888,6 @@ fn vault_truncated_note(limit: Option<usize>, scan_cut: bool, depth_cut: bool) -
     )
 }
 
-/// Apply a single exact find→replace, requiring the `find` string to appear
-/// EXACTLY once. Returns the new content, or a human-readable error explaining
-/// why the edit could not be applied unambiguously.
-///
-/// NOTE: the production `/edit` path now applies this on the FRONTEND (against the
-/// live document — see `applyUniqueEdit` in `src/mcp/applyEdit.ts`, which mirrors
-/// this exact 0/1/>1-match contract). This reference implementation is retained
-/// as the canonical spec and is exercised by the unit tests below to lock the
-/// contract the TS port must uphold.
-#[cfg_attr(not(test), allow(dead_code))]
-fn apply_unique_edit(content: &str, find: &str, replace: &str) -> Result<String, String> {
-    if find.is_empty() {
-        return Err("`find` must not be empty.".into());
-    }
-    let matches = find_matches(content, find);
-    match matches.len() {
-        0 => Err("`find` string not found in the current document. It must match the document \
-                  exactly, whitespace included (a line break matches LF or CRLF): read the live \
-                  text with get_current_content and copy `find` from it."
-            .into()),
-        1 => {
-            let (start, end) = matches[0];
-            // The replacement takes the line break of the line it starts on.
-            let line_end = content[start..]
-                .find('\n')
-                .map(|i| start + i)
-                .or_else(|| content[..start].rfind('\n'));
-            let eol = match line_end {
-                Some(i) if i > 0 && content.as_bytes()[i - 1] == b'\r' => "\r\n",
-                _ => "\n",
-            };
-            let replace = replace.replace("\r\n", "\n").replace('\n', eol);
-            Ok(format!("{}{replace}{}", &content[..start], &content[end..]))
-        }
-        n => Err(format!(
-            "`find` string is not unique ({n} matches). Include more surrounding context to disambiguate."
-        )),
-    }
-}
-
-/// The non-overlapping matches of `find` in `content`, as byte ranges: a
-/// line break in `find` (`\n` or `\r\n`) matches either in `content`, and
-/// every other character matches exactly, as `findMatches` in
-/// `src/mcp/applyEdit.ts` reads them. A match never starts between the
-/// `\r` and the `\n` of a line break.
-#[cfg_attr(not(test), allow(dead_code))]
-fn find_matches(content: &str, find: &str) -> Vec<(usize, usize)> {
-    let parts: Vec<&str> = find
-        .split('\n')
-        .map(|p| p.strip_suffix('\r').unwrap_or(p))
-        .collect();
-    // The end of a match of `parts` at `at`, if one starts there.
-    let match_at = |at: usize| -> Option<usize> {
-        let mut i = at;
-        for (k, part) in parts.iter().enumerate() {
-            if !content[i..].starts_with(part) {
-                return None;
-            }
-            i += part.len();
-            if k + 1 < parts.len() {
-                if content[i..].starts_with("\r\n") {
-                    i += 2;
-                } else if content[i..].starts_with('\n') {
-                    i += 1;
-                } else {
-                    return None;
-                }
-            }
-        }
-        Some(i)
-    };
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at <= content.len() {
-        if !content.is_char_boundary(at) {
-            at += 1;
-            continue;
-        }
-        match match_at(at) {
-            Some(end) if end > at => {
-                out.push((at, end));
-                at = end;
-            }
-            _ => at += 1,
-        }
-    }
-    out
-}
-
 /// How long the IPC worker thread parks waiting for the frontend to apply an
 /// edit and report back via `mcp_edit_result`. Generous: the frontend work
 /// (find/replace, `setContent`, and an optional save) is sub-millisecond, but the
@@ -2162,8 +2073,8 @@ fn handle_edit(mut req: Request, app: &AppHandle) {
     };
 
     // Guard the cheap, server-knowable failures up front so we don't bother the
-    // frontend (or burn a round-trip) on them. An empty `find` is always invalid;
-    // this also matches `apply_unique_edit`'s contract exactly.
+    // frontend (or burn a round-trip) on them. An empty `find` is always invalid,
+    // as `applyUniqueEdit` in `src/mcp/applyEdit.ts` also refuses it.
     if body.find.is_empty() {
         return send_json(
             req,
@@ -2636,7 +2547,7 @@ fn read_json_from<T: serde::de::DeserializeOwned>(
 #[cfg(test)]
 mod tests {
     use super::{
-        add_unread, annotation_tasks, app_export_path, apply_unique_edit, parse_tasks,
+        add_unread, annotation_tasks, app_export_path, parse_tasks,
         review_timeout, same_path, search_body, searchable_documents, stream_edit_apply_refusal,
         stream_edit_refusal, InflightEdit, StreamEditApplyOutcome, StreamEditPreviewOutcome,
         EDIT_SLOTS, EXPORT_SLOTS, MAX_INFLIGHT_EDITS, SEARCH_UNREAD_LISTED,
@@ -2916,70 +2827,6 @@ mod tests {
         );
         drop(exports);
         assert_eq!(EXPORT_SLOTS.inflight.load(Ordering::Acquire), 0);
-    }
-
-    #[test]
-    fn edit_replaces_a_unique_match() {
-        let doc = "# Title\n\nHello world.\n";
-        assert_eq!(
-            apply_unique_edit(doc, "Hello world.", "Hello there.").unwrap(),
-            "# Title\n\nHello there.\n"
-        );
-    }
-
-    #[test]
-    fn edit_errors_when_find_is_missing() {
-        let err = apply_unique_edit("abc", "xyz", "q").unwrap_err();
-        assert!(err.contains("not found"), "got: {err}");
-    }
-
-    #[test]
-    fn edit_errors_when_find_is_not_unique() {
-        // "the" appears twice — must refuse rather than guess.
-        let err = apply_unique_edit("the cat sat on the mat", "the", "a").unwrap_err();
-        assert!(err.contains("not unique"), "got: {err}");
-        assert!(err.contains('2'), "should report the match count: {err}");
-    }
-
-    #[test]
-    fn edit_matches_line_breaks_either_way() {
-        // An LF `find` matches a CRLF document, and the replacement takes
-        // CRLF there; it used to be "not found".
-        let doc = "\u{feff}# T\r\n\r\nOne\r\nTwo\r\n";
-        assert_eq!(
-            apply_unique_edit(doc, "One\nTwo", "Uno\nDos\nTres").unwrap(),
-            "\u{feff}# T\r\n\r\nUno\r\nDos\r\nTres\r\n"
-        );
-        assert_eq!(
-            apply_unique_edit("a\nb\n", "a\r\nb", "x\r\ny").unwrap(),
-            "x\ny\n"
-        );
-        let err = apply_unique_edit("a\r\nb a\nb", "a\nb", "q").unwrap_err();
-        assert!(err.contains("(2 matches)"), "got: {err}");
-        assert_eq!(
-            apply_unique_edit("a\r\nb\r\n", "\nb", "\nc").unwrap(),
-            "a\r\nc\r\n"
-        );
-        let mixed = "lf one\nlf two\ncr one\r\ncr two\r\n";
-        assert_eq!(
-            apply_unique_edit(mixed, "cr one\ncr", "x\ny").unwrap(),
-            "lf one\nlf two\nx\r\ny two\r\n"
-        );
-    }
-
-    #[test]
-    fn edit_rejects_empty_find() {
-        assert!(apply_unique_edit("anything", "", "x").is_err());
-    }
-
-    #[test]
-    fn edit_replaces_only_the_first_when_unique() {
-        // A multi-line unique anchor replaced cleanly.
-        let doc = "line one\nUNIQUE ANCHOR\nline three";
-        assert_eq!(
-            apply_unique_edit(doc, "UNIQUE ANCHOR", "replaced").unwrap(),
-            "line one\nreplaced\nline three"
-        );
     }
 
     /// Helper: extract (text, checked) pairs for terse assertions.

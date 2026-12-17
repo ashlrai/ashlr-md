@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { REPO_ROOT, tmpDir } from './test-kit.mjs';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = REPO_ROOT;
 
 test('the root lockfile uses the format supported by the guardian on Bun 1.1.42', () => {
   const lock = readFileSync(join(root, 'bun.lock'), 'utf8');
@@ -247,7 +246,7 @@ test('PowerShell setup and install errors name the fix', () => {
 });
 
 test('rustc 1.85.1 without rustup is refused before cargo', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ashlr-rustc-'));
+  const dir = tmpDir('ashlr-rustc-');
   const bin = join(dir, 'bin');
   spawnSync('mkdir', ['-p', bin]);
   writeFileSync(join(bin, 'rustc'), '#!/bin/sh\necho "rustc 1.85.1 (fake)"\n');
@@ -273,7 +272,7 @@ test('rustc 1.85.1 without rustup is refused before cargo', () => {
 
 for (const missing of ['cargo', 'cargo-clippy', 'rustfmt', '']) {
   test(missing ? `rustup installs the pin when ${missing} is missing` : 'rustup reuses a complete pin', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ashlr-rustup-'));
+    const dir = tmpDir('ashlr-rustup-');
     const bin = join(dir, 'bin');
     const log = join(dir, 'rustup.log');
     spawnSync('mkdir', ['-p', bin]);
@@ -313,7 +312,7 @@ for (const missing of ['cargo', 'cargo-clippy', 'rustfmt', '']) {
 }
 
 test('a compiler at the crate floor is accepted when rustup is absent', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ashlr-floor-'));
+  const dir = tmpDir('ashlr-floor-');
   const bin = join(dir, 'bin');
   spawnSync('mkdir', ['-p', bin]);
   writeFileSync(join(bin, 'rustc'), '#!/bin/sh\necho "rustc 1.90.0 (fake)"\n');

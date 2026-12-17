@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { annotation, firstFailure, main } from './suite-failure.mjs';
+import { tmpDir } from '../test-kit.mjs';
 
 test('the first failed test keeps file and line', () => {
   const diag = firstFailure({
@@ -23,7 +23,7 @@ test('the first failed test keeps file and line', () => {
 });
 
 test('a missing report is one annotation, not a dump', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'suite-fail-'));
+  const dir = tmpDir('suite-fail-');
   const summary = join(dir, 'summary.md');
   writeFileSync(summary, '');
   let written = '';
