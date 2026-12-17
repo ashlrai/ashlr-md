@@ -33314,7 +33314,7 @@ describe("autofix preserves populated link and image descriptions", () => {
 
 describe("rule:missing-alt-text empty alt text inside a blockquote", () => {
   it.each(["\n", "\r\n"])(
-    "describes a linked image and preserves the blockquote marker and link target (%j)",
+    "fixes a linked image in a blockquote and stays unchanged on a second pass (%j)",
     (newline) => {
       const doc = `> [![](chart.png)](./report.md)${newline}> See the full report.${newline}`;
       const expected = `> [![TODO: describe image](chart.png)](./report.md)${newline}> See the full report.${newline}`;
@@ -33325,7 +33325,10 @@ describe("rule:missing-alt-text empty alt text inside a blockquote", () => {
       expect(applyFix(doc, violations[0])).toBe(expected);
       const fixed = applyAllFixes(doc, violations);
       expect(fixed).toBe(expected);
-      expect(lintDocument(fixed, { rules })).toEqual([]);
+      const remaining = lintDocument(fixed, { rules });
+      expect(remaining).toEqual([]);
+      const fixedAgain = applyAllFixes(fixed, remaining);
+      expect(fixedAgain).toBe(fixed);
     },
   );
 
