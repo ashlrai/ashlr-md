@@ -33879,6 +33879,37 @@ describe("missing image alt text in a nested task list", () => {
     expect(applyAllFixes(doc, violations)).toBe(expected);
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
+
+  it.each([
+    "\n",
+    "\r\n",
+  ])("fixes a broken link and missing image description in one nested task (%j)", (nl) => {
+    const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+    const doc = [
+      "1. Report",
+      "   - [ ] Compare [draft](?) with ![](images/chart.png).",
+      "   - [x] Read [guide](./guide.md).",
+      "",
+    ].join(nl);
+    const expected = [
+      "1. Report",
+      "   - [ ] Compare [draft](TODO) with ![TODO: describe image](images/chart.png).",
+      "   - [x] Read [guide](./guide.md).",
+      "",
+    ].join(nl);
+
+    const violations = lintDocument(doc, { rules });
+    expect(violations.map(({ ruleId }) => ruleId).sort()).toEqual([
+      "invalid-link-target",
+      "missing-alt-text",
+    ]);
+    const once = applyAllFixes(doc, violations);
+    expect(once).toBe(expected);
+
+    const remaining = lintDocument(once, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(once, remaining)).toBe(once);
+  });
 });
 
 describe("missing image alt text at the start of a paragraph", () => {
