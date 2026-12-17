@@ -173,6 +173,22 @@ describe("missing image alt text followed by punctuation", () => {
 });
 
 describe("invalid link at the start of a document", () => {
+  it.each(["\n", "\r\n"])("fixes only the first-line link before a matching code example (%j)", (nl) => {
+    const link = "[draft](?)";
+    const prefix = "Read the café notes in ";
+    const remainder = ` before editing.${nl}Copy \`${link}\` as an example.${nl}See [draft](./draft.md) for context.`;
+    const doc = `${prefix}${link}${remainder}`;
+    const expected = `${prefix}[draft](TODO)${remainder}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range?.from).toMatchObject({ line: 1, offset: prefix.length });
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"])("replaces the href and preserves the complete remainder (%j)", (nl) => {
     const remainder = [
       " Continue reading café 🚀.",
