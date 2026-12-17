@@ -3232,6 +3232,7 @@ describe("autofix: whitespace-only image description", () => {
     ["mixed spaces and tabs", " \t  \t "],
     ["vertical tab and form feed", "\v\f"],
     ["a non-breaking space", "\u00a0"],
+    ["a medium mathematical space", "\u205f"],
     ["an ideographic space", "\u3000"],
     ["a byte order mark", "\ufeff"],
     ["a line break inside the brackets", " \n "],
