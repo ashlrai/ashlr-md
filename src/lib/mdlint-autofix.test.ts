@@ -29966,6 +29966,19 @@ describe("autofix: invalid link surrounded by mixed-script Unicode prose", () =>
     expect(applyFix(doc, violations[0])).toBe(fixed);
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
+
+  it("preserves bidi isolation and narrow no-break spaces in prose", () => {
+    const before = "اقرأ 📖\u202f\u2066"; // Start a left-to-right isolate for the link.
+    const after = "\u2069\u202fثم تابع القراءة."; // End the isolate and resume RTL prose.
+    const doc = `${before}[cafe\u0301](\u202f)${after}`;
+    const expected = `${before}[cafe\u0301](TODO)${after}`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
 });
 
 
