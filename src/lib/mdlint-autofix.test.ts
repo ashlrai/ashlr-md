@@ -14905,23 +14905,35 @@ describe("chained violations and multi-line fixes", () => {
     "```",
     "~~~",
   ])("preserves link and image examples inside a %s fence", (fence) => {
+    const example = "[draft]() and ![](diagram.png)";
     const code = [
       `${fence}markdown`,
+      example,
       "[example]() and [anchor](#)",
       "![](example.png) and ![   ](other.jpg)",
       fence,
     ].join("\n");
-    const doc = `Before [link]().\n\n${code}\n\nAfter ![](image.png).\n`;
     const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+
+    const fencedOnly = `${code}\n`;
+    const fencedViolations = lintDocument(fencedOnly, { rules });
+    expect(fencedViolations).toEqual([]);
+    expect(applyAllFixes(fencedOnly, fencedViolations)).toBe(fencedOnly);
+
+    const doc = `${code}\n\nSee ${example}.\n`;
     const violations = lintDocument(doc, { rules });
-    expect(violations.map((violation) => violation.ruleId).sort()).toEqual([
+    expect(violations.map((violation) => violation.ruleId)).toEqual([
       "invalid-link-target",
       "missing-alt-text",
+    ]);
+    expect(violations.map((violation) => violation.range?.from.offset)).toEqual([
+      doc.lastIndexOf("[draft]()"),
+      doc.lastIndexOf("![](diagram.png)"),
     ]);
 
     const fixed = applyAllFixes(doc, violations);
     expect(fixed).toBe(
-      `Before [link](TODO).\n\n${code}\n\nAfter ![TODO: describe image](image.png).\n`,
+      `${code}\n\nSee [draft](TODO) and ![TODO: describe image](diagram.png).\n`,
     );
     expect(lintDocument(fixed, { rules })).toHaveLength(0);
   });
