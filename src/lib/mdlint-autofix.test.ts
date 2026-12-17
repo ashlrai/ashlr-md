@@ -481,6 +481,24 @@ describe("valid link followed by bare [sic]", () => {
 });
 
 describe("broken link followed by plain prose", () => {
+  it("fixes a link immediately after multibyte text and preserves an identical code example", () => {
+    const link = "[draft](#)";
+    const prefix = `Example: \`${link}\`. Cafe\u0301 東京🚀`;
+    const suffix = ", then continue.\n";
+    const doc = `${prefix}${link}${suffix}`;
+    const expected = `${prefix}[draft](TODO)${suffix}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect(from.offset).toBe(prefix.length);
+    expect(doc.slice(from.offset, to.offset)).toBe(link);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each(["\n", "\r\n"])('fixes a link while preserving bare [sic] on either side (%j)', (newline) => {
     const doc = `Quoted [sic], see [draft](#), then [sic] again.${newline}`;
     const expected = `Quoted [sic], see [draft](TODO), then [sic] again.${newline}`;
