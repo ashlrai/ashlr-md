@@ -7855,6 +7855,24 @@ describe("rule:invalid-link-target", () => {
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
 
+  it.each(["\n", "\r\n"])(
+    "preserves a reference-style image after an invalid link whose text matches the image reference (%j)",
+    (nl) => {
+      const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+      const image = "![Revenue chart][chart]";
+      const definition = '[chart]: <images/revenue chart.png?v=2#q4> "Quarterly revenue"';
+      const doc = [`See [chart](?) ${image}.`, "", definition, ""].join(nl);
+      const expected = [`See [chart](TODO) ${image}.`, "", definition, ""].join(nl);
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
+
   it.each([
     "\n",
     "\r\n",
