@@ -8,6 +8,7 @@
 // resolve by that id in the document's own body (anchorElement).
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CloseIcon } from "./closeIcons";
 import "../styles/outline.css";
 import { anchorElement } from "../lib/docLinks";
 import { formatShortcut } from "../lib/keymap";
@@ -26,19 +27,6 @@ import { useUiStore } from "../store/uiStore";
 
 /** Per-depth indent step (px) for the heading tree. */
 const INDENT_STEP = 12;
-
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M4 4l8 8M12 4l-8 8"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 /**
  * The rendered heading with id `slug` in the open document's body, not one
