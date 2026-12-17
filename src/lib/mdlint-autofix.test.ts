@@ -4818,6 +4818,24 @@ describe("autofix: undescribed image inside a list item", () => {
 // ─── 2. Rule: invalid-link-target ────────────────────────────────────────────
 
 describe("rule:invalid-link-target", () => {
+  it.each([
+    "\n",
+    "\r\n",
+  ])("fixes the link in a final table row without adding a newline (%j)", (newline) => {
+    const header = ["| Example | Link |", "| --- | --- |"].join(newline);
+    const prefix = `${header}${newline}| \`[draft](#)\` | `;
+    const doc = `${prefix}[draft](#)`;
+    const expected = `${prefix}[draft](TODO)`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("preserves Unicode separators in prose around an invalid link", () => {
     const before = "Café\u2028𠮷野「";
     const after = "」\u2029ثم تابع.";
