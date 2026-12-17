@@ -74,7 +74,7 @@ export function handleExportPayload(): Promise<UnlistenFn> {
         const errStr = errorText(err);
         // A failed write was toasted by the export already.
         if (!(err instanceof ShownExportError))
-          toast.error(`MCP export failed: ${errStr}`);
+          toast.error(`Export requested by an agent failed: ${errStr}`);
         await replyEditOutcome(
           "export",
           editId,

@@ -19,8 +19,6 @@ import {
 } from "./applyEdit";
 
 describe("applyUniqueEdit — exact, unique find/replace contract", () => {
-  // These mirror the Rust `apply_unique_edit` unit tests one-for-one so the two
-  // implementations stay in lockstep.
   it("replaces a unique match", () => {
     const r = applyUniqueEdit(
       "# Title\n\nHello world.\n",

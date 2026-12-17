@@ -183,7 +183,6 @@ function resetDocumentStore(patch: Partial<DocState> = {}): void {
     reloadNonce: 0,
     tabs: [],
     activeId: null,
-    pendingOps: [],
     ...patch,
   });
 }

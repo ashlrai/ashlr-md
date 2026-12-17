@@ -108,6 +108,25 @@ describe("WYSIWYG editor: the table menu", () => {
     expect(menuButton("Insert row below")).toBeDefined();
   });
 
+  it("opens the cell toolbar from a text node and dismisses it on an outside click", async () => {
+    const v = await mount(TABLE_DOC);
+    await openMenuAt(v, "a");
+    const walker = document.createTreeWalker(v.dom, NodeFilter.SHOW_TEXT);
+    let text = walker.nextNode();
+    while (text && text.textContent !== "a") text = walker.nextNode();
+    if (!text) throw new Error("Missing header cell text");
+
+    await act(async () => {
+      text.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    expect(host.querySelector(".table-cell-toolbar")).not.toBeNull();
+
+    await act(async () => {
+      document.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(host.querySelector(".table-cell-toolbar")).toBeNull();
+  });
+
   it("keeps the menu's change when the user types afterwards", async () => {
     // The menu gave its result to the document store only: the editor kept
     // the old table, and the next typed edit wrote it back over the change.

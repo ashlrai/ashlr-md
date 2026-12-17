@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
 
+import { DOC_TYPE_TYPING_DELAY_MS } from "../../lib/docTypeSync";
 import { useDocumentStore } from "../../store/documentStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { StatusBar } from "./StatusBar";
@@ -34,6 +35,21 @@ async function items(
     useSettingsStore.setState({ theme });
     useDocumentStore.setState({ content: "", isDirty: false, ...doc });
     root.render(createElement(StatusBar));
+  });
+  return [...host.querySelectorAll(".status-item")].map((el) => el.textContent ?? "");
+}
+
+/** Let the typing pause after an edit to the same document run out. */
+async function settle() {
+  await act(async () => {
+    await new Promise((done) => setTimeout(done, DOC_TYPE_TYPING_DELAY_MS + 50));
+  });
+}
+
+/** The bar's items after typing `content` into the open document. */
+async function typed(content: string): Promise<string[]> {
+  await act(async () => {
+    useDocumentStore.setState({ content, isDirty: true });
   });
   return [...host.querySelectorAll(".status-item")].map((el) => el.textContent ?? "");
 }
@@ -96,8 +112,32 @@ describe("status bar", () => {
     const content = "# Plan\n\n- [x] one\n- [ ] two\n- [X] three\n";
     const withTasks = await items({ path: "/plan.md", content });
     expect(withTasks).toContain("2 / 3 tasks");
-    const without = await items({ path: "/plan.md", content: "# Plan\n\n- one\n" });
-    expect(without.some((t) => t.includes("tasks"))).toBe(false);
+    // The same document edited: counted again after the typing pause.
+    await items({ path: "/plan.md", content: "# Plan\n\n- one\n" });
+    await settle();
+    const without = [...host.querySelectorAll(".status-item")].map(
+      (el) => el.textContent,
+    );
+    expect(without.some((t) => t?.includes("tasks"))).toBe(false);
+  });
+
+  it("counts again after a pause in typing, not on every keystroke", async () => {
+    await items({ path: "/a.md", content: "one two\n" });
+    expect((await typed("one two three\n"))[0]).toBe("2 words");
+    expect((await typed("one two three four\n"))[0]).toBe("2 words");
+    await settle();
+    expect(host.querySelector(".status-item")?.textContent).toBe("4 words");
+  });
+
+  it("counts a different document or tab at once", async () => {
+    await items({ path: "/a.md", content: "one two\n" });
+    expect((await items({ path: "/b.md", content: "one two three\n" }))[0]).toBe(
+      "3 words",
+    );
+    await act(async () => {
+      useDocumentStore.setState({ activeId: "tab-2", content: "solo\n" });
+    });
+    expect(host.querySelector(".status-item")?.textContent).toBe("1 word");
   });
 
   it("says 1 task when the checklist has one item", async () => {

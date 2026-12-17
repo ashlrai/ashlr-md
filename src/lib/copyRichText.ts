@@ -41,7 +41,6 @@ import themesCss from "../styles/themes.css?raw";
 import { errorText } from "./errorText";
 import { escapeHtml } from "./escapeHtml";
 import {
-  buildStandaloneHtml,
   cloneWithoutInjectedChrome,
   DEFAULT_EXPORT_LANG,
   exportLang,
@@ -95,29 +94,16 @@ export function buildRichTextHtml(bodyInnerHtml: string, lang?: string): string 
 }
 
 /**
- * Read the rendered document body's inner HTML, preferring the live
- * `.markdown-body` element. Falls back to generating export HTML and pulling the
- * `.reading-surface` body out of it (covers the rare case where the element
- * isn't mounted yet). Returns an empty string when neither source yields markup.
+ * The rendered document body's inner HTML, from the live `.markdown-body`
+ * element, or an empty string when the read view is not mounted. (It used to
+ * fall back to the export pipeline, which reads the same element and throws
+ * without it, so the fallback never produced anything.)
  */
 function captureRenderedBodyHtml(): string {
   const el = document.querySelector(".markdown-body");
   // Strip injected chrome (the review card) so the clipboard gets the document,
-  // not Ashlr's rendering overlay. The fallback below routes through
-  // buildStandaloneHtml → captureMarkdownBody, which already strips it.
-  if (el) return cloneWithoutInjectedChrome(el).innerHTML;
-
-  // Fallback: reuse the export pipeline, then extract just the rendered body.
-  try {
-    const standalone = buildStandaloneHtml("document");
-    const parsed = new DOMParser().parseFromString(standalone, "text/html");
-    const body =
-      parsed.querySelector(".markdown-body") ??
-      parsed.querySelector(".reading-surface");
-    return body?.innerHTML ?? "";
-  } catch {
-    return "";
-  }
+  // not Ashlr's rendering overlay.
+  return el ? cloneWithoutInjectedChrome(el).innerHTML : "";
 }
 
 /**

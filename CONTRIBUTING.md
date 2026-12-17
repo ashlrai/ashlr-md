@@ -27,34 +27,28 @@ People and agents use the same pull request flow. Have your agent read
    secrets: both diff secret scans fail closed. Keep an agent's working
    notes out of the commit too; `.gitignore` skips a `task_plan.md` or
    `notes.md` at the repository root.
-3. Run the gates your change needs before pushing:
+3. Run the local CI gate before pushing:
 
    ```bash
    scripts/ci-local.sh upstream/main
    ```
 
-   It classifies the diff with `scripts/ci/select.mjs`, which maps changed
-   paths to the JS and Rust gates. It always runs typecheck, Biome, the crypto policy, version sync, doc links
-   and the conflict and selector tests; it adds Vitest on changed files when
-   the frontend changed, and `cargo clippy` plus `cargo test` on the affected
-   crates when Rust changed (defaulting `TAURI_CONFIG='{"bundle":{"resources":null}}'`
-   so fresh checkouts pass without pre-built sidecars). The default base is `origin/main`, which in a
-   fork clone is your fork, so pass `upstream/main`.
+   It runs every blocking step of the required `fast` CI job (typecheck,
+   Biome, the CI gate and setup regression tests, the dependency plan parser
+   tests, `bun run test:unit`, npm script paths, doc links, version sync,
+   workflow run-block syntax and the crypto policy), the conflict tests, and
+   the secret-shape diff scan (`.github/tests/secret-shape/scrub.pl`). It also
+   classifies the diff with `scripts/ci/select.mjs` and adds Vitest on changed
+   files when the frontend changed, plus `cargo clippy` and `cargo test` on
+   the affected crates when Rust changed (defaulting
+   `TAURI_CONFIG='{"bundle":{"resources":null}}'` so fresh checkouts pass
+   without pre-built sidecars). The default base is `origin/main`, which in a
+   fork clone is your fork, so pass `upstream/main` (or `HEAD` to check
+   uncommitted changes).
 
-   `ci-local.sh` skips five steps that the required check's fast job runs.
-   They take seconds, so run them before you push:
-
-   ```bash
-   bun run test:unit
-   node --test scripts/ci/*.test.mjs scripts/setup.test.mjs
-   python3 scripts/test-apt-dependency-plan.py && python3 scripts/test-apt-https-sources.py && python3 scripts/test-prefetch-tauri-bundler-tools.py && python3 scripts/ci/apt-budget.test.py
-   node --test scripts/package-scripts.test.mjs
-   bun run check:workflow-bash
-   ```
-
-   `bun run test:unit` matters even for docs: its punctuation test fails on
-   an em or en dash in the top-level Markdown, `docs/`, `integrations/`,
-   `samples/` and the landing page, as well as in UI strings.
+   Note that `bun run test:unit` matters even for docs: its punctuation test
+   fails on an em or en dash in the top-level Markdown, `docs/`,
+   `integrations/`, `samples/` and the landing page, as well as in UI strings.
 
    For a docs-only change, `bun run check:doc-links` and `bun run doclive:check`
    cover links and doc claims. After editing `docs/AGENTS.md`, also run
@@ -79,7 +73,7 @@ People and agents use the same pull request flow. Have your agent read
 
    | Doc | Test that reads it |
    |---|---|
-   | `README.md`, `ROADMAP.md`, `docs/AGENTS.md`, `docs/INSTALL.md`, `docs/PHANTOM.md`, `docs/RELEASING.md`, `docs/SHORTCUTS.md`, `landing/index.html`, `samples/showcase.md`, `integrations/obsidian/README.md`, `integrations/vscode/README.md` | `src/docFacts.test.ts` |
+   | `README.md`, `ROADMAP.md`, `docs/AGENTS.md`, `docs/EXAMPLES.md`, `docs/INSTALL.md`, `docs/PHANTOM.md`, `docs/RELEASING.md`, `docs/SHORTCUTS.md`, `landing/index.html`, `samples/showcase.md`, `integrations/obsidian/README.md`, `integrations/vscode/README.md` | `src/docFacts.test.ts` |
    | `README.md`, `docs/local-ai.md` | `src/ai/noProviderWording.test.ts` |
    | `llms.txt`, `landing/llms.txt` | `src/lib/llms-file.test.ts`, `test/llms/links.test.ts` (and `scripts/llms-txt.test.mjs`, above) |
    | `docs/mdlint-autofix-fixture-index.md` | `src/lib/mdlint-autofix-fixture-index.test.ts` |
@@ -100,17 +94,10 @@ People and agents use the same pull request flow. Have your agent read
    `integration.rs` also reads `docs/AGENTS.md`; `ci-local.sh` already runs
    the Rust tests when that file changes.
 
-   `ci-local.sh` does not run the two diff secret scans, and both block the
-   required check. Run the secret-shape scan the way CI does; it prints only a
-   count, never the matched value, and exits non-zero on a hit:
-
-   ```bash
-   git diff --text --no-color --no-ext-diff --no-textconv "$(git merge-base upstream/main HEAD)" \
-     | perl .github/tests/secret-shape/scrub.pl --check --allow-fixtures
-   ```
-
-   With [Gitleaks](https://github.com/gitleaks/gitleaks) installed (CI pins
-   8.30.0 and ignores any repository Gitleaks config), scan your commits:
+   `ci-local.sh` runs the secret-shape diff scan, but not Gitleaks (which
+   requires a separate binary and also blocks the required check). With
+   [Gitleaks](https://github.com/gitleaks/gitleaks) installed (CI pins 8.30.0
+   and ignores any repository Gitleaks config), scan your commits:
    `gitleaks git . --log-opts="upstream/main..HEAD" --redact`.
 
 4. Push your branch to your fork and open a pull request against `main`. Fill
@@ -218,26 +205,28 @@ python3 scripts/test-publish-verified-release.py  # release publisher (no CI job
 bunx vite build          # production frontend build
 HOME=$(mktemp -d) bun run bench:render  # render benchmark (see bench/README.md); not part of CI
 bun audit                # known-vuln JS deps (advisory)
-cargo audit              # known-vuln Rust deps (advisory; cargo install cargo-audit)
+cargo audit --file src-tauri/Cargo.lock  # known-vuln Rust deps (advisory; cargo install cargo-audit)
 ```
 
 Run `bunx biome check --write src` to auto-fix formatting and imports. The
 `TAURI_CONFIG` override above skips `tauri-build`'s `bundle.resources` check so
 the workspace commands work on a fresh checkout without running
 `bash scripts/build-sidecars.sh` first; omit it after building sidecars to
-verify the resource paths too.
+verify the resource paths too. On macOS, five offline lookalike-canary Rust
+tests bind `127.0.0.2`, which macOS does not alias on `lo0` by default (unlike
+Linux); add `sudo ifconfig lo0 alias 127.0.0.2 up` to run them locally, or pass
+`-- --skip lookalike --skip anthropic_is_unreachable_offline`.
 
 The pull request check runs only the fast job's subset of this list (listed
 at the end of this section), and the full suites after merge add the whole
 Vitest suite, the Rust checks, the release assembly validator tests and the
-production build. No workflow runs the
-rest, so a regression in them merges unnoticed unless you run them: the
-`scripts/llms-txt.test.mjs` half of `bun run test`, `test:select`,
-`test:conflicts`, the freshness and doclive lines,
+production build. No workflow runs the rest, so a regression in them merges
+unnoticed unless you run them: the `scripts/llms-txt.test.mjs` half of
+`bun run test`, `test:conflicts`, the freshness and doclive lines,
 `check-docs.py`, the README parity check, the two MCP setup helper tests, the
-release publisher test, and the repo guards on the second `node --test` line. `ci-local.sh` covers
-`test:select` and `test:conflicts`. Run the others when you touch what they
-check.
+release publisher test, and the repo guards on the second `node --test` line.
+`ci-local.sh` covers the entire blocking fast job, the secret-shape scan and
+`test:conflicts`. Run the others when you touch what they check.
 
 The repo guards check:
 
@@ -270,9 +259,9 @@ run `bun run docs:fixtures` to regenerate
 [docs/mdlint-autofix-fixture-index.md](./docs/mdlint-autofix-fixture-index.md).
 The index is a lookup aid, so no test fails while it lags the test file.
 
-`scripts/ci-local.sh [base-ref]` runs the gates your change needs (JS, Rust or
-both) before you push. On a pull request, `Check (Linux)` is the one required
-check. It passes only when these jobs in `.github/workflows/ci.yml` succeed:
+`scripts/ci-local.sh [base-ref]` runs every blocking step of the fast job,
+the secret-shape diff scan, and the JS/Rust gates your change needs before
+you push. On a pull request, `Check (Linux)` is the one required check. It passes only when these jobs in `.github/workflows/ci.yml` succeed:
 
 - the fast job: typecheck, Biome, the CI gate and setup regression tests, the dependency
   plan parser tests, `bun run test:unit`, npm script paths, doc links, version

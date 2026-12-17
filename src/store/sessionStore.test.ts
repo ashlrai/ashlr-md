@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { captureStorageBlob } from "../lib/test-fixtures";
 import { getStoredState } from "../test-setup";
 import { type SavedTab, useSessionStore } from "./sessionStore";
 
@@ -9,15 +10,7 @@ function reset() {
   localStorage.removeItem(STORE_KEY);
 }
 
-/** Snapshot the current localStorage blob so it can be re-planted after a
- *  setState() wipe (setState goes through persist middleware and overwrites LS). */
-function captureBlob(): () => void {
-  const raw = localStorage.getItem(STORE_KEY);
-  return () => {
-    if (raw) localStorage.setItem(STORE_KEY, raw);
-    else localStorage.removeItem(STORE_KEY);
-  };
-}
+const captureBlob = () => captureStorageBlob(STORE_KEY);
 
 /** Simulate an app reload: read the localStorage blob and restore into memory. */
 function simulateReload() {

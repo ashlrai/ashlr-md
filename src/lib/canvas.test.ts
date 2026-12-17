@@ -568,7 +568,6 @@ describe("resolveCanvasColor", () => {
     }
   });
 });
-
 // ---------------------------------------------------------------------------
 // parseCanvas — additional edge cases
 // ---------------------------------------------------------------------------
@@ -723,6 +722,10 @@ describe("canvasBounds (extended)", () => {
     expect(b.width).toBe(2000);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Multi-op batch — transaction-like semantics
+// ---------------------------------------------------------------------------
 
 describe("parseCanvas skipped report + canvasSkippedNotice", () => {
   const node = (id: string) => ({

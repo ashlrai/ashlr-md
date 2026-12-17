@@ -13,6 +13,7 @@ import {
   buildLinkMarkdown,
   buildTableMarkdown,
   isUrl,
+  normaliseUrl,
 } from "../../lib/editorShortcuts";
 import {
   inLineBreaks,
@@ -107,8 +108,10 @@ interface TableWizardState {
 // ── Smart link suggestion types ─────────────────────────────────────────────
 
 interface LinkSuggestion {
-  /** The normalised URL being suggested. */
+  /** The pasted URL, with surrounding whitespace trimmed. */
   url: string;
+  /** ProseMirror position where the pasted URL starts. */
+  pasteFrom: number;
   /** The title fetched from the page (or null while loading). */
   title: string | null;
   /** Whether the fetch is still in progress. */
@@ -138,6 +141,32 @@ interface TableToolbarAnchor {
   colIndex: number;
   /** Cursor offset for mutation dispatch. */
   cursorOffset: number;
+}
+
+const COLUMN_ALIGNMENTS: readonly ColAlignment[] = ["left", "center", "right"];
+
+function eventTargetElement({ target }: Event): Element | null {
+  if (target instanceof Element) return target;
+  return target instanceof Node ? target.parentElement : null;
+}
+
+/** Find the data row and column of the nearest table cell. */
+function cellIndicesFromTarget(target: Element | null): { row: number; col: number } {
+  let el = target;
+  while (el) {
+    if (el.tagName === "TD" || el.tagName === "TH") {
+      const row = el.closest("tr");
+      const table = el.closest("table");
+      if (row && table) {
+        const rows = Array.from(table.querySelectorAll("tr"));
+        const cells = Array.from(row.querySelectorAll("td, th"));
+        // Crepe renders the header at row 0 with no separator row in the DOM.
+        return { row: Math.max(0, rows.indexOf(row) - 1), col: cells.indexOf(el) };
+      }
+    }
+    el = el.parentElement;
+  }
+  return { row: 0, col: 0 };
 }
 
 // ── CrepeInner ─────────────────────────────────────────────────────────────────
@@ -296,34 +325,6 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
   }, []);
 
   /**
-   * Extract a best-effort [rowIndex, colIndex] from a table cell DOM element.
-   * Walks up the DOM from `target` looking for <tr>/<td>/<th> elements.
-   */
-  function cellIndicesFromTarget(target: Element | null): { row: number; col: number } {
-    let el: Element | null = target;
-    while (el) {
-      if (el.tagName === "TD" || el.tagName === "TH") {
-        const cell = el as HTMLTableCellElement;
-        const row = cell.closest("tr");
-        const table = cell.closest("table");
-        if (row && table) {
-          const rows = Array.from(table.querySelectorAll("tr"));
-          // Skip header row (index 0 is <thead> tr) → data row index
-          const rawRowIdx = rows.indexOf(row);
-          // rawRowIdx 0 = header, 1 = separator (hidden in Crepe), 2+ = data
-          // Crepe renders thead (row 0) and tbody rows (1..n); no sep row in DOM.
-          const rowIndex = Math.max(0, rawRowIdx - 1);
-          const cells = Array.from(row.querySelectorAll("td, th"));
-          const colIndex = cells.indexOf(cell);
-          return { row: rowIndex, col: colIndex };
-        }
-      }
-      el = el.parentElement;
-    }
-    return { row: 0, col: 0 };
-  }
-
-  /**
    * Apply a table edit to the current document body, show it in the
    * editor's tree, and push it to the document store. Only the store used
    * to get it: the editor kept the old table, and the next typed edit
@@ -428,8 +429,7 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
       if (offset === null) return;
 
       e.preventDefault();
-      const target = e.target as Element | null;
-      const { row, col } = cellIndicesFromTarget(target);
+      const { row, col } = cellIndicesFromTarget(eventTargetElement(e));
       setTableMenu({
         top: e.clientY,
         left: e.clientX,
@@ -488,7 +488,7 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
 
     // Double-click on a table cell opens the cell toolbar.
     const onDblClick = (e: MouseEvent) => {
-      const target = e.target as Element | null;
+      const target = eventTargetElement(e);
       if (!target) return;
       const cell = target.closest("td, th");
       if (!cell) return;
@@ -508,12 +508,10 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
 
     // Click elsewhere dismisses both menus, wizard, and link suggestion.
     const onDocClick = (e: MouseEvent) => {
-      const target = e.target as Element | null;
       if (
-        target?.closest(".table-context-menu") ||
-        target?.closest(".table-cell-toolbar") ||
-        target?.closest(".table-wizard-modal") ||
-        target?.closest(".link-suggestion-pill")
+        eventTargetElement(e)?.closest(
+          ".table-context-menu, .table-cell-toolbar, .table-wizard-modal, .link-suggestion-pill",
+        )
       )
         return;
       setTableMenu(null);
@@ -522,15 +520,15 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
       setLinkSuggestion(null);
     };
 
-    view.dom.addEventListener("contextmenu", onContextMenu as EventListener);
+    view.dom.addEventListener("contextmenu", onContextMenu);
     document.addEventListener("keydown", onKeyDown, true);
-    view.dom.addEventListener("dblclick", onDblClick as EventListener);
+    view.dom.addEventListener("dblclick", onDblClick);
     document.addEventListener("click", onDocClick, true);
 
     return () => {
-      view.dom.removeEventListener("contextmenu", onContextMenu as EventListener);
+      view.dom.removeEventListener("contextmenu", onContextMenu);
       document.removeEventListener("keydown", onKeyDown, true);
-      view.dom.removeEventListener("dblclick", onDblClick as EventListener);
+      view.dom.removeEventListener("dblclick", onDblClick);
       document.removeEventListener("click", onDocClick, true);
     };
   }, [loading, getBodyCursorOffset]);
@@ -575,10 +573,11 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
       if (isUrl(pastedText)) {
         // Let the default paste go through so the raw URL appears in the doc.
         // We'll offer to convert it afterwards.
-        const { from, to } = view.state.selection;
+        const { from } = view.state.selection;
         const coords = view.coordsAtPos(from);
         setLinkSuggestion({
           url: pastedText.trim(),
+          pasteFrom: from,
           title: null,
           loading: true,
           top: coords.top - 44,
@@ -595,19 +594,9 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
               ...prev,
               title: resolvedTitle !== "Link" ? resolvedTitle : null,
               loading: false,
-              // Store cursor range so we can replace the raw URL on accept.
-              cursorOffset: from,
-              pasteLength: to - from + pastedText.trim().length,
-            } as LinkSuggestion & { cursorOffset: number; pasteLength: number };
+            };
           });
         });
-        // Store cursor position for accept/dismiss to be able to replace text.
-        (
-          view as ProseView & { _urlPasteFrom?: number; _urlPasteText?: string }
-        )._urlPasteFrom = from;
-        (
-          view as ProseView & { _urlPasteFrom?: number; _urlPasteText?: string }
-        )._urlPasteText = pastedText.trim();
       }
     };
     view.dom.addEventListener("paste", onPaste, true);
@@ -628,7 +617,7 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
 
     /** Stamp every rendered <img> with its document-order index. */
     const stampImages = () => {
-      const imgs = view.dom.querySelectorAll<HTMLImageElement>("img");
+      const imgs = view.dom.querySelectorAll("img");
       imgs.forEach((img, i) => {
         img.setAttribute("data-image-index", String(i));
         img.setAttribute("draggable", "true");
@@ -643,30 +632,20 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
     let dragFromIndex = -1;
 
     const onDragStart = (event: DragEvent) => {
-      let el = event.target as Element | null;
-      while (el) {
-        const idx = el.getAttribute?.("data-image-index");
-        if (idx !== null && idx !== undefined) {
-          dragFromIndex = Number(idx);
-          event.dataTransfer?.setData("text/x-image-index", idx);
-          return;
-        }
-        el = el.parentElement;
-      }
+      const idx = eventTargetElement(event)
+        ?.closest("[data-image-index]")
+        ?.getAttribute("data-image-index");
+      if (idx == null) return;
+      dragFromIndex = Number(idx);
+      event.dataTransfer?.setData("text/x-image-index", idx);
     };
 
     const onDrop = (event: DragEvent) => {
       if (dragFromIndex < 0) return;
-      let el = event.target as Element | null;
-      let toIndex = -1;
-      while (el) {
-        const idx = el.getAttribute?.("data-image-index");
-        if (idx !== null && idx !== undefined) {
-          toIndex = Number(idx);
-          break;
-        }
-        el = el.parentElement;
-      }
+      const idx = eventTargetElement(event)
+        ?.closest("[data-image-index]")
+        ?.getAttribute("data-image-index");
+      const toIndex = idx == null ? -1 : Number(idx);
       if (toIndex >= 0 && toIndex !== dragFromIndex) {
         event.preventDefault();
         event.stopPropagation();
@@ -694,14 +673,14 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
       dragFromIndex = -1;
     };
 
-    view.dom.addEventListener("dragstart", onDragStart as EventListener, true);
-    view.dom.addEventListener("drop", onDrop as EventListener, true);
+    view.dom.addEventListener("dragstart", onDragStart, true);
+    view.dom.addEventListener("drop", onDrop, true);
     view.dom.addEventListener("dragend", onDragEnd);
 
     return () => {
       observer.disconnect();
-      view.dom.removeEventListener("dragstart", onDragStart as EventListener, true);
-      view.dom.removeEventListener("drop", onDrop as EventListener, true);
+      view.dom.removeEventListener("dragstart", onDragStart, true);
+      view.dom.removeEventListener("drop", onDrop, true);
       view.dom.removeEventListener("dragend", onDragEnd);
     };
   }, [loading]);
@@ -842,7 +821,7 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
             Delete col
           </button>
           <div className="table-context-menu-divider" aria-hidden="true" />
-          {(["left", "center", "right"] as ColAlignment[]).map((align) => (
+          {COLUMN_ALIGNMENTS.map((align) => (
             <button
               key={align}
               type="button"
@@ -925,7 +904,7 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
           </button>
           <div className="table-cell-toolbar-divider" aria-hidden="true" />
           {/* Alignment buttons */}
-          {(["left", "center", "right"] as ColAlignment[]).map((align) => (
+          {COLUMN_ALIGNMENTS.map((align) => (
             <button
               key={align}
               type="button"
@@ -1053,24 +1032,11 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
                 title="Accept (converts raw URL to Markdown link)"
                 onClick={() => {
                   const view = proseRef.current;
-                  if (!view || !linkSuggestion) return;
-                  const v = view as ProseView & {
-                    _urlPasteFrom?: number;
-                    _urlPasteText?: string;
-                  };
-                  const pasteFrom = v._urlPasteFrom;
-                  const rawUrl = v._urlPasteText ?? linkSuggestion.url;
-                  if (pasteFrom === undefined) {
-                    setLinkSuggestion(null);
-                    return;
-                  }
+                  if (!view) return;
+                  const { pasteFrom, url: rawUrl } = linkSuggestion;
                   const pasteTo = pasteFrom + rawUrl.length;
                   const label = linkSuggestion.title ?? "Link";
-                  // normalise to https:// if www.
-                  const norm = /^https?:\/\//i.test(rawUrl)
-                    ? rawUrl
-                    : `https://${rawUrl}`;
-                  const mdLink = `[${label}](${norm})`;
+                  const mdLink = `[${label}](${normaliseUrl(rawUrl)})`;
                   view.dispatch(view.state.tr.insertText(mdLink, pasteFrom, pasteTo));
                   setLinkSuggestion(null);
                 }}

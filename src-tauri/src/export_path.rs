@@ -29,9 +29,12 @@ pub fn checked_export_path(abs: &Path, format: &str, field: &str) -> Result<Path
              `{field}` to print to PDF."
         ));
     }
+    let allowed = export_extensions(format);
+    let sample_ext = allowed.first().copied().unwrap_or("html");
     if !abs.is_absolute() {
         return Err(format!(
-            "`{field}` '{}' must be an absolute path",
+            "`{field}` '{}' must be an absolute path so Ashlr MD knows exactly where to write. \
+             Pass a full path (for example '/tmp/export.{sample_ext}').",
             abs.display()
         ));
     }
@@ -41,10 +44,10 @@ pub fn checked_export_path(abs: &Path, format: &str, field: &str) -> Result<Path
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
-    let allowed = export_extensions(format);
     if name.starts_with('.') || !allowed.contains(&ext.as_str()) {
         return Err(format!(
-            "`{field}` '{}' must name a {format} file ({}), not a dotfile",
+            "`{field}` '{}' must name a {format} file ({}), not a dotfile. \
+             Use a filename ending in .{sample_ext} without a leading dot, then retry.",
             abs.display(),
             allowed
                 .iter()
@@ -53,19 +56,27 @@ pub fn checked_export_path(abs: &Path, format: &str, field: &str) -> Result<Path
                 .join(", ")
         ));
     }
-    let dir = abs.parent().filter(|d| !d.as_os_str().is_empty());
-    let dir = dir
+    let parent = abs.parent().filter(|d| !d.as_os_str().is_empty());
+    let dir = parent
         .and_then(|d| std::fs::canonicalize(d).ok())
         .filter(|d| d.is_dir())
         .ok_or_else(|| {
+            let create_hint = match parent {
+                Some(p) => format!("create it first (`mkdir -p '{}'`) and retry", p.display()),
+                None => "pass a path inside an existing directory and retry".to_string(),
+            };
             format!(
-                "`{field}` '{}': the directory does not exist; create it first",
+                "`{field}` '{}': the directory does not exist; {create_hint}.",
                 abs.display()
             )
         })?;
     let out = dir.join(name);
     if out.is_dir() {
-        return Err(format!("`{field}` '{}' is a directory", out.display()));
+        return Err(format!(
+            "`{field}` '{}' is a directory, not a file. Pass a file path inside it, for example '{}'.",
+            out.display(),
+            out.join(format!("export.{sample_ext}")).display()
+        ));
     }
     // A symbolic link there is refused, not followed: an html export is
     // written through a link into the file it points to, so `report.html`
@@ -73,7 +84,8 @@ pub fn checked_export_path(abs: &Path, format: &str, field: &str) -> Result<Path
     // written over the shell profile.
     if std::fs::symlink_metadata(&out).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(format!(
-            "`{field}` '{}' is a symbolic link; name the file itself",
+            "`{field}` '{}' is a symbolic link, and exports refuse to follow symlinks. \
+             Pass the real destination file path or a new filename instead.",
             out.display()
         ));
     }
@@ -104,6 +116,37 @@ mod tests {
         }
         assert!(checked_export_path(&dir.join("new.html"), "html", "output_path").is_ok());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "export PATH=x");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_path_refusals_explain_why_and_how_to_fix() {
+        let dir =
+            std::env::temp_dir().join(format!("mdopener-export-path-err-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let rel = checked_export_path(std::path::Path::new("rel.html"), "html", "output_path")
+            .unwrap_err();
+        assert!(rel.contains("must be an absolute path"), "{rel}");
+        assert!(rel.contains("/tmp/export.html"), "{rel}");
+
+        let bad_ext =
+            checked_export_path(&dir.join("notes.md"), "docx", "output_path").unwrap_err();
+        assert!(bad_ext.contains("ending in .docx"), "{bad_ext}");
+
+        let missing_dir = dir.join("missing-sub").join("out.epub");
+        let miss = checked_export_path(&missing_dir, "epub", "output_path").unwrap_err();
+        assert!(miss.contains("mkdir -p"), "{miss}");
+
+        let sub = dir.join("subdir.html");
+        std::fs::create_dir(&sub).unwrap();
+        let is_dir = checked_export_path(&sub, "html", "output_path").unwrap_err();
+        assert!(
+            is_dir.contains("is a directory") && is_dir.contains("export.html"),
+            "{is_dir}"
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

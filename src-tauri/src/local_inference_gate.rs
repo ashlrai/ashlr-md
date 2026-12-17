@@ -209,7 +209,10 @@ pub fn parse_local_inference(
         return Ok(None);
     };
     let Some(obj) = v.as_object() else {
-        return Err("localInference: must be an object".into());
+        return Err(
+            "localInference: must be a JSON object in ~/.ashlr/config.json; run `mdopener-mcp setup --local` to print a valid block."
+                .into(),
+        );
     };
     let Some(provider) = obj
         .get("provider")
@@ -217,19 +220,27 @@ pub fn parse_local_inference(
         .filter(|p| LOCAL_INFERENCE_PROVIDERS.contains(p))
     else {
         return Err(format!(
-            "localInference.provider: must be one of {}",
+            "localInference.provider: must be one of {} in ~/.ashlr/config.json; run `mdopener-mcp setup --local` to print a valid block.",
             LOCAL_INFERENCE_PROVIDERS.join(", ")
         ));
     };
     let allow_remote = match obj.get("allowRemote") {
         None => false,
         Some(Value::Bool(b)) => *b,
-        Some(_) => return Err("localInference.allowRemote: must be a boolean".into()),
+        Some(_) => {
+            return Err(
+                "localInference.allowRemote: must be a boolean (true or false) in ~/.ashlr/config.json."
+                    .into(),
+            )
+        }
     };
     let offline = match obj.get("offline") {
         None => false,
         Some(Value::Bool(b)) => *b,
-        Some(_) => return Err("localInference.offline: must be a boolean".into()),
+        Some(_) => return Err(
+            "localInference.offline: must be a boolean (true or false) in ~/.ashlr/config.json."
+                .into(),
+        ),
     };
     // Offline wins over allowRemote: only loopback is ever allowed.
     let allow_remote = allow_remote && !offline;
@@ -248,10 +259,16 @@ pub fn parse_local_inference(
     let model = match obj.get("models").and_then(|m| m.get("coder")) {
         None => DEFAULT_LOCAL_MODEL.to_string(),
         Some(Value::String(s)) if !s.trim().is_empty() => s.trim().to_string(),
-        Some(_) => return Err("localInference.models.coder: must be a non-empty string".into()),
+        Some(_) => {
+            return Err(format!(
+                "localInference.models.coder: must be a non-empty string in ~/.ashlr/config.json (for example \"{DEFAULT_LOCAL_MODEL}\")."
+            ))
+        }
     };
     if is_abliterated_model(&model) {
-        return Err("localInference.models.coder: abliterated models are not allowed".into());
+        return Err(format!(
+            "localInference.models.coder: abliterated models are not allowed. Choose a standard model (for example \"{DEFAULT_LOCAL_MODEL}\") in ~/.ashlr/config.json."
+        ));
     }
     Ok(Some(LocalInferenceConfig {
         provider: provider.to_string(),
@@ -317,7 +334,7 @@ pub fn ensure_offline_loopback(offline: bool, base: &str) -> Result<(), String> 
         .map(|_| ())
         .map_err(|why| {
             format!(
-                "Offline mode (localInference.offline): host refused ({why}). No request was sent."
+                "Offline mode (localInference.offline): host refused ({why}). No request was sent. Point localInference.baseUrl (or OLLAMA_HOST) at a loopback server, set \"offline\": false in ~/.ashlr/config.json, or run `mdopener-mcp setup --local`."
             )
         })
 }

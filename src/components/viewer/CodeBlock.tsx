@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { errorText } from "../../lib/errorText";
 import { highlightCode } from "../../lib/shiki";
 import { CodeActions } from "./CodeActions";
@@ -16,26 +16,22 @@ interface RunOutput {
 }
 
 export function CodeBlock({ code, lang }: CodeBlockProps) {
+  // Confirmation, highlighting and command output belong to the displayed source.
+  return <CodeBlockContent key={`${lang}:${code}`} code={code} lang={lang} />;
+}
+
+function CodeBlockContent({ code, lang }: CodeBlockProps) {
   const [html, setHtml] = useState<string | null>(null);
   const [output, setOutput] = useState<RunOutput | null>(null);
-  const isMounted = useRef(true);
 
   useEffect(() => {
-    isMounted.current = true;
     if (lang && lang !== "text") {
-      highlightCode(code, lang)
-        .then((result) => {
-          if (isMounted.current) setHtml(result);
-        })
+      void highlightCode(code, lang)
+        .then(setHtml)
         .catch(() => {
-          if (isMounted.current) setHtml(null);
+          // The plain code is already visible.
         });
-    } else {
-      setHtml(null);
     }
-    return () => {
-      isMounted.current = false;
-    };
   }, [code, lang]);
 
   // Runs only after the user confirms in CodeActions ("Run this command?").

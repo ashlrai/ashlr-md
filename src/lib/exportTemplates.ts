@@ -951,11 +951,17 @@ export function findTemplate(
  * Returns `null` when valid, or a user-visible error string.
  */
 export function validateTemplateCss(css: string): string | null {
-  if (/<\/?script/i.test(css)) return "CSS must not contain <script> tags.";
-  if (/<\/style/i.test(css)) return "CSS must not contain </style>.";
-  if (/javascript:/i.test(css)) return "CSS must not contain javascript: URIs.";
+  if (/<\/?script/i.test(css)) {
+    return "Could not save template: CSS must not contain <script> tags because exported HTML blocks inline scripts. Remove the <script> tag and click Save again.";
+  }
+  if (/<\/style/i.test(css)) {
+    return "Could not save template: CSS must not contain </style> because it closes the export style block early. Remove </style> and click Save again.";
+  }
+  if (/javascript:/i.test(css)) {
+    return "Could not save template: CSS must not contain javascript: URIs because they are blocked in exports. Remove javascript: and click Save again.";
+  }
   if (/@import\s+url\s*\(\s*['"]?https?:/i.test(css)) {
-    return "CSS must not import external URLs (keeps exports offline-ready).";
+    return "Could not save template: CSS must not import external http(s) URLs so exports stay offline-ready. Remove the @import url(...) rule or inline those styles, then click Save again.";
   }
   return null;
 }

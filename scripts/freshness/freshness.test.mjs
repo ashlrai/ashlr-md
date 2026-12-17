@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, mkdir, writeFile, readFile, cp, rm, symlink } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, cp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { tmpDir } from '../test-kit.mjs';
 import { blocks, launchedDirectly, regenerate, root, run, sources } from './sync.mjs';
 
 const expected = {
@@ -35,6 +36,12 @@ test('rejects malformed, unknown, nested and unmatched markers', () => {
   ]) assert.throws(() => regenerate(source, blocks({ publishedVersion: '0.4.0' }), 'fixture.md'), /fixture.md:/);
 });
 
+test('freshness detects nested markers even inside fenced code', () => {
+  const source = '<!-- fresh:begin version-badge -->\n```md\n<!-- fresh:begin version-table -->\n```\n<!-- fresh:end -->\n';
+  assert.throws(() => regenerate(source, { 'version-badge': 'updated' }, 'fixture.md'),
+    { message: 'fixture.md: nested freshness block' });
+});
+
 async function aliasDirectory(target, link) {
   try {
     await symlink(target, link, 'dir');
@@ -45,12 +52,11 @@ async function aliasDirectory(target, link) {
 }
 
 test('direct launch canonicalizes both the invoked path and this module', async (t) => {
-  const directory = await mkdtemp(resolve(tmpdir(), 'md-release-freshness-'));
+  const directory = tmpDir('md-release-freshness-', t);
   const realDir = resolve(directory, 'real');
   const via = resolve(directory, 'via');
   t.after(async () => {
     await rm(via, { recursive: true, force: true });
-    await rm(directory, { recursive: true, force: true });
   });
   await mkdir(realDir);
   const target = resolve(realDir, 'target.mjs');
@@ -67,12 +73,12 @@ test('direct launch canonicalizes both the invoked path and this module', async 
 });
 
 async function fixture(t) {
-  const directory = await mkdtemp(resolve(tmpdir(), 'md-release-freshness-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const directory = tmpDir('md-release-freshness-', t);
   for (const path of ['src-tauri', 'docs/nested', 'samples', 'landing', 'scripts/freshness']) {
     await mkdir(resolve(directory, path), { recursive: true });
   }
   for (const script of ['sync.mjs', 'check.mjs']) await cp(resolve(root, 'scripts/freshness', script), resolve(directory, 'scripts/freshness', script));
+  await cp(resolve(root, 'scripts/generated-blocks.mjs'), resolve(directory, 'scripts/generated-blocks.mjs'));
   for (const path of ['package.json', 'src-tauri/tauri.conf.json']) await writeFile(resolve(directory, path), JSON.stringify({ version: '0.4.0' }));
   await writeFile(resolve(directory, 'scripts/freshness/published.json'), '{"version":"0.4.0"}\n');
   await writeFile(resolve(directory, 'CHANGELOG.md'), '# Changelog\n<!-- fresh:begin version-table -->\nstale\n<!-- fresh:end -->\n\n## [0.4.0] - 2026-06-06\n');

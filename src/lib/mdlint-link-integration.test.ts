@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { applyAllFixes, applyFix, lintDocument, ruleInvalidLinkTarget } from "./mdlint";
 
 // Consolidated link-autofix regressions from the verified backlog PR heads.
-// Source mappings and preservation evidence are in BRIDGE_NOTES.md.
 
 describe("invalid-link autofix: replaying stale violations", () => {
   const rules = [ruleInvalidLinkTarget];

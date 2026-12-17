@@ -29,7 +29,7 @@ import { errorText } from "./errorText";
 import { escapeHtml } from "./escapeHtml";
 import { READ_VIEW_REQUIRED, ShownExportError } from "./exportErrors";
 import type { ExportProfileId, ExportTemplate } from "./exportTemplates";
-import { findProfile, findTemplate } from "./exportTemplates";
+import { EXPORT_PROFILES, findProfile, findTemplate } from "./exportTemplates";
 import { frontmatterText } from "./frontmatter";
 import { mathSettled } from "./math";
 import { baseName } from "./path";
@@ -633,7 +633,9 @@ async function toUint8Array(result: unknown): Promise<Uint8Array> {
   if (result instanceof ArrayBuffer) {
     return new Uint8Array(result);
   }
-  throw new TypeError("Export library returned an unsupported binary payload.");
+  throw new TypeError(
+    "Could not finish the export: the export library returned an unsupported binary payload. Retry the export, or export as HTML instead.",
+  );
 }
 
 /**
@@ -654,6 +656,7 @@ export async function exportDocx(
 ): Promise<boolean> {
   await waitForRenderedContent();
   const bodyHtml = captureMarkdownBody(); // throws if not in read view
+  const meta = exportMetadata(title);
 
   // Dynamic import so the rest of the app loads even if html-to-docx is absent.
   let HTMLtoDOCX: typeof import("html-to-docx").default;
@@ -664,7 +667,7 @@ export async function exportDocx(
     if (!fn) throw new Error("missing default export");
     HTMLtoDOCX = fn;
   } catch {
-    throw "html-to-docx is not installed. Run: bun add html-to-docx";
+    throw "Could not export to Word (.docx): html-to-docx is not installed in this build. From a source checkout run `bun install --frozen-lockfile --ignore-scripts` (or `bun add html-to-docx`), or reinstall Ashlr MD.";
   }
 
   const dest = await exportDestination(
@@ -677,7 +680,6 @@ export async function exportDocx(
   if (!dest) return false; // user cancelled — no toast
   const { path } = dest;
 
-  const meta = exportMetadata(title);
   const result: unknown = await HTMLtoDOCX(bodyHtml, null, {
     title: meta.title,
     ...(meta.author ? { creator: meta.author } : {}),
@@ -767,7 +769,9 @@ export async function exportPdf(_title: string): Promise<void> {
 
     iframe.onerror = () => {
       iframe.remove();
-      reject("Failed to create print frame.");
+      reject(
+        "Could not open the PDF print dialog: failed to create print frame. Retry from Read view, or export as HTML and print from your browser.",
+      );
     };
 
     document.body.appendChild(iframe);
@@ -777,7 +781,9 @@ export async function exportPdf(_title: string): Promise<void> {
     if (!doc) {
       iframe.onload = null;
       iframe.remove();
-      reject("Could not access print frame document.");
+      reject(
+        "Could not prepare the PDF print dialog: could not access print frame document. Retry from Read view, or export as HTML and print from your browser.",
+      );
       return;
     }
     doc.open();
@@ -966,28 +972,44 @@ export function prepareEpubImages(bodyHtml: string): {
   return { html: tpl.innerHTML, images };
 }
 
+// The generator reads images through the window's fetch. Only one image map
+// can own it at a time, since each book numbers its images from one.
+let lastImageExport = Promise.resolve();
+
 /**
  * Runs `fn` with `fetch` answering the URLs in `images` from memory. Every
  * other request goes to the real `fetch`, and it is restored afterwards.
  */
-async function withEpubImages<T>(
+function withEpubImages<T>(
   images: Map<string, Blob>,
   fn: () => Promise<T>,
 ): Promise<T> {
   if (images.size === 0) return fn();
-  const realFetch = globalThis.fetch;
-  const patchedFetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    const url =
-      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const blob = images.get(url);
-    return blob ? Promise.resolve(new Response(blob)) : realFetch(input, init);
-  };
-  globalThis.fetch = Object.assign(patchedFetch, realFetch);
-  try {
-    return await fn();
-  } finally {
-    globalThis.fetch = realFetch;
-  }
+  const result = lastImageExport.then(async () => {
+    const realFetch = globalThis.fetch;
+    const patchedFetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      const blob = images.get(url);
+      return blob ? Promise.resolve(new Response(blob)) : realFetch(input, init);
+    };
+    globalThis.fetch = Object.assign(patchedFetch, realFetch);
+    try {
+      return await fn();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+  // Report failures to this caller and let the next export start normally.
+  lastImageExport = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
 }
 
 /**
@@ -1026,6 +1048,8 @@ export async function exportEpub(
   const { html: bodyHtml, images } = prepareEpubImages(
     cloneWithoutInjectedChrome(el).innerHTML,
   );
+  const meta = exportMetadata(title);
+  const css = buildEpubThemeCss(currentTheme());
 
   let epubGen: typeof import("epub-gen-memory").default;
 
@@ -1035,16 +1059,13 @@ export async function exportEpub(
     if (!fn) throw new Error("missing default export");
     epubGen = fn;
   } catch {
-    throw "epub-gen-memory is not installed. Run: bun add epub-gen-memory";
+    throw "Could not export to EPUB: epub-gen-memory is not installed in this build. From a source checkout run `bun install --frozen-lockfile --ignore-scripts` (or `bun add epub-gen-memory`), or reinstall Ashlr MD.";
   }
 
   const dest = await exportDestination(outputPath, opts, title, "epub", "EPUB eBook");
   if (!dest) return false; // user cancelled — no toast
   const { path } = dest;
 
-  const theme = currentTheme();
-  const css = buildEpubThemeCss(theme);
-  const meta = exportMetadata(title);
   const chapters = buildEpubChapters(bodyHtml, meta.title);
 
   const result: unknown = await withEpubImages(images, () =>
@@ -1099,6 +1120,11 @@ export async function exportEpub(
  * @param title      The document's `<title>`, when given.
  * @returns          A complete, standalone HTML document string.
  */
+function unknownProfileError(profileId: string): string {
+  const valid = EXPORT_PROFILES.map((p) => p.id).join(", ");
+  return `Unknown export profile: "${profileId}". Choose one of: ${valid}.`;
+}
+
 export function buildExportHtml(
   profileId: ExportProfileId,
   content?: string,
@@ -1106,7 +1132,7 @@ export function buildExportHtml(
 ): string {
   const profile = findProfile(profileId);
   if (!profile) {
-    throw `Unknown export profile: "${profileId}"`;
+    throw unknownProfileError(profileId);
   }
 
   // Capture body HTML — either from caller or from the live DOM.
@@ -1336,7 +1362,7 @@ export async function exportWithProfile(
   title: string,
 ): Promise<boolean> {
   const profile = findProfile(profileId);
-  if (!profile) throw `Unknown export profile: "${profileId}"`;
+  if (!profile) throw unknownProfileError(profileId);
   await waitForRenderedContent();
   await fontsForMath();
 

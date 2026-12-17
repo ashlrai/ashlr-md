@@ -13,9 +13,9 @@
  *   Reject: silently discards the hunk from the UI (marks it "rejected") without
  *           touching document content — equivalent to "don't apply".
  *
- * Undo/redo: the OT op log (documentStore.opLog) records every applied hunk op.
- *   UndoHunk rebuilds the inverse operation (swap find/replace) and re-applies it
- *   via documentStore.applyOp(), maintaining the same OT convergence guarantees.
+ * Undo/redo: UndoHunk rebuilds the inverse operation (swap find/replace) and
+ *   re-applies it via documentStore.applyOp(), maintaining the same OT
+ *   convergence guarantees.
  *
  * Keyboard shortcuts (when a hunk has focus):
  *   Alt+Y  — apply focused hunk
@@ -37,6 +37,7 @@ import {
   retain,
   type VectorClock,
 } from "../../lib/ot";
+import { baseName, dirName } from "../../lib/path";
 import { highlightCode } from "../../lib/shiki";
 import { useDocumentStore } from "../../store/documentStore";
 import { toast } from "../../store/toastStore";
@@ -215,9 +216,13 @@ function DiffHunkActions({
             content.split(inLineBreaksOf(content, hunk.find, hunk.replace).find)
               .length - 1;
           if (occurrences === 0) {
-            toast.error("Patch not found: the document may have already changed.");
+            toast.error(
+              "Patch not found: the document no longer contains the lines it replaces, so it may already be applied or edited. Reload the diff from the current text.",
+            );
           } else {
-            toast.error("Patch anchor is ambiguous: include more context lines.");
+            toast.error(
+              "Patch anchor is ambiguous: those lines appear more than once. Add unchanged lines above and below the change so it matches one place.",
+            );
           }
           return;
         }
@@ -235,19 +240,19 @@ function DiffHunkActions({
         onApplied();
       } else {
         if (!openPath) {
-          toast.error("Open a document first so the patch target can be located.");
+          toast.error(
+            "Open a document first: the patch names its file relative to the open one. Open the document, then apply again.",
+          );
           return;
         }
-        const sep = openPath.includes("\\") ? "\\" : "/";
-        const baseDir = openPath.slice(0, openPath.lastIndexOf(sep)) || sep;
+        const baseDir = dirName(openPath) ?? openPath;
         const resolved = await invoke<string>("apply_file_patch", {
           baseDir,
           target: hunk.targetFile,
           find: hunk.find,
           replace: hunk.replace,
         });
-        const name = resolved.slice(resolved.lastIndexOf(sep) + 1);
-        toast.success(`Hunk applied to ${name}`);
+        toast.success(`Hunk applied to ${baseName(resolved)}`);
         onApplied();
       }
     } catch (e) {

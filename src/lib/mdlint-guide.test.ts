@@ -7,18 +7,12 @@ import {
   ruleMissingAltText,
   ruleNoBareUrls,
 } from "./mdlint";
+import { guideExample } from "./test-fixtures";
 
 const guide = readFileSync("docs/mdlint-autofix-guide.md", "utf8");
 const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
 
-function example(name: string): string {
-  const marker = `<!-- example: ${name} -->\n`;
-  const section = guide.split(marker);
-  expect(section).toHaveLength(2);
-  const match = section[1].match(/^```md\n([\s\S]*?)```/);
-  expect(match).not.toBeNull();
-  return match![1];
-}
+const example = (name: string) => guideExample(guide, name);
 
 describe("Markdown autofix guide examples", () => {
   it.each([
