@@ -527,7 +527,7 @@ describe("broken link followed by plain prose", () => {
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
 
-  it.each([" ", "\t", " \t ", " \t\r\n \t "])(
+  it.each([" ", "\t", " \t ", " \t\r\n \t ", "\u00a0\t\n\u2003"])(
     "replaces a whitespace-only destination %j while preserving the label and prose",
     (destination) => {
       const doc = `Before the [release guide](${destination}), continue reading.\n\nKeep this paragraph.\n`;
