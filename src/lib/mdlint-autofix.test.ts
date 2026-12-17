@@ -2290,6 +2290,26 @@ describe("invalid link inside a fenced code block", () => {
 });
 
 describe("invalid link surrounded by Unicode prose", () => {
+  it("uses source offsets after literal and entity-encoded Unicode", () => {
+    const before = "Cafe\u0301 東京 🚀 &#x1F680; \\[draft] ";
+    const link = "[draft](#)";
+    const doc = `${before}${link} for details.\r\n`;
+    const expected = `${before}[draft](TODO) for details.\r\n`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect([from.offset, to.offset]).toEqual([
+      before.length,
+      before.length + link.length,
+    ]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("fixes only the visible link after Unicode prose and inline math", () => {
     const before = "日本語 🧭 cafe\u0301 $é + [guide](#)$ → ";
     const doc = `${before}[guide](#) مرحبًا\r\n`;
