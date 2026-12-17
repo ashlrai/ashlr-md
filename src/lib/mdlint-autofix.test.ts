@@ -21292,6 +21292,21 @@ describe("autofix idempotence for undescribed images: exact output", () => {
   const rules = [ruleMissingAltText];
   const fixPass = (text: string) => applyAllFixes(text, lintDocument(text, { rules }));
 
+  it.each(["\n", "\r\n"])(
+    "preserves a titled, angle-bracket image destination across two passes (%j)",
+    (newline) => {
+      const destination = '<images/quarterly chart.png?size=2#detail> "Quarterly results"';
+      const doc = `Results${newline}${newline}See ![](${destination}) for details.`;
+      const expected =
+        `Results${newline}${newline}See ![TODO: describe image](${destination}) for details.`;
+      const once = fixPass(doc);
+
+      expect(once).toBe(expected);
+      expect(fixPass(once)).toBe(once);
+      expect(lintDocument(once, { rules })).toEqual([]);
+    },
+  );
+
   it.each([
     "\n",
     "\r\n",
