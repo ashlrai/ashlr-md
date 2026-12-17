@@ -33032,11 +33032,19 @@ describe("autofix idempotence for an undescribed reference-style image", () => {
     expect(once.endsWith(`[chart]: images/chart.png "Chart"${nl}`)).toBe(true);
   });
 
-  it("is also stable under the full built-in rule set", () => {
+  it("repairs an invalid link beside the reference image once under the full built-in rule set", () => {
     // Valid front matter keeps the unrelated frontmatter-required autofix out of the comparison.
-    const doc = `---\ntitle: T\ntags: []\n---\n\n# T\n\nSee ![][chart] here.\n\n[chart]: images/chart.png\n`;
-    const once = applyAllFixes(doc, lintDocument(doc, { rules: BUILTIN_RULES }));
-    const twice = applyAllFixes(once, lintDocument(once, { rules: BUILTIN_RULES }));
+    const doc = `---\ntitle: T\ntags: []\n---\n\n# T\n\nSee ![][chart] and read [the draft](#).\n\n[chart]: images/chart.png\n`;
+    const options = { rules: BUILTIN_RULES };
+    const violations = lintDocument(doc, options);
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const once = applyAllFixes(doc, violations);
+    expect(once).toBe(doc.replace("[the draft](#)", "[the draft](TODO)"));
+
+    const remaining = lintDocument(once, options);
+    expect(remaining).toEqual([]);
+    const twice = applyAllFixes(once, remaining);
     expect(twice).toBe(once);
   });
 });
