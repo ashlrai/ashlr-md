@@ -23077,6 +23077,22 @@ describe("autofix: valid link and described image no-op", () => {
   const pair = [ruleInvalidLinkTarget, ruleMissingAltText];
 
   it.each([
+    ["\n", "\r\n"],
+    ["\r\n", "\n"],
+  ])("preserves adjacent valid link and image lines with endings %j and %j during a fix", (linkEnding, imageEnding) => {
+    const intact =
+      `[Setup guide](./docs/setup.md)${linkEnding}` +
+      `![Diagram of the editor layout](images/editor.png)${imageEnding}`;
+    const doc = `[Draft]()\n\n${intact}`;
+    const violations = lintDocument(doc, { rules: pair });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(`[Draft](TODO)\n\n${intact}`);
+    expect(lintDocument(fixed, { rules: pair })).toEqual([]);
+  });
+
+  it.each([
     ["LF", "\n"],
     ["CRLF", "\r\n"],
   ])("preserves a valid link, a described image and their surrounding text byte-for-byte (%s endings)", (_name, nl) => {
