@@ -2206,6 +2206,20 @@ describe("invalid link beside ordinary text", () => {
     expect(lintDocument(expected, { rules: [ruleInvalidLinkTarget] })).toEqual([]);
   });
 
+  it("preserves matching whitespace in prose after a whitespace-only href", () => {
+    const whitespace = " \t    ";
+    const doc = `Read [the guide](${whitespace}) before${whitespace}continuing.\r\n`;
+    const expected = `Read [the guide](TODO) before${whitespace}continuing.\r\n`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each(["", "#", "  "])("is unchanged by a second autofix for destination %j", (href) => {
     const rules = [ruleInvalidLinkTarget];
     const doc = `Please read [the guide](${href}) before continuing.\n`;
