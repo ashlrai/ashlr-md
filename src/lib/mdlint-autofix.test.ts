@@ -626,6 +626,24 @@ describe("whitespace-only image alt text with a titled source", () => {
   );
 });
 
+describe("empty alt text in a footnote at the end of the document", () => {
+  it.each(["\n", "\r\n"])("preserves the indentation and the missing final newline (%j)", (newline) => {
+    const prefix = ["See the chart[^chart].", "", "[^chart]: Quarterly revenue.", "    "].join(
+      newline,
+    );
+    const doc = `${prefix}![](charts/revenue.png)`;
+    const expected = `${prefix}![TODO: describe image](charts/revenue.png)`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+});
+
 describe("empty or whitespace-only image description", () => {
   it.each(["\n", "\r\n"])(
     "fixes an image at the end of a document without adding a newline (%j)",
