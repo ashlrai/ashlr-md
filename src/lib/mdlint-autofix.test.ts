@@ -21574,6 +21574,17 @@ describe("autofix: valid anchor-link preservation (default rules)", () => {
     expect(fixed).toBe(`${head}See [bad](TODO) or [good](#good-section) today.\n`);
     expect(fixDefault(fixed)).toBe(fixed);
   });
+
+  it("preserves a titled, angle-bracketed fragment beside a bare hash", () => {
+    const link = '[questions](<#faq> "Frequently asked questions")';
+    const clean = `---\ntitle: Guide\n---\n\n# Guide\n\nRead ${link}.\n\n## FAQ\n\nFind answers here.\n`;
+    const doc = clean.replace(`${link}.`, `${link} or [draft](#).`);
+    const expected = clean.replace(`${link}.`, `${link} or [draft](TODO).`);
+
+    expect(fixDefault(clean)).toBe(clean);
+    expect(lintDocument(doc).map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(fixDefault(doc)).toBe(expected);
+  });
 });
 
 describe("rule:missing-alt-text undescribed image in a loose unordered list", () => {
