@@ -3041,6 +3041,19 @@ describe("autofix preserves a valid link beside ordinary bracketed prose", () =>
     }
   });
 
+  it.each(["\n", "\r\n"])("preserves literal [1] and surrounding prose while fixing a nearby link (%j)", (nl) => {
+    const rules = [ruleInvalidLinkTarget];
+    const doc = `Compare [1], keep this sentence exactly, then read [draft]() before [1] again.${nl}`;
+    const expected = `Compare [1], keep this sentence exactly, then read [draft](TODO) before [1] again.${nl}`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+    expect(applyAllFixes(expected, [])).toBe(expected);
+  });
+
   it.each(["\n", "\r\n"])("preserves [TODO] prose and a valid TODO link while fixing another link (%j)", (nl) => {
     const doc = `Before [TODO], read [TODO](./tasks.md) and [draft](); after [TODO].${nl}`;
     const expected = `Before [TODO], read [TODO](./tasks.md) and [draft](TODO); after [TODO].${nl}`;
