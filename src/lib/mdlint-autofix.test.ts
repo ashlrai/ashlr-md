@@ -362,6 +362,24 @@ it("changes only the destination when a Unicode link label contains the same tex
 });
 
 describe("invalid link at the end of a document without a final newline", () => {
+  it.each(["\n", "\r\n"])("preserves a wrapped label at EOF with %j line endings", (newline) => {
+    const label = `[release${newline}guide]`;
+    const prefix = `Review the draft.${newline}${newline}Read `;
+    const doc = `${prefix}${label}(\u00a0\u3000)`;
+    const expected = `${prefix}${label}(TODO)`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range?.from.offset).toBe(prefix.length);
+    expect(violations[0].range?.to.offset).toBe(doc.length);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+    expect(applyAllFixes(fixed, violations)).toBe(expected);
+  });
+
   it("preserves a UTF-8 BOM and leaves the second autofix unchanged", () => {
     const doc = "\uFEFFSee [guide](./guide.md), then open [draft](?).";
     const expected = "\uFEFFSee [guide](./guide.md), then open [draft](TODO).";
