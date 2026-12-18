@@ -1248,6 +1248,31 @@ describe("missing image alt text autofix idempotence", () => {
 });
 
 describe("invalid link target surrounded by prose", () => {
+  it.each(["\n", "\r\n"])(
+    "preserves both paragraphs containing identical link examples (%j)",
+    (nl) => {
+      const link = "[draft](?)";
+      const before = `Café notes show \`${link}\` as an example.${nl}Read the [guide](./guide.md) first.`;
+      const after = `Keep \`${link}\` in the closing example.${nl}The final sentence stays.`;
+      const prefix = `---${nl}title: Guide${nl}---${nl}${nl}${before}${nl}${nl}`;
+      const suffix = `${nl}${nl}${after}`;
+      const doc = `${prefix}${link}${suffix}`;
+      const expected = `${prefix}[draft](TODO)${suffix}`;
+      const violations = lintDocument(doc);
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+        "invalid-link-target",
+      ]);
+      expect(violations[0].range?.from.offset).toBe(prefix.length);
+      expect(violations[0].range?.to.offset).toBe(prefix.length + link.length);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed)).toEqual([]);
+      expect(applyAllFixes(fixed, violations)).toBe(fixed);
+    },
+  );
+
   it.each(["\n", "\r\n"])("changes only the invalid destination between unchanged paragraphs (%j)", (nl) => {
     const rules = [ruleInvalidLinkTarget];
     const before = "First paragraph with café and [bracketed prose].";
