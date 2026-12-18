@@ -2620,6 +2620,40 @@ describe("invalid link surrounded by Unicode prose", () => {
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
 
+  it.each(["\n", "\r\n"])(
+    "preserves composed and decomposed Hangul before an invalid link (%j)",
+    (nl) => {
+      const composed = "한글";
+      const decomposed = "\u1112\u1161\u11ab\u1100\u1173\u11af";
+      const before = [
+        "---",
+        `title: ${composed}`,
+        "---",
+        "",
+        `${composed} [${composed}](./guide.md)`,
+        `${decomposed}를 읽고 📖 `,
+      ].join(nl);
+      const link = `[${decomposed}](?)`;
+      const after = ` 확인하세요.${nl}`;
+      const doc = `${before}${link}${after}`;
+      const expected = `${before}[${decomposed}](TODO)${after}`;
+      const violations = lintDocument(doc);
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      const { from, to } = violations[0].range!;
+      expect([from.offset, to.offset]).toEqual([
+        before.length,
+        before.length + link.length,
+      ]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      const remaining = lintDocument(fixed);
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(expected);
+    },
+  );
+
   it("fixes only the visible link after Unicode prose and inline math", () => {
     const before = "日本語 🧭 cafe\u0301 $é + [guide](#)$ → ";
     const doc = `${before}[guide](#) مرحبًا\r\n`;
