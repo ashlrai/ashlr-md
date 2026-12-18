@@ -3574,6 +3574,11 @@ describe("autofix: undescribed image next to a described image", () => {
       "![TODO: describe image](logo.png)![Logo](logo.png)\n",
     ],
     [
+      "empty-alt syntax quoted inside descriptive alt text",
+      "![Editor showing `![](logo.png)` in the preview](editor.png) ![](logo.png)\n",
+      "![Editor showing `![](logo.png)` in the preview](editor.png) ![TODO: describe image](logo.png)\n",
+    ],
+    [
       "adjacent images with whitespace-only alt and CRLF",
       '![Logo](logo.png "Logo")![ \t](logo.png "Logo")\r\n',
       '![Logo](logo.png "Logo")![TODO: describe image](logo.png "Logo")\r\n',
