@@ -27058,6 +27058,43 @@ describe("invalid-link autofix on separate lines", () => {
   it.each([
     ["LF", "\n"],
     ["CRLF", "\r\n"],
+  ])("replaces both invalid destinations on separate prose lines and leaves the surrounding text untouched (%s)", (_name, nl) => {
+    const doc = [
+      "Lead text before [alpha]() and after.",
+      "Bridge line stays exactly the same.",
+      "More context before [beta](#) and after.",
+      "Closing line stays too.",
+    ].join(nl);
+    const expected = [
+      "Lead text before [alpha](TODO) and after.",
+      "Bridge line stays exactly the same.",
+      "More context before [beta](TODO) and after.",
+      "Closing line stays too.",
+    ].join(nl);
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations).toHaveLength(2);
+    expect(violations.map((v) => v.ruleId)).toEqual([
+      "invalid-link-target",
+      "invalid-link-target",
+    ]);
+
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(fixed.split(nl)).toEqual([
+      "Lead text before [alpha](TODO) and after.",
+      "Bridge line stays exactly the same.",
+      "More context before [beta](TODO) and after.",
+      "Closing line stays too.",
+    ]);
+    expect(fixed.split(nl)[1]).toBe(doc.split(nl)[1]);
+    expect(fixed.split(nl)[3]).toBe(doc.split(nl)[3]);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
+  it.each([
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
   ])("fixes the right instance when identical invalid links sit on separate lines (%s)", (_name, nl) => {
     const doc = ["[dup]()", "Between stays.", "[dup]()", "Tail stays."].join(nl);
     const violations = lintDocument(doc, { rules });
