@@ -4155,6 +4155,31 @@ describe("autofix: undescribed image next to a described image", () => {
     expect(lintDocument(fixed, { rules })).toEqual([]);
     expect(applyAllFixes(fixed, lintDocument(fixed, { rules }))).toBe(fixed);
   });
+
+  it.each([
+    "\n",
+    "\r\n",
+  ])("fills only an empty-alt image between two descriptive images with %j line endings", (nl) => {
+    const rules = [ruleMissingAltText];
+    const firstDescribed = '![Before chart](img/before.png?v=1#top "Before")';
+    const middleUndescribed = '![](img/middle.png?size=2#focus "Middle")';
+    const lastDescribed = '![After chart](img/after.png?v=3#end "After")';
+    const doc = `${firstDescribed} ${middleUndescribed} ${lastDescribed}${nl}`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    const { from, to } = violations[0].range!;
+    expect(doc.slice(from.offset, to.offset)).toBe(middleUndescribed);
+
+    const expected = `${firstDescribed} ![TODO: describe image](img/middle.png?size=2#focus "Middle") ${lastDescribed}${nl}`;
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(fixed).toContain(firstDescribed);
+    expect(fixed).toContain(lastDescribed);
+    expect(fixed.match(/TODO: describe image/g)).toHaveLength(1);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
 });
 
 describe("autofix: undescribed image beside a described image quoting its source", () => {
