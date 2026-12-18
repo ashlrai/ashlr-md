@@ -1460,6 +1460,31 @@ describe("invalid link in a heading", () => {
 });
 
 describe("two invalid links on one line", () => {
+  it.each([["", "        "], ["        ", ""]])(
+    "repairs destinations with offset changes that cancel (%j, %j)",
+    (first, second) => {
+      const rules = [ruleInvalidLinkTarget];
+      const doc = `Café 🚀: [draft](${first}), compare [draft](${second}) before publishing.`;
+      const expected =
+        "Café 🚀: [draft](TODO), compare [draft](TODO) before publishing.";
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+        "invalid-link-target",
+        "invalid-link-target",
+      ]);
+      const afterFirst = applyFix(doc, violations[0]);
+      expect(afterFirst).toBe(
+        `Café 🚀: [draft](TODO), compare [draft](${second}) before publishing.`,
+      );
+      expect(applyFix(afterFirst, violations[1])).toBe(expected);
+      expect(applyAllFixes(doc, violations)).toBe(expected);
+      expect(applyAllFixes(doc, [...violations].reverse())).toBe(expected);
+      expect(lintDocument(expected, { rules })).toEqual([]);
+      expect(applyAllFixes(expected, violations)).toBe(expected);
+    },
+  );
+
   it.each([
     ["", "#"],
     ["?", ""],
