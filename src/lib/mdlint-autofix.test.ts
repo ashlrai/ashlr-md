@@ -191,6 +191,27 @@ describe("missing image alt text followed by punctuation", () => {
     expect(applyAllFixes(doc, violations)).toBe(expected);
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
+
+  it.each(["\n", "\r\n"])(
+    "preserves escaped punctuation around an image and within its destination (%j)",
+    (newline) => {
+      const source = String.raw`images/chart\(draft\).png?size=2#preview "Chart"`;
+      const prefix = String.raw`See \(`;
+      const suffix = String.raw`\).`;
+      const frontmatter = ["---", "title: Chart", "---", "", ""].join(newline);
+      const doc = `${frontmatter}${prefix}![](${source})${suffix}`;
+      const expected = `${frontmatter}${prefix}![TODO: describe image](${source})${suffix}`;
+      const violations = lintDocument(doc);
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      const remaining = lintDocument(fixed);
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(expected);
+    },
+  );
 });
 
 describe("invalid link at the start of a document", () => {
