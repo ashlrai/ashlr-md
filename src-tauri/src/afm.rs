@@ -507,3 +507,131 @@ mod tests {
         assert!(e.contains("another AI provider"), "{e}");
     }
 }
+
+/// The JSON-Lines protocol with the `mdopener-afm` Swift sidecar is the
+/// contract: a rename or a lost field on either side fails silently at
+/// runtime (the sidecar skips a request it cannot decode; the app skips a
+/// line it cannot parse). These pin the shapes both sides agreed on (see
+/// the protocol comment at the top of `Sources/mdopener-afm/main.swift`).
+#[cfg(all(test, target_os = "macos"))]
+mod wire_tests {
+    use super::macos::{SidecarInit, SidecarLine, SidecarRequest};
+    use super::AfmMsg;
+
+    /// A request is exactly `id`, `messages` and `stream` — the three
+    /// fields `AFMRequest` decodes — and each message is `role`+`content`.
+    #[test]
+    fn a_request_serializes_to_the_sidecars_wire_shape() {
+        let messages = vec![
+            AfmMsg {
+                role: "system".into(),
+                content: "Be terse.".into(),
+            },
+            AfmMsg {
+                role: "user".into(),
+                content: "Say \"hi\"\nline two".into(),
+            },
+        ];
+        let req = SidecarRequest {
+            id: "req-1",
+            messages: &messages,
+            stream: true,
+        };
+        let json: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&req).unwrap()).unwrap();
+        let obj = json.as_object().unwrap();
+        let keys: std::collections::BTreeSet<&str> = obj.keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            ["id", "messages", "stream"].into_iter().collect(),
+            "{json}"
+        );
+        assert_eq!(json["id"], "req-1");
+        assert_eq!(json["stream"], true);
+        assert_eq!(
+            json["messages"],
+            serde_json::json!([
+                {"role": "system", "content": "Be terse."},
+                {"role": "user", "content": "Say \"hi\"\nline two"},
+            ]),
+            "{json}"
+        );
+    }
+
+    /// The startup line parses in both shapes the sidecar writes: the
+    /// available banner with its model name, and the unavailable line with
+    /// its human-readable reason (or without one, which the app defaults).
+    #[test]
+    fn the_init_line_parses_in_both_shapes() {
+        let init: SidecarInit =
+            serde_json::from_str(r#"{"available":true,"model":"Apple Foundation Models"}"#)
+                .unwrap();
+        assert!(init.available);
+        assert_eq!(init.model.as_deref(), Some("Apple Foundation Models"));
+        assert_eq!(init.reason, None);
+
+        let init: SidecarInit =
+            serde_json::from_str(r#"{"available":false,"reason":"requires macOS 26"}"#).unwrap();
+        assert!(!init.available);
+        assert_eq!(init.reason.as_deref(), Some("requires macOS 26"));
+
+        let init: SidecarInit = serde_json::from_str(r#"{"available":false}"#).unwrap();
+        assert!(!init.available);
+        assert_eq!(init.reason, None);
+    }
+
+    /// Each response line is `id` plus one of `delta`, `done` or `error`;
+    /// the id is what the reader matches on, and a line for another id is
+    /// skipped. Unknown keys (the init line's `available`/`model`, or any
+    /// the sidecar adds) are skipped, so a newer sidecar still parses.
+    #[test]
+    fn response_lines_parse_delta_done_and_error_by_id() {
+        let line: SidecarLine = serde_json::from_str(r#"{"id":"r1","delta":"tok"}"#).unwrap();
+        assert_eq!(line.id.as_deref(), Some("r1"));
+        assert_eq!(line.delta.as_deref(), Some("tok"));
+        assert_eq!(line.done, None);
+        assert_eq!(line.error, None);
+
+        let line: SidecarLine = serde_json::from_str(r#"{"id":"r1","done":true}"#).unwrap();
+        assert_eq!(line.done, Some(true));
+
+        let line: SidecarLine = serde_json::from_str(r#"{"id":"r1","error":"boom"}"#).unwrap();
+        assert_eq!(line.error.as_deref(), Some("boom"));
+
+        // The init line read as a response: unknown keys skipped, all
+        // fields None — it cannot be mistaken for a delta of any request.
+        let line: SidecarLine =
+            serde_json::from_str(r#"{"available":true,"model":"Apple Foundation Models"}"#)
+                .unwrap();
+        assert_eq!(line.id, None);
+        assert_eq!(line.delta, None);
+        assert_eq!(line.done, None);
+        assert_eq!(line.error, None);
+
+        // A sidecar that adds fields still parses.
+        let line: SidecarLine =
+            serde_json::from_str(r#"{"id":"r1","delta":"x","v2":{"a":1}}"#).unwrap();
+        assert_eq!(line.delta.as_deref(), Some("x"));
+    }
+
+    /// A message round-trips as `role`/`content` only — the shape
+    /// `AFMMessage` decodes on the Swift side.
+    #[test]
+    fn a_message_is_role_and_content_only() {
+        let msg = AfmMsg {
+            role: "assistant".into(),
+            content: "answer".into(),
+        };
+        let json: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&msg).unwrap()).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"role": "assistant", "content": "answer"})
+        );
+        let back: AfmMsg = serde_json::from_value(json).unwrap();
+        assert_eq!(
+            (back.role.as_str(), back.content.as_str()),
+            ("assistant", "answer")
+        );
+    }
+}

@@ -302,7 +302,7 @@ pub(crate) fn read_bytes_following(path: &Path, max: u64) -> Result<Option<Vec<u
     Ok((bytes.len() as u64 <= max).then_some(bytes))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -315,8 +315,148 @@ mod tests {
         }
     }
 
+    /// A scratch directory per test, removed on drop (tests run in
+    /// parallel).
+    struct Scratch(std::path::PathBuf);
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let p = std::env::temp_dir()
+                .join(format!("mdopener-docread-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&p);
+            std::fs::create_dir_all(&p).unwrap();
+            Scratch(p)
+        }
+    }
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A checked document reads back exactly what was written, byte order
+    /// mark included: the Markdown scanners drop it, not the read.
+    #[test]
+    fn a_checked_document_reads_what_was_checked() {
+        let s = Scratch::new("read");
+        let file = s.0.join("doc.md");
+        std::fs::write(&file, "\u{FEFF}# Title\nbody").unwrap();
+        let doc = checked(&file);
+        assert_eq!(doc.read().unwrap(), "\u{FEFF}# Title\nbody");
+        // Over a caller's cap the read is refused by size, with the fix.
+        let err = doc.read_capped(5).unwrap_err().to_string();
+        assert!(err.contains("Split it into smaller files"), "{err}");
+        // An unchecked identity (the file did not exist at the check) reads
+        // whatever the path names now.
+        let doc = CheckedDocument {
+            path: doc.path.clone(),
+            identity: None,
+        };
+        assert_eq!(doc.read().unwrap(), "\u{FEFF}# Title\nbody");
+    }
+
+    /// A document over the cap is refused with its size and the fix (split
+    /// it), before any byte is read — the metadata says enough.
+    #[test]
+    fn a_document_over_the_cap_is_refused_with_the_fix() {
+        let s = Scratch::new("cap");
+        let file = s.0.join("big.md");
+        let len = MAX_DOCUMENT_BYTES + 1;
+        std::fs::write(&file, vec![b'x'; len as usize]).unwrap();
+        let doc = checked(&file);
+        let err = doc.read().unwrap_err().to_string();
+        assert!(err.contains("16.0 MiB"), "{err}");
+        assert!(err.contains("Split it into smaller files"), "{err}");
+
+        // The human's read path refuses it the same way.
+        let err = read_document_following(&file, MAX_DOCUMENT_BYTES).unwrap_err();
+        assert!(err.contains("Split it into smaller files"), "{err}");
+        // And the byte reader reports nothing rather than truncating.
+        assert_eq!(read_bytes_following(&file, 4).unwrap(), None);
+    }
+
+    /// A document that is not UTF-8 text names the encoding it is (UTF-16,
+    /// from its byte order mark) or where the invalid byte sits, and how to
+    /// convert it — the bare "stream did not contain valid UTF-8" named
+    /// neither.
+    #[test]
+    fn a_document_that_is_not_utf8_says_what_it_is() {
+        let s = Scratch::new("utf8");
+        for (name, bytes, what) in [
+            ("le.md", b"\xFF\xFEa\x00b\x00".as_slice(), "UTF-16 text"),
+            ("be.md", b"\xFE\xFF\x00a".as_slice(), "UTF-16 text"),
+        ] {
+            let file = s.0.join(name);
+            std::fs::write(&file, bytes).unwrap();
+            let err = checked(&file).read().unwrap_err().to_string();
+            assert!(err.contains(what), "{name}: {err}");
+            assert!(err.contains("convert the file to UTF-8"), "{name}: {err}");
+        }
+
+        // Latin-1 text names the offending byte and its line.
+        let file = s.0.join("latin.md");
+        std::fs::write(&file, b"line one\nline tw\xE9\n").unwrap();
+        let err = checked(&file).read().unwrap_err().to_string();
+        assert!(err.contains("byte 17"), "{err}");
+        assert!(err.contains("line 2"), "{err}");
+        assert!(err.contains("iconv -f WINDOWS-1252 -t UTF-8"), "{err}");
+    }
+
+    /// Anything that is not a regular file is refused as such: a directory,
+    /// and on Unix a FIFO — refused on its metadata, before the open that
+    /// would block the reader.
+    #[test]
+    fn a_document_that_is_not_a_regular_file_is_refused() {
+        let s = Scratch::new("regular");
+        let err = read_document_following(&s.0, MAX_DOCUMENT_BYTES).unwrap_err();
+        assert!(err.contains("not a regular file"), "{err}");
+        assert!(not_regular().to_string().contains("not a regular file"));
+
+        // A FIFO named like a document cannot hang the reader: its
+        // metadata refuses it before the non-blocking open is even tried.
+        #[cfg(unix)]
+        {
+            let fifo = s.0.join("named.md");
+            let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+            assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o644) }, 0);
+            let err = read_document_following(&fifo, MAX_DOCUMENT_BYTES).unwrap_err();
+            assert!(err.contains("not a regular file"), "{err}");
+            let err = checked(&fifo).read().unwrap_err().to_string();
+            assert!(err.contains("not a regular file"), "{err}");
+        }
+    }
+
+    /// The human's read follows a link, as opening a file does; the byte
+    /// reader of an embed does too, bounded by its cap.
+    #[test]
+    fn the_human_read_follows_links_and_the_byte_reader_is_bounded() {
+        let s = Scratch::new("follow");
+        let real = s.0.join("real.md");
+        std::fs::write(&real, "# real").unwrap();
+        assert_eq!(
+            read_document_following(&real, MAX_DOCUMENT_BYTES).unwrap(),
+            "# real"
+        );
+        assert_eq!(read_bytes_following(&real, 6).unwrap().unwrap(), b"# real");
+
+        #[cfg(unix)]
+        {
+            let link = s.0.join("link.md");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            assert_eq!(
+                read_document_following(&link, MAX_DOCUMENT_BYTES).unwrap(),
+                "# real"
+            );
+            assert_eq!(read_bytes_following(&link, 6).unwrap().unwrap(), b"# real");
+        }
+
+        // A missing file is the OS's error, not a misread one.
+        let err = read_document_following(&s.0.join("gone.md"), MAX_DOCUMENT_BYTES).unwrap_err();
+        assert!(!err.is_empty());
+    }
+
     /// A final or intermediate component swapped for a link between the
     /// check and the read was followed to another file.
+    #[cfg(unix)]
     #[test]
     fn refuses_a_link_swapped_in_after_the_check() {
         let dir = std::env::temp_dir().join(format!("mdopener-docread-{}", std::process::id()));
@@ -331,10 +471,7 @@ mod tests {
         assert_eq!(doc.read_capped(MAX_DOCUMENT_BYTES).unwrap(), "# notes");
         std::fs::remove_file(&notes).unwrap();
         std::os::unix::fs::symlink(&secret, &notes).unwrap();
-        let err = doc
-            .read_capped(MAX_DOCUMENT_BYTES)
-            .unwrap_err()
-            .to_string();
+        let err = doc.read_capped(MAX_DOCUMENT_BYTES).unwrap_err().to_string();
         assert!(err.contains("symbolic link"), "{err}");
 
         let real = dir.join("real");
@@ -346,10 +483,7 @@ mod tests {
         let doc = checked(&real.join("plan.md"));
         std::fs::rename(&real, dir.join("real-old")).unwrap();
         std::os::unix::fs::symlink(&other, &real).unwrap();
-        let err = doc
-            .read_capped(MAX_DOCUMENT_BYTES)
-            .unwrap_err()
-            .to_string();
+        let err = doc.read_capped(MAX_DOCUMENT_BYTES).unwrap_err().to_string();
         assert!(err.contains("changed after it was checked"), "{err}");
 
         let _ = std::fs::remove_dir_all(&dir);
