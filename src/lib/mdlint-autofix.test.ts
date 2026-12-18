@@ -14093,7 +14093,7 @@ describe("rule:missing-alt-text", () => {
   it.each([
     "\n",
     "\r\n",
-  ])("is idempotent for undescribed images among code decoys, a described image and a remaining warning with %j line endings", (newline) => {
+  ])("is idempotent for an invalid link and undescribed images among code decoys, a described image and a remaining warning with %j line endings", (newline) => {
     const undescribed = "![](images/chart.png?size=2#preview)";
     const whitespaceAlt = '![ \t ](map.svg "Map")';
     const decoys = [
@@ -14113,7 +14113,7 @@ describe("rule:missing-alt-text", () => {
       "",
       `Intro café ☕ keeps [guide](./guide.md) and ${decoys[0]}.`,
       "",
-      `See ${undescribed} beside ![A chart](described.png).`,
+      `See ${undescribed} beside ![A chart](described.png) and [draft](?).`,
       `Then ${whitespaceAlt} and ![TODO: describe image](existing.png).`,
       "",
       ...decoys.slice(1),
@@ -14127,7 +14127,8 @@ describe("rule:missing-alt-text", () => {
             undescribed,
             "![TODO: describe image](images/chart.png?size=2#preview)",
           )
-          .replace(whitespaceAlt, '![TODO: describe image](map.svg "Map")'),
+          .replace(whitespaceAlt, '![TODO: describe image](map.svg "Map")')
+          .replace("[draft](?)", "[draft](TODO)"),
       )
       .join(newline);
     const rules = [
@@ -14141,9 +14142,10 @@ describe("rule:missing-alt-text", () => {
     expect(violations.map((violation) => violation.ruleId)).toEqual([
       "orphaned-heading",
       "missing-alt-text",
+      "invalid-link-target",
       "missing-alt-text",
     ]);
-    expect(violations.filter((violation) => violation.fix !== null)).toHaveLength(2);
+    expect(violations.filter((violation) => violation.fix !== null)).toHaveLength(3);
 
     const once = applyAllFixes(doc, violations);
     expect(once).toBe(expected);
