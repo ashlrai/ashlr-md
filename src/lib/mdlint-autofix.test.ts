@@ -425,19 +425,23 @@ describe("invalid link at the end of a document without a final newline", () => 
     expect(second).toBe(first);
   });
 
-  it.each(["\n", "\r\n", "\r"])("replaces the href without adding a newline (%j)", (newline) => {
-    const doc = ["# Café 🚀", "", "Read [draft](#)"].join(newline);
+  it.each(["\n", "\r\n", "\r"].flatMap((newline) =>
+    ["#", "", "?", " \t "].map((href) => [newline, href] as const),
+  ))("replaces the href without adding a newline (%j, %j)", (newline, href) => {
+    const link = `[draft](${href})`;
+    const doc = ["# Café 🚀", "", `Read ${link}`].join(newline);
     const expected = ["# Café 🚀", "", "Read [draft](TODO)"].join(newline);
     const rules = [ruleInvalidLinkTarget];
     const violations = lintDocument(doc, { rules });
 
     expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
     const { from, to } = violations[0].range!;
-    expect(doc.slice(from.offset, to.offset)).toBe("[draft](#)");
+    expect(doc.slice(from.offset, to.offset)).toBe(link);
     expect(to.offset).toBe(doc.length);
     expect(applyFix(doc, violations[0])).toBe(expected);
     const fixed = applyAllFixes(doc, violations);
     expect(fixed).toBe(expected);
+    expect(fixed).not.toMatch(/[\r\n]$/);
     const remaining = lintDocument(fixed, { rules });
     expect(remaining).toEqual([]);
     expect(applyAllFixes(fixed, remaining)).toBe(fixed);
