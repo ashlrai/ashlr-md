@@ -34916,6 +34916,35 @@ describe("rule:missing-alt-text empty alt text inside a blockquote", () => {
 });
 
 describe("invalid link in a list item", () => {
+  it.each(["\n", "\r\n"])(
+    "repairs a destination on a continuation line without changing the list (%j)",
+    (nl) => {
+      const rules = [ruleInvalidLinkTarget];
+      const link = `[draft]( ${nl}     )`;
+      const before = ["- Release checklist", "", "  9) Read café 🚀 "].join(nl);
+      const after = [
+        " before publishing.",
+        "     Keep this continuation.",
+        "  10) Read [draft](./draft.md).",
+        "- Follow up",
+      ].join(nl);
+      const doc = `${before}${link}${after}`;
+      const expected = `${before}[draft](TODO)${after}`;
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      const { from, to } = violations[0].range!;
+      expect(from.offset).toBe(before.length);
+      expect(doc.slice(from.offset, to.offset)).toBe(link);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      const remaining = lintDocument(fixed, { rules });
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(fixed);
+    },
+  );
+
   it.each([
     ["\n", "#"],
     ["\r\n", "#"],
