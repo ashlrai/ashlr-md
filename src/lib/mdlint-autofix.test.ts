@@ -357,7 +357,7 @@ describe("invalid link at the end of a document without a final newline", () => 
     expect(second).toBe(first);
   });
 
-  it.each(["\n", "\r\n"])("replaces the href without adding a newline (%j)", (newline) => {
+  it.each(["\n", "\r\n", "\r"])("replaces the href without adding a newline (%j)", (newline) => {
     const doc = ["# Café 🚀", "", "Read [draft](#)"].join(newline);
     const expected = ["# Café 🚀", "", "Read [draft](TODO)"].join(newline);
     const rules = [ruleInvalidLinkTarget];
@@ -368,11 +368,14 @@ describe("invalid link at the end of a document without a final newline", () => 
     expect(doc.slice(from.offset, to.offset)).toBe("[draft](#)");
     expect(to.offset).toBe(doc.length);
     expect(applyFix(doc, violations[0])).toBe(expected);
-    expect(applyAllFixes(doc, violations)).toBe(expected);
-    expect(lintDocument(expected, { rules })).toEqual([]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(fixed);
   });
 
-  it.each(["\n", "\r\n"])("repairs a destination spanning the last two lines (%j)", (newline) => {
+  it.each(["\n", "\r\n", "\r"])("repairs a destination spanning the last two lines (%j)", (newline) => {
     const prefix = ["# Café 🚀", "", "Read [guide](./guide.md) before "].join(newline);
     const doc = `${prefix}[draft]( ${newline}  )`;
     const expected = `${prefix}[draft](TODO)`;
