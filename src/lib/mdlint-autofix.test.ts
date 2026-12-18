@@ -34930,6 +34930,24 @@ describe("missing image alt text at the start of a paragraph", () => {
     expect(applyAllFixes(doc, violations)).toBe(expected);
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
+
+  it.each(["\n", "\r\n"])(
+    "preserves unrelated trailing blank lines after fixing the image (%j)",
+    (nl) => {
+      const trailingBlankLines = nl.repeat(3);
+      const doc = `Intro.${nl}${nl}![](chart.png) shows quarterly results.${nl}More detail follows.${trailingBlankLines}`;
+      const expected = `Intro.${nl}${nl}![TODO: describe image](chart.png) shows quarterly results.${nl}More detail follows.${trailingBlankLines}`;
+      const rules = [ruleMissingAltText];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(fixed.endsWith(trailingBlankLines)).toBe(true);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
 });
 
 describe("invalid link inside a fenced code block", () => {
