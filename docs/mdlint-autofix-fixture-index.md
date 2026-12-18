@@ -6,7 +6,7 @@ Generated from [mdlint-autofix.test.ts](../src/lib/mdlint-autofix.test.ts).
 Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations;
 [table] declarations run once per row. Search the test file for a name.
 
-## Link fixtures (302)
+## Link fixtures (304)
 
 `describe("rule:invalid-link-target")`
 
@@ -295,6 +295,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - [table] "preserves the valid link %s beside a repaired link in either order"
 - [table] "fixes an invalid link at the end of a line for href %j"
 - "fixes an invalid link at the end of a line before a hard break and keeps the preceding text and break spaces"
+- "fixes an invalid link before a backslash hard break on a CRLF line"
 - [table] "fixes an invalid link at the end of a %s line and keeps the marker, text and newline"
 - [table] "fixes an invalid link at the end of a line followed by a %s and keeps the text unchanged"
 - "fixes an invalid link at the end of the last line with no trailing newline"
