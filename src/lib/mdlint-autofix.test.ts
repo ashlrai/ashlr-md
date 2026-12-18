@@ -231,7 +231,12 @@ describe("invalid link at the start of a document", () => {
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
 
-  it.each(["\n", "\r\n"])("replaces the href and preserves the complete remainder (%j)", (nl) => {
+  it.each([
+    ["\n", "#"],
+    ["\r\n", "#"],
+    ["\n", " \n\t "],
+    ["\r\n", " \r\n\t "],
+  ])("replaces the href and preserves the complete remainder (newline %j, destination %j)", (nl, href) => {
     const remainder = [
       " Continue reading café 🚀.",
       "",
@@ -242,13 +247,16 @@ describe("invalid link at the start of a document", () => {
       "Final paragraph.",
       "",
     ].join(nl);
-    const doc = `[draft](#)${remainder}`;
+    const doc = `[draft](${href})${remainder}`;
     const expected = `[draft](TODO)${remainder}`;
     const rules = [ruleInvalidLinkTarget];
     const violations = lintDocument(doc, { rules });
 
     expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
-    expect(violations[0].range?.from.offset).toBe(0);
+    expect(violations[0].range).toMatchObject({
+      from: { offset: 0, line: 1, col: 0 },
+      to: { offset: `[draft](${href})`.length },
+    });
     expect(applyFix(doc, violations[0])).toBe(expected);
     const once = applyAllFixes(doc, violations);
     expect(once).toBe(expected);
