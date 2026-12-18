@@ -2665,6 +2665,39 @@ describe("invalid link inside a fenced code block", () => {
 });
 
 describe("invalid link surrounded by Unicode prose", () => {
+  it.each(["\n", "\r\n"])(
+    "preserves fullwidth link-like punctuation in Unicode prose (%j)",
+    (nl) => {
+      const prefix = [
+        "---",
+        "title: 資料",
+        "---",
+        "",
+        "資料の例：［ガイド］（＃）",
+        "",
+        "Cafe\u0301 📖 ",
+      ].join(nl);
+      const link = "[ガイド](#)";
+      const suffix = ` を参照。別の例：［ガイド］（＃）${nl}㍻と平成。`;
+      const doc = `${prefix}${link}${suffix}`;
+      const expected = `${prefix}[ガイド](TODO)${suffix}`;
+      const violations = lintDocument(doc);
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      const { from, to } = violations[0].range!;
+      expect([from.offset, to.offset]).toEqual([
+        prefix.length,
+        prefix.length + link.length,
+      ]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      const remaining = lintDocument(fixed);
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(expected);
+    },
+  );
+
   it.each([
     "#",
     "?",
