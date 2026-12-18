@@ -570,6 +570,28 @@ describe("invalid link in a blockquote", () => {
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
 
+  it("preserves a nested quote and hard break inside a link label with mixed line endings", () => {
+    const before = "Introduction.\r\n\r\n> Review the draft.\n> > Read ";
+    const label = "[Café notes (#)  \r\n> > for release]";
+    const after =
+      " before launch.\n> > See [guide](./guide.md).\r\n\r\nClosing paragraph.";
+    const doc = `${before}${label}(#)${after}`;
+    const expected = `${before}${label}(TODO)${after}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect(from.offset).toBe(before.length);
+    expect(doc.slice(from.offset, to.offset)).toBe(`${label}(#)`);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(expected);
+  });
+
   it.each(["\n", "\r\n"])(
     "preserves an alert blockquote and formatted link label (%j)",
     (newline) => {
