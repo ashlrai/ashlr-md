@@ -2160,19 +2160,39 @@ describe("undescribed image surrounded by ordinary prose", () => {
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
 
-  it.each(["\n", "\r\n"])("preserves surrounding lines when the image appears later (%j)", (nl) => {
-    const rules = [ruleMissingAltText];
-    const doc = ["First paragraph of ordinary prose.", "More context before the chart.", "See ![](chart.png) for results.", "Continue reading after the chart.", ""].join(nl);
-    const expected = ["First paragraph of ordinary prose.", "More context before the chart.", "See ![TODO: describe image](chart.png) for results.", "Continue reading after the chart.", ""].join(nl);
-    const violations = lintDocument(doc, { rules });
+  it.each(
+    ["\n", "\r\n"].flatMap((nl) =>
+      [[], [""], [" \t"]].map((blankLines) => [nl, blankLines] as const),
+    ),
+  )(
+    "preserves surrounding lines when the image appears later (%j, blank lines %j)",
+    (nl, blankLines) => {
+      const rules = [ruleMissingAltText];
+      const doc = [
+        "First paragraph of ordinary prose.",
+        "More context before the chart.",
+        ...blankLines,
+        "See ![](chart.png) for results.",
+        "Continue reading after the chart.",
+        "",
+      ].join(nl);
+      const expected = doc.replace(
+        "![](chart.png)",
+        "![TODO: describe image](chart.png)",
+      );
+      const violations = lintDocument(doc, { rules });
 
-    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
-    expect(applyFix(doc, violations[0])).toBe(expected);
-    const fixed = applyAllFixes(doc, violations);
-    expect(fixed).toBe(expected);
-    expect(fixed.replace("TODO: describe image", "")).toBe(doc);
-    expect(lintDocument(fixed, { rules })).toEqual([]);
-  });
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      const { from, to } = violations[0].range!;
+      expect(from.line).toBe(3 + blankLines.length);
+      expect(doc.slice(from.offset, to.offset)).toBe("![](chart.png)");
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(fixed.replace("TODO: describe image", "")).toBe(doc);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
 
   it("adds alt text while preserving the surrounding sentence exactly", () => {
     const rules = [ruleMissingAltText];
