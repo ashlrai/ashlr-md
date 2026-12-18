@@ -2896,6 +2896,34 @@ describe("autofix preserves [TODO] in prose", () => {
 
 describe("invalid-link autofix across separate lines", () => {
   it.each(["\n", "\r\n"])(
+    "preserves backslash hard breaks while shrinking and growing two destinations (%j)",
+    (nl) => {
+      const rules = [ruleInvalidLinkTarget];
+      const doc = `Café: read [draft](      ) before launch.\\${nl}Then check [draft](?) for updates.\\${nl}Keep [draft](./draft.md) as a reference.${nl}`;
+      const expected = `Café: read [draft](TODO) before launch.\\${nl}Then check [draft](TODO) for updates.\\${nl}Keep [draft](./draft.md) as a reference.${nl}`;
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+        "invalid-link-target",
+        "invalid-link-target",
+      ]);
+      expect(violations.map((v) => v.range!.from.line)).toEqual([1, 2]);
+      expect(applyFix(doc, violations[0])).toBe(
+        doc.replace("[draft](      )", "[draft](TODO)"),
+      );
+      expect(applyFix(doc, violations[1])).toBe(
+        doc.replace("[draft](?)", "[draft](TODO)"),
+      );
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(applyAllFixes(doc, [...violations].reverse())).toBe(expected);
+      const remaining = lintDocument(fixed, { rules });
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(fixed);
+    },
+  );
+
+  it.each(["\n", "\r\n"])(
     "preserves a Markdown hard line break between two repaired links (%j)",
     (newline) => {
       const doc = `[draft](#)  ${newline}[guide]()`;
