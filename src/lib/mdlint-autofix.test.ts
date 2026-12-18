@@ -10964,6 +10964,19 @@ describe("rule:invalid-link-target", () => {
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
 
+  it("fixes an invalid link before a backslash hard break on a CRLF line", () => {
+    const doc = "Intro.\nSee [guide](./guide.md) and [draft](?)\\\r\nNext line.\n";
+    const expected =
+      "Intro.\nSee [guide](./guide.md) and [draft](TODO)\\\r\nNext line.\n";
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    expect(applyAllFixes(doc, violations)).toBe(expected);
+    expect(lintDocument(expected, { rules })).toEqual([]);
+  });
+
   it.each([
     ["bullet item", "- "],
     ["ordered item", "1. "],
