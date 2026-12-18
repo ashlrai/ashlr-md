@@ -21343,6 +21343,27 @@ describe("autofix keeps [TODO] prose exactly while fixing neighbouring violation
 });
 
 describe("autofix of an undescribed image between two paragraphs", () => {
+  it.each(["\n", "\r\n"])(
+    "fixes only the standalone image when both paragraphs quote its syntax (%j)",
+    (nl) => {
+      const image = '![](images/chart.png "Quarterly results")';
+      const before = `---${nl}title: Results${nl}---${nl}${nl}Café notes use \`${image}\` as an example.${nl}${nl}`;
+      const after = `${nl}${nl}The closing paragraph also quotes \`${image}\` for reference.`;
+      const doc = `${before}${image}${after}`;
+      const expected = `${before}![TODO: describe image](images/chart.png "Quarterly results")${after}`;
+      const violations = lintDocument(doc);
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(violations[0].range?.from.offset).toBe(before.length);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      const remaining = lintDocument(fixed);
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(fixed);
+    },
+  );
+
   it.each([
     "\n",
     "\r\n",
