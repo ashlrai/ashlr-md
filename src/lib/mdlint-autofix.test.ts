@@ -33623,6 +33623,25 @@ describe("autofix: reference-style described image beside an empty-alt image", (
   });
 });
 
+describe("missing-alt-text fix applied twice", () => {
+  const fixTwice = (doc: string) => {
+    const rules = [ruleMissingAltText];
+    const once = applyAllFixes(doc, lintDocument(doc, { rules }));
+    const twice = applyAllFixes(once, lintDocument(once, { rules }));
+    return { once, twice };
+  };
+
+  it.each(["\n", "\r\n"])("second application is identical for an empty-alt image (%j)", (nl) => {
+    const doc = `Intro.${nl}${nl}See ![](images/chart.png "Chart") below.${nl}`;
+    const expected = `Intro.${nl}${nl}See ![TODO: describe image](images/chart.png "Chart") below.${nl}`;
+    const { once, twice } = fixTwice(doc);
+
+    expect(once).toBe(expected);
+    expect(twice).toBe(once);
+    expect(lintDocument(twice, { rules: [ruleMissingAltText] })).toEqual([]);
+  });
+});
+
 describe("invalid-link fix applied twice", () => {
   const fixTwice = (doc: string, rules = [ruleInvalidLinkTarget]) => {
     const once = applyAllFixes(doc, lintDocument(doc, { rules }));
