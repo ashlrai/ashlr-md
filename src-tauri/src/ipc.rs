@@ -1116,6 +1116,16 @@ fn export_refusal(format: &str, open: Option<&str>) -> Option<String> {
 
 // ── Review handlers ───────────────────────────────────────────────────────────
 
+/// The 400s/409 a review call gets for a missing or taken `reviewId` name
+/// the field and what to pass: the bare "reviewId is required" /
+/// "reviewId already exists" said the rule but not the next step.
+const REVIEW_ID_REQUIRED: &str =
+    "reviewId is required: pass a non-empty `reviewId` in the JSON body";
+const REVIEW_ID_TAKEN: &str =
+    "reviewId already exists: pick a unique `reviewId`, or poll the existing one";
+const REVIEW_ID_QUERY_REQUIRED: &str =
+    "id query param required: pass `?id=<reviewId>` of the review to poll";
+
 fn handle_review_post(mut req: Request, app: &AppHandle) {
     #[derive(Deserialize)]
     struct Body {
@@ -1131,7 +1141,7 @@ fn handle_review_post(mut req: Request, app: &AppHandle) {
         Err((code, e)) => return send_error(req, code, &e),
     };
     if body.review_id.is_empty() {
-        return send_error(req, 400, "reviewId is required");
+        return send_error(req, 400, REVIEW_ID_REQUIRED);
     }
     let timeout_ms = match review_timeout(body.timeout_ms) {
         Ok(t) => t,
@@ -1146,7 +1156,7 @@ fn handle_review_post(mut req: Request, app: &AppHandle) {
         let state = app.state::<ReviewState>();
         let mut map = state.0.lock_recover();
         if map.contains_key(&body.review_id) {
-            return send_error(req, 409, "reviewId already exists");
+            return send_error(req, 409, REVIEW_ID_TAKEN);
         }
         let now = now_ms();
         prune_reviews(&mut map, now);
@@ -1304,7 +1314,7 @@ fn handle_review_result(req: Request, query: &str, app: &AppHandle) {
     };
     let id = id.as_str();
     if id.is_empty() {
-        return send_error(req, 400, "id query param required");
+        return send_error(req, 400, REVIEW_ID_QUERY_REQUIRED);
     }
     // Clone the record out before responding so the mutex isn't held across the
     // blocking socket write in send_json (which would stall set_review_verdict
@@ -1382,14 +1392,11 @@ fn annotation_tasks(
             // The bare "{e}." (an OS's own words) never said what to do
             // about it; a known code gets its fix, a message doc_read made
             // keeps its own wording (raw_os_error is None for it).
-            let why = match crate::os_hint::fix_for_error(
-                &e,
-                cfg!(target_os = "macos"),
-                cfg!(windows),
-            ) {
-                Some(f) => format!("{e}. {f}"),
-                None => format!("{e}."),
-            };
+            let why =
+                match crate::os_hint::fix_for_error(&e, cfg!(target_os = "macos"), cfg!(windows)) {
+                    Some(f) => format!("{e}. {f}"),
+                    None => format!("{e}."),
+                };
             (
                 vec![],
                 Some(format!("The tasks of {} were not read: {why}", doc.path)),
@@ -2306,10 +2313,11 @@ fn read_json_from<T: serde::de::DeserializeOwned>(
 #[cfg(test)]
 mod tests {
     use super::{
-        add_unread, annotation_tasks, app_export_path, parse_tasks,
-        review_timeout, same_path, search_body, searchable_documents, stream_edit_apply_refusal,
-        stream_edit_refusal, InflightEdit, StreamEditApplyOutcome, StreamEditPreviewOutcome,
-        EDIT_SLOTS, EXPORT_SLOTS, MAX_INFLIGHT_EDITS, SEARCH_UNREAD_LISTED,
+        add_unread, annotation_tasks, app_export_path, parse_tasks, review_timeout, same_path,
+        search_body, searchable_documents, stream_edit_apply_refusal, stream_edit_refusal,
+        InflightEdit, StreamEditApplyOutcome, StreamEditPreviewOutcome, EDIT_SLOTS, EXPORT_SLOTS,
+        MAX_INFLIGHT_EDITS, REVIEW_ID_QUERY_REQUIRED, REVIEW_ID_REQUIRED, REVIEW_ID_TAKEN,
+        SEARCH_UNREAD_LISTED,
     };
     use std::sync::atomic::Ordering;
 
@@ -3324,6 +3332,18 @@ mod tests {
         assert!(map.contains_key(&format!("d{}", MAX_REVIEWS as u64 + 9)));
     }
 
+    /// The review endpoints' 400s/409 used to stop at the field name
+    /// ("reviewId is required"): each now names what to pass instead.
+    #[test]
+    fn review_field_errors_name_what_to_pass() {
+        assert!(REVIEW_ID_REQUIRED.contains("reviewId is required"));
+        assert!(REVIEW_ID_REQUIRED.contains("non-empty `reviewId`"));
+        assert!(REVIEW_ID_TAKEN.contains("reviewId already exists"));
+        assert!(REVIEW_ID_TAKEN.contains("poll the existing one"));
+        assert!(REVIEW_ID_QUERY_REQUIRED.contains("id query param required"));
+        assert!(REVIEW_ID_QUERY_REQUIRED.contains("?id="));
+    }
+
     /// mdopener-mcp percent-encodes the review id it polls with, so a resumed
     /// `review_id` with a space or `&` must be decoded to find its review.
     #[test]
@@ -3699,5 +3719,4 @@ mod tests {
             "{down}"
         );
     }
-
 }

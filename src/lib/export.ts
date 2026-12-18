@@ -758,12 +758,16 @@ export async function exportPdf(_title: string): Promise<void> {
             }, 1000);
           } catch (e) {
             iframe.remove();
-            reject(String(e));
+            reject(
+              `Could not open the PDF print dialog: ${errorText(e)}. Retry from Read view, or export as HTML and print from your browser.`,
+            );
           }
         }, 150);
       } catch (e) {
         iframe.remove();
-        reject(String(e));
+        reject(
+          `Could not prepare the PDF print dialog: ${errorText(e)}. Retry from Read view, or export as HTML and print from your browser.`,
+        );
       }
     };
 

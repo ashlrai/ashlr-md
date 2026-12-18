@@ -335,11 +335,32 @@ export function describeAIError(err: unknown): AIErrorInfo {
 
   // ---- Apple Foundation Models (on-device) -------------------------------
   if (/Apple Foundation Models unavailable|mdopener-afm|afm sidecar/i.test(raw)) {
+    // The sidecar names why it is unavailable; the fix depends on the reason.
+    if (/not eligible/i.test(raw)) {
+      return {
+        message:
+          "This Mac cannot run the on-device model. Pick another AI provider in the AI sidebar.",
+        detail,
+      };
+    }
+    if (/not (yet )?downloaded|not (downloaded or )?ready|modelNotReady/i.test(raw)) {
+      return {
+        message:
+          "The on-device model is still downloading. Wait for it to finish in System Settings (Apple Intelligence & Siri), then restart Ashlr MD.",
+        detail,
+      };
+    }
     return {
       message:
         "The on-device model is unavailable. Turn on Apple Intelligence in System Settings, then restart Ashlr MD.",
       detail,
     };
+  }
+  // A generation failure from the sidecar already carries its cause and the
+  // next step in one line ("Apple Foundation Models: rate limited. Wait a
+  // moment, then send again"), so it is shown as-is.
+  if (/^Apple Foundation Models/i.test(raw)) {
+    return { message: raw, detail };
   }
 
   // ---- Generic network failures (e.g. the hosted fetch) ------------------

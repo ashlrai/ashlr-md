@@ -151,6 +151,8 @@ describe("describeAIError", () => {
   it("a missing localInference block names the setup command", () => {
     for (const raw of [
       "localInference is not configured in ~/.ashlr/config.json",
+      // The exact string ai.rs emits today (its prefix is what maps).
+      "localInference is not configured in ~/.ashlr/config.json. Run `mdopener-mcp setup --local` to add it, or pick another provider in the AI sidebar.",
       "Local model: localInference is not configured",
     ]) {
       const info = describeAIError(raw);
@@ -302,6 +304,44 @@ describe("describeAIError", () => {
     expect(info.setup).toBe(setup);
     expect(info.detail).toBe(raw);
     expect(info.message).not.toContain("{");
+  });
+
+  // The mdopener-afm sidecar's unavailability reasons each name a different
+  // fix: an ineligible device can never turn Apple Intelligence on, and a
+  // model still downloading just needs time.
+  it.each([
+    {
+      name: "an ineligible device says to pick another provider, not to turn it on",
+      raw: "Apple Foundation Models unavailable: This device is not eligible for Apple Intelligence; pick another AI provider in the AI sidebar",
+      says: "cannot run the on-device model",
+      notSays: "Turn on Apple Intelligence",
+    },
+    {
+      name: "a still-downloading model says to wait, not to retry",
+      raw: "Apple Foundation Models unavailable: Apple Intelligence model is not yet downloaded or ready; wait for the download in System Settings to finish, then restart the app",
+      says: "still downloading",
+      notSays: "Turn on Apple Intelligence",
+    },
+    {
+      name: "switched off still says where to turn it on",
+      raw: "Apple Foundation Models unavailable: Apple Intelligence is not enabled: turn it on in System Settings, Apple Intelligence & Siri, then restart the app",
+      says: "Turn on Apple Intelligence",
+      notSays: "still downloading",
+    },
+  ])("$name", ({ raw, says, notSays }) => {
+    const info = describeAIError(new Error(raw));
+    expect(info.message).toContain(says);
+    expect(info.message).not.toContain(notSays);
+  });
+
+  // A generation failure from the sidecar already carries its cause and
+  // the next step in one line, so it is shown as-is.
+  it("an on-device generation error shows the sidecar's own cause and fix", () => {
+    const raw =
+      "Apple Foundation Models: rate limited, too many on-device requests. Wait a moment, then send again";
+    const info = describeAIError(raw);
+    expect(info.message).toBe(raw);
+    expect(info.detail).toBe(raw);
   });
 
   it("an Anthropic client that cannot be built names the settings, not a retry", () => {

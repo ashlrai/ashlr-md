@@ -97,13 +97,13 @@ func checkAvailabilityAndRun() {
         let msg: String
         switch reason {
         case .deviceNotEligible:
-            msg = "This device is not eligible for Apple Intelligence"
+            msg = "This device is not eligible for Apple Intelligence; pick another AI provider in the AI sidebar"
         case .appleIntelligenceNotEnabled:
-            msg = "Apple Intelligence is not enabled — open System Settings → Apple Intelligence & Siri"
+            msg = "Apple Intelligence is not enabled: turn it on in System Settings, Apple Intelligence & Siri, then restart the app"
         case .modelNotReady:
-            msg = "Apple Intelligence model is not yet downloaded or ready"
+            msg = "Apple Intelligence model is not yet downloaded or ready; wait for the download in System Settings to finish, then restart the app"
         @unknown default:
-            msg = "Apple Foundation Models unavailable (reason: \(reason))"
+            msg = "Apple Foundation Models unavailable (reason: \(reason)); pick another AI provider in the AI sidebar"
         }
         exitUnavailable(reason: msg)
     }
@@ -160,7 +160,7 @@ func handleRequest(_ req: AFMRequest) async {
     let turns = req.messages.filter { $0.role != "system" }
 
     guard !turns.isEmpty else {
-        emitJSON(["id": req.id, "error": "No user or assistant messages in request"])
+        emitJSON(["id": req.id, "error": "No user or assistant messages in the request; send at least one user message"])
         return
     }
 
@@ -231,30 +231,30 @@ func handleRequest(_ req: AFMRequest) async {
         let errMsg: String
         switch genErr {
         case .exceededContextWindowSize:
-            errMsg = "Apple Foundation Models: context window exceeded"
+            errMsg = "Apple Foundation Models: context window exceeded. Select less text or start a new conversation, then send again"
         case .assetsUnavailable:
-            errMsg = "Apple Foundation Models: assets unavailable (model may be unloading)"
+            errMsg = "Apple Foundation Models: assets unavailable (model may be unloading). Wait a moment, then send again"
         case .guardrailViolation:
-            errMsg = "Apple Foundation Models: request blocked by safety guardrails"
+            errMsg = "Apple Foundation Models: request blocked by safety guardrails. Rephrase the request"
         case .unsupportedLanguageOrLocale:
-            errMsg = "Apple Foundation Models: unsupported language or locale"
+            errMsg = "Apple Foundation Models: unsupported language or locale. Write the request in a supported language"
         case .unsupportedGuide:
-            errMsg = "Apple Foundation Models: unsupported generation guide"
+            errMsg = "Apple Foundation Models: unsupported generation guide. Send again; if it keeps failing, pick another AI provider"
         case .decodingFailure:
-            errMsg = "Apple Foundation Models: structured response decoding failure"
+            errMsg = "Apple Foundation Models: structured response decoding failure. Send the message again"
         case .rateLimited:
-            errMsg = "Apple Foundation Models: rate limited — too many on-device requests"
+            errMsg = "Apple Foundation Models: rate limited, too many on-device requests. Wait a moment, then send again"
         case .concurrentRequests:
-            errMsg = "Apple Foundation Models: concurrent request limit reached"
+            errMsg = "Apple Foundation Models: concurrent request limit reached. Wait for the other request to finish, then send again"
         case .refusal(let refusal, _):
-            errMsg = "Apple Foundation Models: model refused — \(refusal)"
+            errMsg = "Apple Foundation Models: model refused (\(refusal)). Rephrase the request"
         @unknown default:
-            errMsg = "Apple Foundation Models: unknown generation error"
+            errMsg = "Apple Foundation Models: unknown generation error. Send again; if it keeps failing, pick another AI provider"
         }
         emitJSON(["id": req.id, "error": errMsg])
 
     } catch {
-        emitJSON(["id": req.id, "error": "Apple Foundation Models error: \(error.localizedDescription)"])
+        emitJSON(["id": req.id, "error": "Apple Foundation Models error: \(error.localizedDescription). Send the message again; if it keeps failing, pick another AI provider"])
     }
 }
 
