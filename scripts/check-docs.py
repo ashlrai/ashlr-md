@@ -95,6 +95,18 @@ class DocumentationContracts(unittest.TestCase):
         self.assertGreaterEqual(len(flags), 10)
         self.assertEqual(set(FLAG.findall(section)), flags)
 
+    def test_full_agent_manual_flags_match_help(self):
+        manual = (ROOT / 'llms-full.txt').read_text(encoding="utf-8")
+        for binary, heading in [('mdopen', 'Open a file'), ('mdopener-mcp', 'JSON commands')]:
+            with self.subTest(binary=binary):
+                source = (ROOT / f'src-tauri/bins/{binary}/src/main.rs').read_text(encoding="utf-8")
+                help_text = source.split('const HELP: &str = "', 1)[1].split('";\n', 1)[0]
+                help_text = help_text.split('\nRegister it with', 1)[0]
+                section = manual.split(f'## {heading}\n', 1)[1].split('\n## ', 1)[0]
+                expected = set(FLAG.findall(help_text))
+                self.assertIn('--debug', expected)
+                self.assertEqual(set(FLAG.findall(section)), expected)
+
     def test_readme_lists_every_cli_command(self):
         # Every mdopener-mcp command in HELP must have a row in the README's
         # "Commands and flags" table, and the table must not list one HELP lacks.
@@ -135,10 +147,21 @@ class DocumentationContracts(unittest.TestCase):
     def test_get_started_has_five_steps_or_fewer(self):
         readme = (ROOT / 'README.md').read_text(encoding="utf-8")
         section = readme.split('## Get started', 1)[1].split('\n## ', 1)[0]
-        steps = re.findall(r'^\d+\. \*\*', section, re.M)
+        steps = re.split(r'^\d+\. \*\*', section, flags=re.M)[1:]
         self.assertGreaterEqual(len(steps), 1)
         self.assertLessEqual(len(steps), 5)
-        self.assertIn('You should see', section)
+        for step in steps:
+            with self.subTest(step=step.split('**', 1)[0]):
+                self.assertIn('You should see', step)
+
+    def test_release_runbook_names_full_ci_jobs(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding="utf-8")
+        runbook = (ROOT / 'docs/RELEASING.md').read_text(encoding="utf-8")
+        jobs = re.findall(r'^    name: (.+ full suite[^\n]*)$', workflow, re.M)
+        self.assertTrue(jobs)
+        for job in jobs:
+            with self.subTest(job=job):
+                self.assertIn(f'`{job}`', runbook)
 
     def test_frontend_event_inventory(self):
         actual = []

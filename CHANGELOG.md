@@ -14,7 +14,19 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ## [Unreleased]
 
+### Fixed
+
+- The verified release assembler recognizes the split `Linux full suite (JS)` and `Linux full suite (Rust)` jobs and the current macOS Clippy step in its full CI provenance checks. Historical native QA still accepts the old combined Linux job for older releases. ([#2445](https://github.com/ashlrai/ashlr-md/pull/2445))
+
+### Tests
+
+- Extend mdlint autofix regressions for backslash hard breaks on CRLF lines, identical link syntax inside inline math, UTF-8 BOM preservation across repeated fixes, first-line images beside fenced examples, and image syntax quoted in descriptive alt text. ([#2441](https://github.com/ashlrai/ashlr-md/pull/2441), [#2442](https://github.com/ashlrai/ashlr-md/pull/2442), [#2443](https://github.com/ashlrai/ashlr-md/pull/2443), [#2444](https://github.com/ashlrai/ashlr-md/pull/2444), [#2446](https://github.com/ashlrai/ashlr-md/pull/2446))
+
 ## [0.7.8] - 2026-12-17
+
+### Added
+
+- `mdopen` and `mdopener-mcp` accept `--debug` to show full stack traces on internal errors. Without the flag, internal panics produce a short diagnostic by default.
 
 ### Fixed
 
@@ -38,22 +50,28 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 - A `mdopener://` link the app refuses now says why in the window and what to change, also when the link started the app; it used to do nothing, with the reason only on the app's stderr. The messages cover a link that names no file (add `path=`), a file that is not a Markdown document or is hidden, a file that is gone, an unknown command (use `mdopener://open` or `mdopener://export`), a `mode` other than `read` or `edit`, an export `format` other than `pdf`, `docx`, `html` or `epub`, and an export link with `mode=edit`.
 - A file the app cannot open, save, export to or paste an image beside says why in plain words and what to do next, where it used to show the operating system's text (`No such file or directory (os error 2)`): the file is gone, you have no permission (`chmod u+rw`), macOS has not allowed the folder (System Settings > Privacy & Security > Files and Folders), the disk is full or read-only, the path is a folder, or another app has it locked. A toast for a file that cannot be opened no longer says "Could not open" and "Could not read" both.
 - Refusals the app's agent server and folder watch gave in bare parser or OS words now say what to do: a request body that is not valid JSON or is too large (what to send), a session file that cannot be read or parsed (move it aside to start afresh), an agent server that cannot start (agents and `mdopen` cannot reach the app; quit and reopen it, and check loopback is not blocked), a folder watch that fails (the folder is gone, or on Linux raise `fs.inotify.max_user_watches`), and an install path that is not UTF-8 (move the app to `/Applications`).
+- An accepted app update that fails to download or install now displays an error with steps to retry or install a release manually. It used to fail silently. ([#2274](https://github.com/ashlrai/ashlr-md/pull/2274))
+- When an MCP tool cannot read a file, its error explains how to restore read access on Unix, adjust macOS privacy permissions, or grant access on Windows. Failed session writes and malformed Ollama or IPC replies also give a next step. ([#2395](https://github.com/ashlrai/ashlr-md/pull/2395), [#2377](https://github.com/ashlrai/ashlr-md/pull/2377))
 
 ### Changed
 
 - Typing in the read view no longer rescans the whole document to update the kind badge and review summary. Those scans read only block structure and signal lines, which a word-level edit cannot move, so the incremental renderer's diff now decides whether to keep the previous result; on a 10,000-line document the per-edit render median drops by about half. The kind detector also ran once each for the badge, the status bar and the activation banner; one result now serves all three.
 - Opening a file, resolving a wikilink, scanning a folder for notes, reading an image and the API key store no longer freeze the window while they run. These commands ran on the main thread, so a big vault or a slow keychain stalled typing and scrolling; they now run on the async runtime. Saves stay serialized.
 - The app starts with less to load: KaTeX (about 267 KB of the 1.22 MB startup script, and 29 KB of the startup stylesheet) now loads the first time a document holds math instead of at every launch. A math document opened first shows its TeX source for a moment, then the rendered math; exports wait for it.
+- The export and rich-text copy libraries, canvas viewer and Preferences panel load on first use, reducing work at startup.
+- The MCP server caches serialized `tools/list` results for repeated discovery calls. The app also batches conversation recovery writes to localStorage over 800 ms and flushes them on `pagehide` to reduce blocking disk work. ([#2281](https://github.com/ashlrai/ashlr-md/pull/2281))
 - The read view renders a document 10 to 20% faster when it opens (the 10,000-line benchmark document takes about 405 ms of CPU time where it took about 500 ms). The eight passes the render pipeline makes over each block's tree now use a small walker (`src/lib/walk.ts`) instead of `unist-util-visit`, which built a closure, a parents array and a display name for every node. The rendered output is unchanged.
 - The Windows and macOS typecheck, lint, unit test and install smoke jobs run only on the daily schedule and manual dispatch, not on pull requests or in the merge queue, so they cannot hold a merge. `Check (Linux)` is unchanged. ([#2221](https://github.com/ashlrai/ashlr-md/pull/2221))
 - `scripts/install.sh` shares the Rust version check in `scripts/rustc-version.sh` with `scripts/setup.sh`, and both skip `rustup toolchain install` when the pinned toolchain already has Cargo, Clippy and rustfmt. ([#2230](https://github.com/ashlrai/ashlr-md/pull/2230))
 - The required check's fast job also runs the setup script tests (`scripts/setup.test.mjs`). ([#2230](https://github.com/ashlrai/ashlr-md/pull/2230))
+- CLI-only installations on macOS and Linux skip Bun and JavaScript dependency installation. The full macOS desktop build still requires Bun. Full Linux CI runs JS and Rust in parallel, using the compiled debug binaries for CLI Vitest tests in the Rust job. Workspace Clippy replaces the separate Rust check on Linux and macOS. ([#2276](https://github.com/ashlrai/ashlr-md/pull/2276))
 - Add mdlint autofix tests for invalid link targets beside existing `TODO` links, Unicode text and different line endings. ([#2224](https://github.com/ashlrai/ashlr-md/pull/2224), [#2231](https://github.com/ashlrai/ashlr-md/pull/2231), [#2232](https://github.com/ashlrai/ashlr-md/pull/2232))
 
 ### Removed
 
 - `docs/NATIVE-QA-PROPOSAL.md`, folded into `docs/NATIVE-QA.md` (renamed from `docs/WINDOWS-NATIVE-QA.md`). One page now covers the Windows and Linux 0.5.0 qualification jobs, without the proposal-time text that predated the hosted Linux runs. The docs index and `llms.txt` no longer call the two live jobs historical proposals.
 - Dead code: `scripts/ci/validate-dispatch.mjs` and its wrapper, types, tests and `test:dispatch` script (no workflow declares the `only_jobs` or `only_tests` inputs it checked), and the `unwatch_file` and `mcp_load_session` app commands, which the window never called, along with the in-memory session store only `mcp_load_session` read.
+- Unused collaborative session recovery, remote cursor state, operation-log storage and agent edit/undo helpers with no production callers. ([#2348](https://github.com/ashlrai/ashlr-md/pull/2348), [#2352](https://github.com/ashlrai/ashlr-md/pull/2352))
 
 ### Documentation
 

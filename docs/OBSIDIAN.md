@@ -25,7 +25,7 @@ folder).
 
 **How the vault root is found**, in order of precedence:
 
-1. **Settings override.** If you set a vault folder in **Settings → Vault**, that
+1. **Preferences override.** If you set a vault folder in **Preferences → Vault**, that
    path is always used as the vault root.
 2. **Auto-detection.** Otherwise, Ashlr MD walks up from the open document's
    folder looking for the nearest ancestor that contains a `.obsidian/` folder,
@@ -33,7 +33,7 @@ folder).
 3. **Fallback.** If neither is found (e.g. a loose `.md` file outside any vault),
    link resolution falls back to the document's own directory.
 
-Setting the override in **Settings → Vault** is useful when you keep notes
+Setting the override in **Preferences → Vault** is useful when you keep notes
 outside a formal Obsidian vault, or when you want resolution scoped to a specific
 folder regardless of where the open file lives.
 

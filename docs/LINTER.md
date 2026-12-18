@@ -8,7 +8,7 @@ defines them.
 
 ## Where it shows up today
 
-**Settings → Linter rules** lists the label, severity and description for each
+**Preferences → Linter rules** lists the label, severity and description for each
 rule. All eleven start enabled. Unchecking a rule saves its ID in
 `linterConfig.disabledRules`. This release provides rule configuration only.
 

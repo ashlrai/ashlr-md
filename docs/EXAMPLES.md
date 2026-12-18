@@ -2,7 +2,7 @@
 
 Run the blocks below from the repository root in bash, unless a heading says otherwise. Install the desktop app before trying the file-opening examples. For client setup, run the block for your installed client.
 
-The install script is for macOS and Linux. It needs Rust, Bun, git, and curl. `SKIP_APP_BUILD=1` builds `mdopen` and `mdopener-mcp` and skips the desktop app.
+The install script is for macOS and Linux. It needs Rust, Cargo, git, and curl. On macOS it also needs the Xcode Command Line Tools. `SKIP_APP_BUILD=1` builds `mdopen` and `mdopener-mcp` and skips the desktop app. Bun is required only for a full macOS app build.
 
 ## Install from a checkout
 
@@ -22,7 +22,7 @@ export PATH="$HOME/.local/bin:$PATH"
 SKIP_APP_BUILD=1 bash <(curl -fsSL https://raw.githubusercontent.com/ashlrai/ashlr-md/main/scripts/install.sh)
 ```
 
-Run this way, the script is not inside a checkout, so it clones into `~/ashlr-md` (set `CLONE_DIR` to change that), or fast-forwards that clone when it is already there. Your current directory does not matter. When `claude` is on `PATH`, the script registers the MCP server for you.
+Run this way, the script is not inside a checkout, so it clones into `~/ashlr-md` (set `CLONE_DIR` to change that), or fast-forwards that clone when it is already there. Your current directory does not matter. When `claude` is on `PATH`, the script attempts to register the MCP server for you.
 
 ## JSON commands
 
@@ -53,11 +53,15 @@ To resume a pending review, pass the returned `reviewId` as the `review_id` inpu
 
 `doctor` and `setup --local` exit 0 whatever they find, so read the JSON, not the exit code. Their fields: [local-ai.md](./local-ai.md#json-output). `mdopener-mcp doctor --apply` without `--fix` is refused and exits 2. Repair rules and the full `doctor --fix --json` shape: [doctor-fix.md](./doctor-fix.md). Handshake fields: [ashlr-handshake.md](./ashlr-handshake.md).
 
+Add `--debug` if you need full stack traces for internal errors, for example
+`mdopener-mcp --debug doctor --json` or `mdopen --debug samples/agent-plan.md`.
+
 ## Open a file
 
 ```bash
 mdopen samples/agent-plan.md
 mdopen --edit samples/agent-plan.md
+mdopen --read samples/agent-plan.md
 echo '# Hello' | mdopen -
 mdopen --version
 mdopen --help

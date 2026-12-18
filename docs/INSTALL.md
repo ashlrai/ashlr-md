@@ -233,6 +233,8 @@ the new version. **Later** dismisses the prompt until the next launch.
 
 There is no menu command to check by hand: quit and reopen the app to check
 again. A failed check (offline, for example) is silent.
+If downloading or installing an accepted update fails, a toast reports the
+failure and suggests trying again later or installing from the releases page.
 
 ---
 

@@ -1102,9 +1102,10 @@ bash scripts/install.sh
 SKIP_APP_BUILD=1 bash scripts/install.sh
 ```
 
-The install script requires **Rust** (rustup), **Bun** and **git**. It is a
-bash script for macOS and Linux. On macOS the full install also needs Xcode
-(see the script header). On Linux it builds and installs only `mdopen` and
+The install script requires **Rust** (with Cargo), **git** and **curl**. It is a
+bash script for macOS and Linux. On macOS it needs the Xcode Command Line
+Tools. Only the full macOS app build needs **Bun**, Xcode 26 and Swift 6.2+
+with the macOS 26 SDK. On Linux it builds and installs only `mdopen` and
 `mdopener-mcp` (a C toolchain such as `build-essential` is enough) and says so;
 install the app itself from a `.deb`, `.rpm` or `.AppImage` release.
 
