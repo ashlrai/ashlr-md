@@ -152,7 +152,6 @@ pub fn run() {
             ipc::mcp_stream_edit_preview,
             ipc::mcp_stream_edit_apply_result,
             ipc::set_review_verdict,
-            ipc::mcp_persist_session,
             cli_install::install_cli,
             run::run_shell,
             ai::anthropic_env_key_status,

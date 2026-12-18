@@ -101,6 +101,8 @@ pub fn create_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// `.lock()` while it reads and rewrites a file in `dir`, so the app and
 /// mdopener-mcp — which take the same lock — never write a stale copy over
 /// each other's appends.
+// mdopener-mcp locks the sessions dir it owns; the app never writes sessions.
+#[allow(dead_code)]
 pub fn open_lock_file(dir: &Path) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new()
         .create(true)

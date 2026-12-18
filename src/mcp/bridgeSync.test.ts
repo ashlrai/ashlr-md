@@ -1,7 +1,7 @@
 // Behavior tests for the PUSH half of the MCP bridge (useMcpBridge): what the
-// app tells the Rust IPC server, and when. Agents read `/content`, `/recent`,
-// `/vault` and their session logs from that state, so a missed or stale push
-// is a wrong answer to an agent. bridge.test.ts covers the PULL half (events).
+// app tells the Rust IPC server, and when. Agents read `/content`, `/recent`
+// and `/vault` from that state, so a missed or stale push is a wrong answer
+// to an agent. bridge.test.ts covers the PULL half (events).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,9 +46,8 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 import { useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
-import { useConversationStore } from "../store/memoryStore";
 import { useRecentStore } from "../store/recentStore";
-import { persistSession, useMcpBridge } from "./bridge";
+import { useMcpBridge } from "./bridge";
 
 function calls(cmd: string): Record<string, unknown>[] {
   return invokeMock.mock.calls
@@ -74,7 +73,6 @@ beforeEach(() => {
   listenGate.release = null;
   useDocumentStore.setState({ path: "/notes/a.md", content: "# A" });
   useRecentStore.setState({ recents: [] });
-  useConversationStore.setState({ currentSessionId: null, messages: [] });
 });
 
 afterEach(() => {
@@ -171,107 +169,6 @@ describe("useMcpBridge: vault push", () => {
   });
 });
 
-describe("useMcpBridge: session log persistence", () => {
-  it("persists the current session's messages once they settle", () => {
-    unmount = mount();
-    const store = useConversationStore.getState();
-    const sid = store.startSession("sess-1");
-    store.appendMessage("human", "hello");
-    store.appendMessage("agent", "hi");
-    vi.advanceTimersByTime(499);
-    expect(calls("mcp_persist_session")).toHaveLength(0);
-    vi.advanceTimersByTime(1);
-    const persisted = calls("mcp_persist_session");
-    expect(persisted).toHaveLength(1);
-    expect(persisted[0].sessionId).toBe(sid);
-    expect(
-      (persisted[0].messages as { content: string }[]).map((m) => m.content),
-    ).toEqual(["hello", "hi"]);
-  });
-
-  it("does not persist when there is no session", () => {
-    unmount = mount();
-    useConversationStore.setState({ messages: [] });
-    vi.advanceTimersByTime(1000);
-    expect(calls("mcp_persist_session")).toHaveLength(0);
-  });
-
-  it("still persists the last message when the session ends right after it", () => {
-    unmount = mount();
-    const store = useConversationStore.getState();
-    store.startSession("sess-end");
-    store.appendMessage("human", "last words");
-    useConversationStore.getState().endSession();
-    vi.advanceTimersByTime(1000);
-    const persisted = calls("mcp_persist_session");
-    expect(persisted.map((p) => p.sessionId)).toEqual(["sess-end"]);
-    expect(
-      (persisted[0].messages as { content: string }[]).map((m) => m.content),
-    ).toEqual(["last words"]);
-  });
-
-  it("persists the old session when a new one starts before the debounce fires", () => {
-    unmount = mount();
-    const store = useConversationStore.getState();
-    store.startSession("sess-old");
-    store.appendMessage("human", "old message");
-    useConversationStore.getState().startSession("sess-new");
-    useConversationStore.getState().appendMessage("human", "new message");
-    vi.advanceTimersByTime(1000);
-    const bySession = Object.fromEntries(
-      calls("mcp_persist_session").map((p) => [
-        p.sessionId,
-        (p.messages as { content: string }[]).map((m) => m.content),
-      ]),
-    );
-    expect(bySession).toEqual({
-      "sess-old": ["old message"],
-      "sess-new": ["new message"],
-    });
-  });
-});
-
-describe("persistSession", () => {
-  it("sends only the named session's messages", async () => {
-    useConversationStore.setState({
-      currentSessionId: "b",
-      messages: [
-        {
-          id: "1",
-          sessionId: "a",
-          role: "human",
-          content: "x",
-          citedDocs: [],
-          timestampMs: 1,
-        },
-        {
-          id: "2",
-          sessionId: "b",
-          role: "human",
-          content: "y",
-          citedDocs: [],
-          timestampMs: 2,
-        },
-      ],
-    });
-    await persistSession("a");
-    expect(calls("mcp_persist_session")).toEqual([
-      {
-        sessionId: "a",
-        messages: [expect.objectContaining({ id: "1", content: "x" })],
-      },
-    ]);
-  });
-
-  it("never throws when the write fails", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    invokeMock.mockRejectedValue(new Error("disk full"));
-    await expect(persistSession("a")).resolves.toBeUndefined();
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
-  });
-});
-
 describe("useMcpBridge: unmount", () => {
   it("stops pushing after unmount and cancels pending pushes", () => {
     const cleanup = mount();
@@ -282,16 +179,6 @@ describe("useMcpBridge: unmount", () => {
     useDocumentStore.setState({ content: "# after" });
     vi.advanceTimersByTime(1000);
     expect(calls("mcp_sync_state")).toHaveLength(0);
-  });
-
-  it("writes a session log still waiting on its debounce", () => {
-    const cleanup = mount();
-    useConversationStore.getState().startSession("sess-quit");
-    useConversationStore.getState().appendMessage("human", "unsaved");
-    cleanup();
-    expect(calls("mcp_persist_session").map((p) => p.sessionId)).toEqual(["sess-quit"]);
-    vi.advanceTimersByTime(1000);
-    expect(calls("mcp_persist_session")).toHaveLength(1);
   });
 
   it("removes every event listener, even ones that register after unmount", async () => {

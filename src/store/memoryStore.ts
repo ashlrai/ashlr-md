@@ -5,14 +5,10 @@
  * AI context so the assistant stops asking for the same context and gets more
  * useful the more you use it — the switching-cost moat, kept fully local and
  * fully transparent (view/edit/delete in Settings). Nothing leaves the device.
- *
- * Also contains the conversation session store — a per-session message log
- * used by the `get_conversation_context` and `save_conversation_message` MCP
- * tools to give agents multi-turn memory grounded in the user's actual edits.
  */
 
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import { uniqueId } from "../lib/uniqueId";
 
 export interface MemoryItem {
@@ -32,65 +28,6 @@ interface MemoryState {
 
 function makeId(): string {
   return uniqueId("mem-", 6);
-}
-
-// ── Debounced localStorage for high-frequency persist stores ─────────────────
-
-/**
- * `persist` writes `localStorage.setItem` synchronously on every `set()`, so
- * an `append` per agent op did a full JSON.stringify + blocking write of the
- * whole log each time — O(log size) per op, O(n²) over an edit stream.
- * This adapter coalesces writes for 800 ms; reads see pending (unflushed)
- * writes, and `pagehide` flushes whatever is left. The conversation store using it is
- * a recovery aid whose contents may lag the latest ops by under a second.
- */
-const pendingWrites = new Map<string, string>();
-let storageWriteTimer: ReturnType<typeof setTimeout> | null = null;
-
-export function flushPersistedWrites(): void {
-  if (storageWriteTimer !== null) {
-    clearTimeout(storageWriteTimer);
-    storageWriteTimer = null;
-  }
-  for (const [k, v] of pendingWrites) {
-    try {
-      localStorage.setItem(k, v);
-    } catch {
-      // Quota or privacy-mode failure: the in-memory stores keep working.
-    }
-  }
-  pendingWrites.clear();
-}
-
-function scheduleStorageWrite(): void {
-  if (storageWriteTimer !== null) clearTimeout(storageWriteTimer);
-  storageWriteTimer = setTimeout(flushPersistedWrites, 800);
-}
-
-const deferredStorage: Storage = {
-  get length() {
-    return localStorage.length;
-  },
-  key: (index: number) => localStorage.key(index),
-  getItem: (key: string) => pendingWrites.get(key) ?? localStorage.getItem(key),
-  setItem: (key: string, value: string) => {
-    pendingWrites.set(key, String(value));
-    scheduleStorageWrite();
-  },
-  removeItem: (key: string) => {
-    pendingWrites.delete(key);
-    localStorage.removeItem(key);
-  },
-  clear: () => {
-    pendingWrites.clear();
-    localStorage.clear();
-  },
-};
-
-const deferredJsonStorage = createJSONStorage(() => deferredStorage);
-
-if (typeof window !== "undefined") {
-  window.addEventListener("pagehide", flushPersistedWrites);
 }
 
 /** Cap how much memory is injected into a prompt, so it can't grow unbounded. */
@@ -147,137 +84,3 @@ export function memoryBlock(): string {
   const body = lines.reverse().join("");
   return body ? header + body.trimEnd() : "";
 }
-
-// ── Conversation session store ─────────────────────────────────────────────────
-
-/**
- * A single message appended to a conversation session by an agent or human.
- *
- * - `agent`   — an action the AI agent took (e.g. "Rewrote introduction").
- * - `human`   — a verdict or comment left by the human (e.g. "Approved").
- * - `system`  — internal bookkeeping (e.g. document path at session start).
- */
-export type ConversationRole = "agent" | "human" | "system";
-
-export interface ConversationMessage {
-  id: string;
-  sessionId: string;
-  role: ConversationRole;
-  content: string;
-  /** Docs that were open / cited when this message was produced. */
-  citedDocs: string[];
-  timestampMs: number;
-}
-
-/** Maximum messages kept per session in-memory (older ones scroll off). */
-const MAX_MESSAGES_PER_SESSION = 200;
-/** Most messages kept across all sessions (the oldest go first), so the
- *  persisted store stays bounded however many sessions there are. */
-const MAX_MESSAGES_TOTAL = 2_000;
-
-interface ConversationSessionState {
-  /** Active session identifier — set when a new session starts. */
-  currentSessionId: string | null;
-  /** In-memory message log for the current session. */
-  messages: ConversationMessage[];
-
-  /** Start a new session (or resume an existing one by id). */
-  startSession: (sessionId?: string) => string;
-  /** Append a message to the current session. Returns the new message. */
-  appendMessage: (
-    role: ConversationRole,
-    content: string,
-    citedDocs?: string[],
-  ) => ConversationMessage | null;
-  /** Return the last `n` messages for the current session. */
-  getContext: (n?: number) => ConversationMessage[];
-  /** Clear all messages for the current session. */
-  clearSession: () => void;
-  /** End the session (clears currentSessionId). */
-  endSession: () => void;
-}
-
-function makeSessionId(): string {
-  return uniqueId("sess-", 8);
-}
-
-function makeMessageId(): string {
-  return uniqueId("msg-", 6);
-}
-
-/**
- * useConversationStore — multi-turn agent context for the current session.
- *
- * Persisted to localStorage under "mdopener-conversation" so the in-memory
- * state survives hot-reloads in development.  The Rust MCP layer handles
- * durable disk persistence to `~/.mdopener/sessions/{sessionId}.json`.
- */
-export const useConversationStore = create<ConversationSessionState>()(
-  persist(
-    (set, get) => ({
-      currentSessionId: null,
-      messages: [],
-
-      startSession: (sessionId) => {
-        const id = sessionId ?? makeSessionId();
-        set({ currentSessionId: id });
-        return id;
-      },
-
-      appendMessage: (role, content, citedDocs = []) => {
-        const { currentSessionId } = get();
-        if (!currentSessionId) return null;
-
-        const msg: ConversationMessage = {
-          id: makeMessageId(),
-          sessionId: currentSessionId,
-          role,
-          content: content.trim(),
-          citedDocs,
-          timestampMs: Date.now(),
-        };
-
-        set((s) => {
-          const updated = [...s.messages, msg];
-          // Keep only the most recent N messages of THIS session. The cap used
-          // to apply to all sessions together, so a busy session pushed every
-          // other session's messages out.
-          const own = updated.filter((m) => m.sessionId === currentSessionId).length;
-          let drop = Math.max(0, own - MAX_MESSAGES_PER_SESSION);
-          const kept =
-            drop === 0
-              ? updated
-              : updated.filter((m) => {
-                  if (drop > 0 && m.sessionId === currentSessionId) {
-                    drop--;
-                    return false;
-                  }
-                  return true;
-                });
-          return {
-            messages: kept.slice(Math.max(0, kept.length - MAX_MESSAGES_TOTAL)),
-          };
-        });
-
-        return msg;
-      },
-
-      getContext: (n = 20) => {
-        const { currentSessionId, messages } = get();
-        if (!currentSessionId) return [];
-        const session = messages.filter((m) => m.sessionId === currentSessionId);
-        return session.slice(Math.max(0, session.length - n));
-      },
-
-      // Only the current session's messages: this used to clear every
-      // session's, unlike what it is documented to do.
-      clearSession: () =>
-        set((s) => ({
-          messages: s.messages.filter((m) => m.sessionId !== s.currentSessionId),
-        })),
-
-      endSession: () => set({ currentSessionId: null }),
-    }),
-    { name: "mdopener-conversation", storage: deferredJsonStorage },
-  ),
-);
