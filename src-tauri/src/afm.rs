@@ -37,6 +37,18 @@ fn sidecar_io_error(step: &str, cause: impl std::fmt::Display) -> String {
     )
 }
 
+/// A line from the helper that is not the JSON it writes. The bare "Failed
+/// to parse sidecar response" named neither what the line was nor what to do
+/// next; like a pipe failure it is the model process misbehaving, so the
+/// next step is the same.
+#[cfg(any(test, target_os = "macos"))]
+fn sidecar_parse_error(e: impl std::fmt::Display, trimmed: &str) -> String {
+    format!(
+        "Could not read the on-device model's answer ({e}; line: {trimmed:?}). Send the \
+         request again; if it keeps failing, restart Ashlr MD or pick another AI provider."
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Re-use the DeltaPayload / DonePayload / ErrorPayload types from ai.rs.
 // They are not pub there, so we redefine the identical shapes here.
@@ -344,9 +356,8 @@ mod macos {
                 continue;
             }
 
-            let parsed: SidecarLine = serde_json::from_str(trimmed).map_err(|e| {
-                format!("Failed to parse sidecar response: {e} (line: {trimmed:?})")
-            })?;
+            let parsed: SidecarLine = serde_json::from_str(trimmed)
+                .map_err(|e| super::sidecar_parse_error(e, trimmed))?;
 
             // Only process lines belonging to this request.
             if parsed.id.as_deref() != Some(&request_id) {
@@ -482,5 +493,17 @@ mod tests {
         assert!(w.contains("another AI provider"), "{w}");
         assert!(!w.contains("sidecar"), "{w}");
         assert!(sidecar_io_error("read from", "x").contains("read from the on-device"));
+    }
+
+    /// A helper answer that is not JSON used to be "Failed to parse sidecar
+    /// response: <serde words>", which named neither what the line was for
+    /// the user nor what to do next.
+    #[test]
+    fn an_unreadable_sidecar_answer_names_the_next_step() {
+        let e = super::sidecar_parse_error("expected `,` at line 1 column 5", "{not json}");
+        assert!(e.contains("on-device model's answer"), "{e}");
+        assert!(e.contains("line: \"{not json}\""), "{e}");
+        assert!(e.contains("Send the request again"), "{e}");
+        assert!(e.contains("another AI provider"), "{e}");
     }
 }
