@@ -3121,6 +3121,22 @@ describe("autofix: described images beside an undescribed one", () => {
 });
 
 describe("autofix: undescribed image at document start", () => {
+  it.each(["\n", "\r\n"])("fixes only the image on line one (%j)", (nl) => {
+    const rules = [ruleMissingAltText];
+    const image = "![](images/chart.png)";
+    const tail = ["", "", "Example syntax:", "", "```md", image, "```", ""].join(nl);
+    const doc = `${image}${tail}`;
+    const expected = `![TODO: describe image](images/chart.png)${tail}`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(violations[0].range?.from.offset).toBe(0);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("adds a description while preserving subsequent text and mixed line endings", () => {
     const rules = [ruleMissingAltText];
     const image = '![](images/chart.png?v=2#top "Chart")';
