@@ -34151,6 +34151,30 @@ describe("autofix: valid absolute links", () => {
     expect(applyAllFixes(doc, violations)).toBe(doc);
   });
 
+  it.each(["\n", "\r\n"])(
+    "preserves a valid HTTPS link label, destination, and surrounding text while fixing a sibling empty href (%j)",
+    (nl) => {
+      const rules = [ruleInvalidLinkTarget];
+      const kept =
+        '[release notes](https://docs.example.com/releases/v2.3?ref=md#summary "Release notes")';
+      const preservedSentence = `Before ${kept}, after the update.`;
+      const doc = `${preservedSentence}${nl}Fix [missing]() now.${nl}`;
+      const expected = `${preservedSentence}${nl}Fix [missing](TODO) now.${nl}`;
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      expect(doc.slice(violations[0].range!.from.offset, violations[0].range!.to.offset)).toBe(
+        "[missing]()",
+      );
+
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(fixed).toContain(kept);
+      expect(fixed.split(nl)[0]).toBe(preservedSentence);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
+
   it("changes only the empty href when an absolute link sits beside it", () => {
     const rules = [ruleInvalidLinkTarget];
     const doc = "See [site](https://example.com/a?b=1#c) and [empty]() today.\n";
