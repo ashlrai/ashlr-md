@@ -497,6 +497,35 @@ describe("invalid link in a blockquote", () => {
     expect(applyAllFixes(doc, violations)).toBe(expected);
     expect(lintDocument(expected, { rules })).toEqual([]);
   });
+
+  it.each(["\n", "\r\n"])(
+    "preserves an alert blockquote and formatted link label (%j)",
+    (newline) => {
+      const lines = [
+        "> [!NOTE]",
+        "> Read the [**release** &amp; migration guide](?) before upgrading.",
+        ">",
+        "> See [requirements](./requirements.md) for details.",
+        "",
+      ];
+      const doc = lines.join(newline);
+      const expected = doc.replace("guide](?)", "guide](TODO)");
+      const rules = [ruleInvalidLinkTarget];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      const { from, to } = violations[0].range!;
+      expect(doc.slice(from.offset, to.offset)).toBe(
+        "[**release** &amp; migration guide](?)",
+      );
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      const remaining = lintDocument(fixed, { rules });
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(fixed);
+    },
+  );
 });
 
 describe("invalid link in a heading", () => {
