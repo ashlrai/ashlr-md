@@ -827,7 +827,7 @@ describe("empty alt text in a footnote at the end of the document", () => {
 });
 
 describe("empty or whitespace-only image description", () => {
-  it.each(["\n", "\r\n"])(
+  it.each(["\n", "\r\n", "\r"])(
     "fixes an image at the end of a document without adding a newline (%j)",
     (newline) => {
       const source = 'images/chart.png?year=2026#q4 "Revenue chart"';
@@ -838,9 +838,15 @@ describe("empty or whitespace-only image description", () => {
       const violations = lintDocument(doc, { rules });
 
       expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(violations[0].range?.from.offset).toBe(prefix.length);
+      expect(violations[0].range?.to.offset).toBe(doc.length);
       expect(applyFix(doc, violations[0])).toBe(expected);
-      expect(applyAllFixes(doc, violations)).toBe(expected);
-      expect(lintDocument(expected, { rules })).toEqual([]);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(fixed).not.toMatch(/[\r\n]$/);
+      const remaining = lintDocument(fixed, { rules });
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(fixed);
     },
   );
 
