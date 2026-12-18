@@ -30792,6 +30792,41 @@ describe("combined invalid link + undescribed image: idempotence", () => {
     );
   });
 
+  it.each([
+    "\n",
+    "\r\n",
+  ])("preserves surrounding text when a link shrinks and an empty image alt grows (%j)", (newline) => {
+    const doc = [
+      "Intro café 🚀.",
+      'See [draft](        ), then  ![](chart.png?view=full#data "Chart") today.',
+      "Closing text.",
+      "",
+    ].join(newline);
+    const expected = [
+      "Intro café 🚀.",
+      'See [draft](TODO), then  ![TODO: describe image](chart.png?view=full#data "Chart") today.',
+      "Closing text.",
+      "",
+    ].join(newline);
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "invalid-link-target",
+      "missing-alt-text",
+    ]);
+    expect(applyFix(doc, violations[0])).toBe(
+      doc.replace("[draft](        )", "[draft](TODO)"),
+    );
+    expect(applyFix(doc, violations[1])).toBe(
+      doc.replace("![](", "![TODO: describe image]("),
+    );
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(applyAllFixes(doc, [...violations].reverse())).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+    expect(fixPass(fixed)).toBe(expected);
+  });
+
   it.each(["\n", "\r\n"])(
     "fixes the live link and image beside identical inline code (%j)",
     (newline) => {
