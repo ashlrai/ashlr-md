@@ -804,6 +804,27 @@ describe("empty or whitespace-only image description", () => {
     },
   );
 
+  it.each(["\n", "\r\n"])(
+    "fixes a multiline image at document start and preserves its caption (%j)",
+    (newline) => {
+      const source = `images/chart.png${newline}  "Revenue chart"`;
+      const remainder = ` Quarterly results.  ${newline}See [details](./details.md).`;
+      const image = `![](${source})`;
+      const doc = `${image}${remainder}`;
+      const expected = `![TODO: describe image](${source})${remainder}`;
+      const rules = [ruleMissingAltText];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(violations[0].range?.from.offset).toBe(0);
+      expect(violations[0].range?.to.offset).toBe(image.length);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
+
   it.each(["\n", "\r\n"].flatMap((newline) => [
     [newline, true],
     [newline, false],
