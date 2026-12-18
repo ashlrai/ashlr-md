@@ -34,10 +34,18 @@ mod ipc;
 mod cli_output;
 #[path = "../../../src/closest.rs"]
 mod closest;
+#[path = "../../../src/expand_home.rs"]
+mod expand_home;
 #[path = "../../../src/launch.rs"]
 mod launch;
+#[path = "../../../src/markdown_ext.rs"]
+mod markdown_ext;
 #[path = "../../../src/os_hint.rs"]
 mod os_hint;
+#[cfg(test)]
+#[path = "../../../src/test_stub.rs"]
+#[allow(dead_code)]
+mod test_stub;
 use cli_output::{has_debug_flag, install_quiet_panic_hook, print_stdout};
 
 /// How long the CLI waits for the OS launcher before reporting "not confirmed".
@@ -352,7 +360,7 @@ fn resolve_file_in(target: &str, home: Option<&Path>) -> Result<PathBuf, String>
     // `~/notes.md` in quotes (or from a script's `FILE="~/notes.md"`) reaches
     // mdopen unexpanded, and was looked for in a folder named `~` under the
     // working directory. A file that is really there by that name still wins.
-    let looked_up = match home_relative(target, home) {
+    let looked_up = match expand_home::expand_home_in(target, home) {
         Some(home) if std::fs::symlink_metadata(target).is_err() => home,
         _ => PathBuf::from(target),
     };
@@ -376,17 +384,17 @@ fn resolve_file_in(target: &str, home: Option<&Path>) -> Result<PathBuf, String>
     if !p.is_file() {
         return Err(format!("{target:?} is not a regular file (a socket, device or pipe?); pass a Markdown file, or pipe its text in with `cat notes.md | mdopen -`"));
     }
-    if !is_markdown_document_name(&p) {
+    if !markdown_ext::is_markdown_document_name(&p) {
         // `notes.md` linking to `.env` used to be called "not a Markdown
         // document" by its own, Markdown, name; the error names the target.
-        let what = if is_markdown_document_name(Path::new(target)) {
+        let what = if markdown_ext::is_markdown_document_name(Path::new(target)) {
             format!("{target:?} links to {}, which", p.display())
         } else {
             format!("{target:?}")
         };
         // `.plan.md` used to be called "not a Markdown document" too, though
         // its extension is; what stops it is the leading dot.
-        if has_markdown_extension(&p) {
+        if markdown_ext::is_markdown(&p) {
             return Err(format!(
                 "{what} is a dotfile: Ashlr MD does not open files whose names start \
                  with \".\". Rename it without the leading dot to open it"
@@ -394,7 +402,7 @@ fn resolve_file_in(target: &str, home: Option<&Path>) -> Result<PathBuf, String>
         }
         return Err(format!(
             "{what} is not a Markdown document: Ashlr MD opens .{} files that are not dotfiles",
-            MD_EXTENSIONS.join(", .")
+            markdown_ext::MD_EXTENSIONS.join(", .")
         ));
     }
     Ok(p)
@@ -415,44 +423,6 @@ fn missing_or_unresolved(target: &str, looked_up: &Path, e: &std::io::Error) -> 
         _ => format!("{target:?} does not exist"),
     }
 }
-
-/// `target` with a leading `~` (alone, or before `/`, or `\` on Windows) as
-/// `home`, as a shell would have expanded it; `None` for any other path
-/// (`~user/x.md` and a `~` later in the path are left as they are) or when
-/// there is no home directory. The MCP server expands `~` the same way.
-fn home_relative(target: &str, home: Option<&Path>) -> Option<PathBuf> {
-    let rest = target.strip_prefix('~')?;
-    let sep = rest.starts_with('/') || (cfg!(windows) && rest.starts_with('\\'));
-    if !rest.is_empty() && !sep {
-        return None;
-    }
-    let rest = rest.trim_start_matches(['/', '\\']);
-    let home = home?;
-    Some(if rest.is_empty() {
-        home.to_path_buf()
-    } else {
-        home.join(rest)
-    })
-}
-
-/// Whether the (resolved) path's file name is one the app opens: a Markdown
-/// extension and not a dotfile.
-fn is_markdown_document_name(p: &Path) -> bool {
-    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    has_markdown_extension(p) && !name.starts_with('.')
-}
-
-/// Whether the path's file name has a Markdown extension (dotfile or not).
-fn has_markdown_extension(p: &Path) -> bool {
-    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-}
-
-/// Extensions the app opens (mirrors `MD_EXTENSIONS` in src-tauri/src/document.rs).
-const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
 
 /// Read stdin into a temp `.md` file and return its path.
 fn read_stdin_to_temp() -> PathBuf {
@@ -774,9 +744,9 @@ fn hook_target(input: &str) -> Option<PathBuf> {
         return None;
     }
     let lower = path.to_ascii_lowercase();
-    let is_md = [".md", ".markdown", ".mdown", ".mkd", ".mdx"]
+    let is_md = markdown_ext::MD_EXTENSIONS
         .iter()
-        .any(|e| lower.ends_with(e));
+        .any(|e| lower.ends_with(&format!(".{e}")));
     if !is_md {
         return None;
     }
@@ -791,7 +761,8 @@ fn hook_target(input: &str) -> Option<PathBuf> {
     // file, used to be handed to the app, which refuses it.
     let abs = std::fs::canonicalize(&p).ok()?;
     // Not UTF-8 once resolved: the app would get a lossy path naming no file.
-    (abs.to_str().is_some() && abs.is_file() && is_markdown_document_name(&abs)).then_some(abs)
+    (abs.to_str().is_some() && abs.is_file() && markdown_ext::is_markdown_document_name(&abs))
+        .then_some(abs)
 }
 
 /// Whether a payload's `tool_response` says the tool failed: an object with
@@ -884,30 +855,7 @@ mod tests {
         a.iter().map(|s| s.to_string()).collect()
     }
 
-    /// A fresh scratch directory under the system temp dir, removed on drop.
-    struct Scratch(PathBuf);
-
-    impl Scratch {
-        fn new(name: &str) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("mdopen-main-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            Scratch(dir)
-        }
-
-        fn file(&self, rel: &str) -> PathBuf {
-            let p = self.0.join(rel);
-            std::fs::write(&p, "# hi\n").unwrap();
-            p
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::test_stub::Scratch;
 
     /// `--hook` read stdin to its end however long it was. Past the cap it
     /// stops reading and opens nothing (still silently, exit 0).
@@ -1189,7 +1137,7 @@ mod tests {
     #[test]
     fn resolve_file_rejects_directories_and_missing_paths() {
         let s = Scratch::new("resolve");
-        let f = s.file("a file é.md");
+        let f = s.file("a file é.md", "# hi\n");
         assert_eq!(
             resolve_file(f.to_str().unwrap()).unwrap(),
             std::fs::canonicalize(&f).unwrap()
@@ -1233,17 +1181,20 @@ mod tests {
     fn a_leading_tilde_is_the_home_directory() {
         let home = Path::new("/home/me");
         assert_eq!(
-            home_relative("~/notes/a.md", Some(home)),
+            expand_home::expand_home_in("~/notes/a.md", Some(home)),
             Some(home.join("notes/a.md"))
         );
-        assert_eq!(home_relative("~", Some(home)), Some(home.to_path_buf()));
+        assert_eq!(
+            expand_home::expand_home_in("~", Some(home)),
+            Some(home.to_path_buf())
+        );
         for kept in ["~user/a.md", "a/~/b.md", "notes.md", "/abs/a.md", "~a.md"] {
-            assert_eq!(home_relative(kept, Some(home)), None, "{kept}");
+            assert_eq!(expand_home::expand_home_in(kept, Some(home)), None, "{kept}");
         }
-        assert_eq!(home_relative("~/a.md", None), None);
+        assert_eq!(expand_home::expand_home_in("~/a.md", None), None);
         // Through resolve_file, with a scratch folder as the home.
         let s = Scratch::new("tilde");
-        let file = s.file("plan.md");
+        let file = s.file("plan.md", "# hi\n");
         assert_eq!(
             resolve_file_in("~/plan.md", Some(&s.0)),
             Ok(std::fs::canonicalize(&file).unwrap())
@@ -1264,20 +1215,20 @@ mod tests {
         // it anything else used to exit 0 with nothing opened.
         let s = Scratch::new("markdown-only");
         for name in ["notes.txt", "Makefile", ".env"] {
-            let f = s.file(name);
+            let f = s.file(name, "# hi\n");
             let err = resolve_file(f.to_str().unwrap()).unwrap_err();
             assert!(err.contains("not a Markdown document"), "{name}: {err}");
         }
         // A Markdown dotfile is refused for its leading dot, not called "not
         // a Markdown document".
-        let err = resolve_file(s.file(".env.md").to_str().unwrap()).unwrap_err();
+        let err = resolve_file(s.file(".env.md", "# hi\n").to_str().unwrap()).unwrap_err();
         assert!(err.contains("is a dotfile"), "{err}");
         assert!(err.contains("Rename it without the leading dot"), "{err}");
         assert!(!err.contains("not a Markdown document"), "{err}");
-        assert!(resolve_file(s.file("Plan.MD").to_str().unwrap()).is_ok());
+        assert!(resolve_file(s.file("Plan.MD", "# hi\n").to_str().unwrap()).is_ok());
         #[cfg(unix)]
         {
-            let secret = s.file("secret.txt");
+            let secret = s.file("secret.txt", "# hi\n");
             let link = s.0.join("link.md");
             std::os::unix::fs::symlink(&secret, &link).unwrap();
             let err = resolve_file(link.to_str().unwrap()).unwrap_err();
@@ -1291,7 +1242,7 @@ mod tests {
             );
         }
         // A name that is itself not a document does not claim a link.
-        let err = resolve_file(s.file("notes.txt").to_str().unwrap()).unwrap_err();
+        let err = resolve_file(s.file("notes.txt", "# hi\n").to_str().unwrap()).unwrap_err();
         assert!(!err.contains("links to"), "{err}");
     }
 
@@ -1357,7 +1308,7 @@ mod tests {
     #[test]
     fn stdin_temp_never_writes_through_a_planted_symlink() {
         let s = Scratch::new("symlink");
-        let victim = s.file("victim.md");
+        let victim = s.file("victim.md", "# hi\n");
         let planted = s.0.join("mdopen-stdin-x-0.md");
         std::os::unix::fs::symlink(&victim, &planted).unwrap();
         let written = write_exclusive(&s.0, "mdopen-stdin-x", b"payload").unwrap();
@@ -1384,7 +1335,7 @@ mod tests {
     #[test]
     fn hook_target_opens_absolute_markdown() {
         let s = Scratch::new("hook-abs");
-        let f = s.file("a file é.md");
+        let f = s.file("a file é.md", "# hi\n");
         assert_eq!(
             hook_target(&payload(Path::new("/"), f.to_str().unwrap())),
             Some(std::fs::canonicalize(&f).unwrap())
@@ -1394,7 +1345,7 @@ mod tests {
     #[test]
     fn hook_target_resolves_relative_paths_against_payload_cwd() {
         let s = Scratch::new("hook-rel");
-        let f = s.file("PLAN.md");
+        let f = s.file("PLAN.md", "# hi\n");
         assert_eq!(
             hook_target(&payload(&s.0, "PLAN.md")),
             Some(std::fs::canonicalize(&f).unwrap())
@@ -1420,7 +1371,7 @@ mod tests {
     #[test]
     fn hook_target_opens_only_what_a_write_tool_wrote_after_the_fact() {
         let s = Scratch::new("hook-event");
-        let f = s.file("PLAN.md");
+        let f = s.file("PLAN.md", "# hi\n");
         let with = |event: serde_json::Value, tool: serde_json::Value| {
             let mut v: serde_json::Value = serde_json::from_str(&payload(&s.0, "PLAN.md")).unwrap();
             v["hook_event_name"] = event;
@@ -1461,7 +1412,7 @@ mod tests {
     #[test]
     fn hook_target_opens_nothing_when_the_tool_failed() {
         let s = Scratch::new("hook-failed");
-        let f = s.file("PLAN.md");
+        let f = s.file("PLAN.md", "# hi\n");
         let with = |response: serde_json::Value| {
             let mut v: serde_json::Value = serde_json::from_str(&payload(&s.0, "PLAN.md")).unwrap();
             v["tool_response"] = response;
@@ -1495,7 +1446,7 @@ mod tests {
     #[test]
     fn hook_target_skips_dotfiles_after_resolving_links() {
         let s = Scratch::new("hook-dot");
-        let dot = s.file(".notes.md");
+        let dot = s.file(".notes.md", "# hi\n");
         assert_eq!(hook_target(&payload(&s.0, dot.to_str().unwrap())), None);
         assert_eq!(hook_target(&payload(&s.0, ".notes.md")), None);
         #[cfg(unix)]
@@ -1509,7 +1460,7 @@ mod tests {
                 assert_eq!(hook_target(&payload(&s.0, link)), None, "{link}");
             }
             // A link to a Markdown document still opens it.
-            let real = s.file("real.md");
+            let real = s.file("real.md", "# hi\n");
             std::os::unix::fs::symlink(&real, s.0.join("alias.md")).unwrap();
             assert_eq!(
                 hook_target(&payload(&s.0, "alias.md")),

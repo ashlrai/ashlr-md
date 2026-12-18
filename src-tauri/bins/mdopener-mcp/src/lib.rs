@@ -11,8 +11,19 @@ pub mod handshake;
 mod closest;
 #[path = "../../../src/launch.rs"]
 pub mod launch;
+// The `~` expansion mdopener_dir delegates to, and the Markdown extension
+// checks path-taking tools apply (shared with the app and mdopen).
+#[path = "../../../src/expand_home.rs"]
+mod expand_home;
+#[path = "../../../src/markdown_ext.rs"]
+pub mod markdown_ext;
 pub mod local_inference_probe;
 pub mod offline;
+// The test helpers (Scratch, the HTTP stub) the shared files' tests use.
+#[cfg(test)]
+#[path = "../../../src/test_stub.rs"]
+#[allow(dead_code)]
+mod test_stub;
 
 // ── JSON-RPC types ────────────────────────────────────────────────────────────
 
@@ -3719,7 +3730,7 @@ pub fn disk_vault_scan(dir: &std::path::Path) -> DiskVaultScan {
                 .file_name()
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default();
-            !name.starts_with('.') && has_markdown_extension(p)
+            !name.starts_with('.') && markdown_ext::is_markdown(p)
         };
         let real = std::fs::canonicalize(path).ok();
         match &real {
@@ -5480,16 +5491,9 @@ fn read_regular_file(path: impl AsRef<std::path::Path>, limit: u64) -> std::io::
     Ok(text)
 }
 
-/// Markdown extensions a path-taking read tool may open. Mirrors the app's
-/// `MD_EXTENSIONS` (src-tauri/src/document.rs).
-pub const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
-
-/// Whether `p`'s extension is one of [`MD_EXTENSIONS`], in any case.
-fn has_markdown_extension(p: &std::path::Path) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-}
+/// Markdown extensions a path-taking read tool may open — the app's
+/// `MD_EXTENSIONS` (src-tauri/src/markdown_ext.rs, shared by `#[path]`).
+pub use markdown_ext::MD_EXTENSIONS;
 
 /// Resolve a caller-supplied path for a tool that reads a document straight
 /// from disk (no app involved), refusing anything that is not a Markdown
@@ -5545,7 +5549,7 @@ fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocumen
         .and_then(|n| n.to_str())
         .map(|n| n.starts_with('.'))
         .unwrap_or(true);
-    let markdown = has_markdown_extension(p);
+    let markdown = markdown_ext::is_markdown(p);
     // A directory used to be refused as "only Markdown documents ... can be
     // opened", which did not say what was wrong with it or what to pass.
     if p.is_dir() {

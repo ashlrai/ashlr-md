@@ -12,6 +12,7 @@ mod default_handler;
 mod doc_read;
 mod document;
 mod embed;
+mod expand_home;
 mod export;
 mod export_path;
 mod file_handler;
@@ -25,6 +26,7 @@ mod local_inference_gate;
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub use local_inference::{anthropic_client_builder, client_builder as local_client_builder};
+mod markdown_ext;
 mod markdown_lines;
 mod mdopener_dir;
 mod os_hint;

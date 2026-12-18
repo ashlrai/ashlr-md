@@ -1025,8 +1025,9 @@ impl std::fmt::Display for PathRefusal {
         match self {
             Self::NotMarkdown(abs) => write!(
                 f,
-                "Refusing to open '{abs}': agents can open only Markdown documents (.md, \
-                 .markdown, .mdown, .mkd, .mdx) that are not dotfiles."
+                "Refusing to open '{abs}': agents can open only Markdown documents (.{}) \
+                 that are not dotfiles.",
+                crate::markdown_ext::MD_EXTENSIONS.join(", .")
             ),
             Self::Missing(abs) => write!(f, "Cannot open '{abs}': the file does not exist."),
         }
@@ -1044,7 +1045,7 @@ pub(crate) fn checked_agent_document(
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| raw.to_string());
     let p = std::path::Path::new(&abs);
-    let markdown = crate::document::is_markdown(p);
+    let markdown = crate::markdown_ext::is_markdown(p);
     let hidden = p
         .file_name()
         .and_then(|n| n.to_str())
@@ -3840,23 +3841,7 @@ mod tests {
     }
 
     /// A scratch directory removed on drop (the app crate has no tempfile).
-    struct Scratch(std::path::PathBuf);
-    impl Scratch {
-        fn new(tag: &str) -> Self {
-            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            let n = N.fetch_add(1, Ordering::Relaxed);
-            let p =
-                std::env::temp_dir().join(format!("ipc-sessions-{tag}-{}-{n}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&p);
-            std::fs::create_dir_all(&p).unwrap();
-            Scratch(p)
-        }
-    }
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::test_stub::Scratch;
 
     fn msg(id: &str, session: &str, ts: u64) -> SessionMessage {
         SessionMessage {
