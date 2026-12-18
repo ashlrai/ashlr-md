@@ -23486,6 +23486,35 @@ describe("autofix: [1] prose preservation across block contexts", () => {
 describe("autofix: valid link and described image no-op", () => {
   const pair = [ruleInvalidLinkTarget, ruleMissingAltText];
 
+  it.each(["\n", "\r\n"])(
+    "preserves a valid link and described image sharing a label and destination (%j)",
+    (nl) => {
+      const destination = "images/editor.png?size=2#preview";
+      const label = "Editor layout";
+      const intact = `[${label}](${destination}) and ![${label}](${destination})`;
+      const header = ["---", "title: Editor", "---", "", "# Editor", ""].join(nl);
+      const clean = `${header}${nl}${intact}${nl}`;
+      const cleanViolations = lintDocument(clean);
+
+      expect(cleanViolations).toEqual([]);
+      expect(applyAllFixes(clean, cleanViolations)).toBe(clean);
+
+      const doc = `${header}${nl}[${label}](?) beside ${intact} and ![](${destination})${nl}`;
+      const expected = `${header}${nl}[${label}](TODO) beside ${intact} and ![TODO: describe image](${destination})${nl}`;
+      const violations = lintDocument(doc);
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+        "invalid-link-target",
+        "missing-alt-text",
+      ]);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      const remaining = lintDocument(fixed);
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(fixed);
+    },
+  );
+
   it.each([
     ["\n", "\r\n"],
     ["\r\n", "\n"],
