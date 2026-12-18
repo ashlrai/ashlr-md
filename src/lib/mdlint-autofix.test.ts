@@ -3510,6 +3510,28 @@ describe("autofix: undescribed image with a Unicode source", () => {
     }
   });
 
+  it.each(["\n", "\r\n"])(
+    "preserves literal Unicode alongside Markdown character references and URL escapes (%j)",
+    (nl) => {
+      const destination = "画像/cafe\u0301-&#x1F4CA;.png?名前=星&amp;scale=%e2%98%85#詳細";
+      const image = `![](${destination})`;
+      const doc = `Gallery 📷${nl}${nl}${image}${nl}`;
+      const expected = `Gallery 📷${nl}${nl}![TODO: describe image](${destination})${nl}`;
+      const rules = [ruleMissingAltText];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      const { from, to } = violations[0].range!;
+      expect(doc.slice(from.offset, to.offset)).toBe(image);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      const remaining = lintDocument(fixed, { rules });
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(fixed);
+    },
+  );
+
   it("reports code-unit offsets when supplementary-plane characters precede the image", () => {
     const rules = [ruleMissingAltText];
     const source = "images/図.png";
