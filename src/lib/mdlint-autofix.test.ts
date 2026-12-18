@@ -2029,6 +2029,29 @@ describe("undescribed image beside a valid image", () => {
 });
 
 describe("empty-alt image beside an ordinary link", () => {
+  it.each([
+    true,
+    false,
+  ])("preserves the link sharing the image destination (link first: %s)", (linkFirst) => {
+    const destination = './images/chart.png?size=2#preview "Chart"';
+    const link = `[Open chart](${destination})`;
+    const image = `![](${destination})`;
+    const prefix = "---\ntitle: Chart\n---\n\n";
+    const doc = `${prefix}See ${linkFirst ? `${link} ${image}` : `${image} ${link}`} here.\n`;
+    const expected = doc.replace(image, `![TODO: describe image](${destination})`);
+    const violations = lintDocument(doc);
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(violations[0].range).toMatchObject({
+      from: { offset: doc.indexOf(image) },
+      to: { offset: doc.indexOf(image) + image.length },
+    });
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed)).toEqual([]);
+  });
+
   it.each([true, false])("preserves the link (link first: %s)", (linkFirst) => {
     const link = '[guide](./guide.md?view=full#start "Guide")';
     const image = '![](images/chart.png "Chart")';
