@@ -18067,6 +18067,34 @@ describe("rule:invalid-link-target CRLF document", () => {
 });
 
 describe("rule:missing-alt-text CRLF document", () => {
+  it.each(["---", "..."])(
+    "fixes the body image after matching YAML metadata (%s)",
+    (closing) => {
+      const image = "![](images/chart.png)";
+      const frontmatter = [
+        "---",
+        "title: Gallery",
+        "example: |-",
+        `  ${image}`,
+        closing,
+        "",
+        "",
+      ].join("\r\n");
+      const doc = `${frontmatter}${image}\r\n\r\nChart notes.\r\n`;
+      const expected = `${frontmatter}![TODO: describe image](images/chart.png)\r\n\r\nChart notes.\r\n`;
+      const violations = lintDocument(doc);
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(violations[0].range?.from.offset).toBe(frontmatter.length);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      const remaining = lintDocument(fixed);
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(fixed);
+    },
+  );
+
   it("preserves the CRLF between an image destination and its title", () => {
     const destination = 'images/chart.png\r\n  "Quarterly results"';
     const before = "# Report\r\n\r\nSee the chart ";
