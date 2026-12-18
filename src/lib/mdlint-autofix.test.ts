@@ -2187,6 +2187,35 @@ describe("undescribed image on the last line", () => {
 });
 
 describe("two undescribed images on separate lines", () => {
+  it.each(["\n", "\r\n"])(
+    "preserves both linked image sources and targets after a fix and re-lint (%j)",
+    (newline) => {
+      const first = "[![](images/map.svg#north)](./north.md)";
+      const second = "[![](images/map.svg#south)](./south.md)";
+      const fixedFirst = "[![TODO: describe image](images/map.svg#north)](./north.md)";
+      const fixedSecond = "[![TODO: describe image](images/map.svg#south)](./south.md)";
+      const doc = [first, second].join(newline);
+      const expected = [fixedFirst, fixedSecond].join(newline);
+      const rules = [ruleMissingAltText, ruleInvalidLinkTarget];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+        "missing-alt-text",
+        "missing-alt-text",
+      ]);
+      expect(violations.map(({ range }) => range?.from.line)).toEqual([1, 2]);
+      expect(applyAllFixes(doc, violations)).toBe(expected);
+
+      const partiallyFixed = applyFix(doc, violations[0]);
+      expect(partiallyFixed).toBe([fixedFirst, second].join(newline));
+      const remaining = lintDocument(partiallyFixed, { rules });
+      expect(remaining.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(remaining[0].range?.from.line).toBe(2);
+      expect(applyFix(partiallyFixed, remaining[0])).toBe(expected);
+      expect(lintDocument(expected, { rules })).toEqual([]);
+    },
+  );
+
   it.each(["\n", "\r\n"])("fixes both images in their original order (%j)", (nl) => {
     const doc = ["First: ![](first.png)", "Between images.", "Second: ![](second.svg)", ""].join(nl);
     const expected = [
