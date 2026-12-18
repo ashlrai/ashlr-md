@@ -12,7 +12,7 @@ import { useSettingsStore } from "../../../store/settingsStore";
 import { SpinnerIcon } from "../icons";
 
 /** Opt-in switch: keep the semantic index fresh without pressing Reindex. */
-export function AutoEmbedToggle() {
+function AutoEmbedToggle() {
   const enabled = useSettingsStore((s) => s.autoEmbedIndex);
   const setEnabled = useSettingsStore((s) => s.setAutoEmbedIndex);
   return (

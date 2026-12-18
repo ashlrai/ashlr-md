@@ -47,7 +47,7 @@ export function splitLines(text: string): string[] {
 }
 
 /** Default bound on the edit distance searched before a coarse diff. */
-export const DEFAULT_MAX_EDITS = 2000;
+const DEFAULT_MAX_EDITS = 2000;
 
 /**
  * The diff from `a` to `b`: runs of equal, deleted and inserted lines, in

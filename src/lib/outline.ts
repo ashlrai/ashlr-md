@@ -597,7 +597,7 @@ function textPlugins(value: string, inLink: boolean): string {
 }
 
 /** A code span or inline math in a block's inline text ({@link inlineSpans}). */
-export interface InlineSpan {
+interface InlineSpan {
   kind: "code" | "math";
   /** Offset of its opening run. */
   start: number;
@@ -621,7 +621,7 @@ export interface InlineSpan {
  * opens first holds the other's character as content (`` `$` `` is code,
  * `` $`$ `` math). The rule of mdopener-mcp's `inline_spans`.
  */
-export function inlineSpans(text: string, math = true): InlineSpan[] {
+function inlineSpans(text: string, math = true): InlineSpan[] {
   const out: InlineSpan[] = [];
   // Link texts open (`[` or `![`) and not yet closed.
   let brackets = 0;

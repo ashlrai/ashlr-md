@@ -7,7 +7,7 @@
  * The raw source editor, by contrast, edits the full content losslessly.
  */
 
-export interface SplitDocument {
+interface SplitDocument {
   /** The frontmatter block including its closing fence and trailing newline, or "". */
   frontmatter: string;
   /** Everything after the frontmatter. */

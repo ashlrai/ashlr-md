@@ -13,7 +13,7 @@ import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import type { EditorView } from "@milkdown/kit/prose/view";
 
 /** The editor's Markdown parser (`ctx.get(parserCtx)`). */
-export type MarkdownParser = (markdown: string) => ProseNode;
+type MarkdownParser = (markdown: string) => ProseNode;
 
 /** The first image's `src` and `alt` in `doc`, or null when it has none. */
 function firstImage(doc: ProseNode): { src: string; alt: string } | null {

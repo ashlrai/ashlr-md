@@ -26,7 +26,7 @@ async function openForAgent(path: string): Promise<string | null> {
  * What `present_document` without `path` answers when no document is open.
  * It used to stop at "No document is open to present." with no next step.
  */
-export const NO_DOCUMENT_TO_PRESENT =
+const NO_DOCUMENT_TO_PRESENT =
   "No document is open to present. Pass `path` to present_document, or call open_file with the document's `path` first.";
 
 // ── mcp://open ────────────────────────────────────────────────────────────────

@@ -77,7 +77,7 @@ function DocTypeHint({ docType }: { docType: DocType }) {
 // ---------------------------------------------------------------------------
 
 /** Maximum number of retry attempts after an initial failure. */
-export const MAX_RETRIES = 3;
+const MAX_RETRIES = 3;
 
 // ---------------------------------------------------------------------------
 // Max characters of document content we include as system context (~2000 tok)

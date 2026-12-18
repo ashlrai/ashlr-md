@@ -11,7 +11,7 @@ import { create } from "zustand";
 
 export type ToastKind = "success" | "error" | "info";
 
-export interface Toast {
+interface Toast {
   id: number;
   kind: ToastKind;
   message: string;

@@ -27,14 +27,14 @@ import type { ExportPayload } from "./types";
  * "Switch to Read view before exporting.", names a toggle only the human can
  * click; `open_file` with `mode: "read"` switches an open document's view.
  */
-export const NOT_IN_READ_VIEW =
+const NOT_IN_READ_VIEW =
   'Export failed in the app: the document is not in Read view, which a headless export renders. Call open_file with its path and mode "read", then retry.';
 
 /**
  * The agent's reply when no document is open. It used to say "open one
  * before exporting" without the tool that does it.
  */
-export const NO_DOCUMENT_TO_EXPORT =
+const NO_DOCUMENT_TO_EXPORT =
   'No document is open to export. Call open_file with the document\'s `path` and mode "read", then retry.';
 
 export function handleExportPayload(): Promise<UnlistenFn> {

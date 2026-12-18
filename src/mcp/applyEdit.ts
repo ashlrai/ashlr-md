@@ -20,7 +20,7 @@
 
 import { escapeRegExp } from "../lib/regex";
 
-export interface EditOutcome {
+interface EditOutcome {
   ok: boolean;
   /** Replacements made: 1 on success, 0 on any failure. */
   replaced: number;
@@ -31,7 +31,7 @@ export interface EditOutcome {
 }
 
 /** A match of `find` in a document: `[start, end)`. */
-export interface FindMatch {
+interface FindMatch {
   start: number;
   end: number;
 }
@@ -45,7 +45,7 @@ export interface FindMatch {
  * it, often had LF breaks. A match never starts between the `\r` and the
  * `\n` of a line break.
  */
-export function findMatches(content: string, find: string): FindMatch[] {
+function findMatches(content: string, find: string): FindMatch[] {
   if (find === "") return [];
   const out: FindMatch[] = [];
   if (!find.includes("\n")) {
@@ -177,7 +177,7 @@ export function applyUniqueEdit(
  *                Currently assigned by occurrence order (first = rank 1),
  *                which matches user expectation for most editing workflows.
  */
-export interface StreamEditCandidate {
+interface StreamEditCandidate {
   matchIndex: number;
   startLine: number;
   diff: string;
@@ -194,7 +194,7 @@ export interface StreamEditCandidate {
  *
  * When `ok` is false, `error` describes why (empty find, not found, etc.).
  */
-export interface StreamEditDiffResult {
+interface StreamEditDiffResult {
   ok: boolean;
   diff?: string;
   /** Populated only when matchCount > 1. */

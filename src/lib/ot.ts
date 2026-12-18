@@ -29,9 +29,9 @@
 
 // ── Component types ───────────────────────────────────────────────────────────
 
-export type RetainComponent = { type: "retain"; count: number };
-export type InsertComponent = { type: "insert"; text: string };
-export type DeleteComponent = { type: "delete"; count: number };
+type RetainComponent = { type: "retain"; count: number };
+type InsertComponent = { type: "insert"; text: string };
+type DeleteComponent = { type: "delete"; count: number };
 export type OtComponent = RetainComponent | InsertComponent | DeleteComponent;
 
 // ── Operation ─────────────────────────────────────────────────────────────────

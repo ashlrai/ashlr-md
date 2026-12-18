@@ -249,7 +249,7 @@ export function sourceRanges(
 }
 
 /** {@link sourceRanges}: where each top-level node's Markdown is. */
-export interface SourceMap {
+interface SourceMap {
   /** Each top-level node's source range (null: it has no block of its own). */
   blocks: (BlockRange | null)[];
   /** The link reference definitions'. */
@@ -264,7 +264,7 @@ export interface SourceMap {
 }
 
 /** Remark-stringify settings {@link blockStyle} extracts from a source block. */
-export interface BlockStyle {
+interface BlockStyle {
   setext?: boolean;
   closeAtx?: boolean;
   bullet?: "-" | "+" | "*";
@@ -322,7 +322,7 @@ export function blockStyle(original: string, node: MdNode): BlockStyle {
   return style;
 }
 
-export interface SpliceInput<N extends PmNode<N> = DefaultPmNode> {
+interface SpliceInput<N extends PmNode<N> = DefaultPmNode> {
   /** The body as it was loaded. */
   original: string;
   /** {@link sourceRanges} of `original` for `initial`. */
@@ -521,7 +521,7 @@ function separates(gap: string): boolean {
  * or `written` (the serializer's whole output) when the source cannot be
  * mapped or anything fails.
  */
-export function sourceKeeper(ctx: Ctx, original: string): (written: string) => string {
+function sourceKeeper(ctx: Ctx, original: string): (written: string) => string {
   let initial: ProseNode;
   let map: ReturnType<typeof sourceRanges>;
   try {
@@ -850,7 +850,7 @@ function columnMap(ws: TableRow[], ss: TableRow[]): (number | null)[] | null {
  * (the list first): `-`, `+` or `*` for a bullet list, `.` or `)` for an
  * ordered one, "" when it cannot be read.
  */
-export function listMarkers(original: string, node: MdNode): string[] {
+function listMarkers(original: string, node: MdNode): string[] {
   const out: string[] = [];
   const walk = (n: MdNode) => {
     if (n.type === "list") {
@@ -1291,7 +1291,7 @@ export function listSpread(value: unknown): boolean {
  * ({@link withoutLeadingEmptyParagraph}). Pass to `editor.config` before the
  * editor is created.
  */
-export function keepTightBulletLists(ctx: Ctx): void {
+function keepTightBulletLists(ctx: Ctx): void {
   ctx.update(bulletListSchema.key, (prev) => (c) => {
     const base = prev(c);
     return {
@@ -1345,7 +1345,7 @@ export function keepTightBulletLists(ctx: Ctx): void {
  * item is written as the source had it. An item that is only an empty
  * paragraph is left as it is.
  */
-export function withoutLeadingEmptyParagraph(content: Fragment): Fragment {
+function withoutLeadingEmptyParagraph(content: Fragment): Fragment {
   const first = content.firstChild;
   if (
     content.childCount < 2 ||
@@ -1363,7 +1363,7 @@ export function withoutLeadingEmptyParagraph(content: Fragment): Fragment {
  * empty paragraph as `<br />`, so a table with an empty cell gained a
  * `<br />` in it whenever the table was written.
  */
-export function isEmptyCell(node: {
+function isEmptyCell(node: {
   childCount: number;
   firstChild: { type: { name: string }; content: { size: number } } | null;
 }): boolean {
@@ -1380,7 +1380,7 @@ export function isEmptyCell(node: {
  * Milkdown config: write an empty table cell (header or body) empty, not
  * as `<br />` (see {@link isEmptyCell}). Pass to `editor.config`.
  */
-export function keepEmptyTableCells(ctx: Ctx): void {
+function keepEmptyTableCells(ctx: Ctx): void {
   for (const schema of [tableCellSchema, tableHeaderSchema]) {
     ctx.update(schema.key, (prev) => (c) => {
       const base = prev(c);
@@ -1440,7 +1440,7 @@ export function dropEmptyLineBreaks(tree: unknown): void {
  * in place of the commonmark preset's remark plugin, which dropped every
  * `<br>`. Use it after the preset (Crepe's `editor.use`, before create).
  */
-export const keepInlineLineBreaks: MilkdownPlugin = (ctx) => async () => {
+const keepInlineLineBreaks: MilkdownPlugin = (ctx) => async () => {
   await ctx.wait(InitReady);
   const options = ctx.get(remarkPreserveEmptyLinePlugin.options.key);
   const narrowed = () => (tree: unknown) => dropEmptyLineBreaks(tree);
@@ -1455,7 +1455,7 @@ export const keepInlineLineBreaks: MilkdownPlugin = (ctx) => async () => {
  * change report comes 200 ms after the last keystroke, and a window closed
  * in that time read as having nothing unsaved, so it closed without asking.
  */
-export const signalPendingEdits: MilkdownPlugin = $prose(
+const signalPendingEdits: MilkdownPlugin = $prose(
   () =>
     new Plugin({
       view: () => ({

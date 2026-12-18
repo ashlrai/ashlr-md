@@ -22,11 +22,11 @@ export const CLOSE_REQUEST_EVENT = "close-guard://request";
 /** Button labels of the close prompt. */
 export const CLOSE_SAVE_ALL = "Save All";
 export const CLOSE_DISCARD = "Close Without Saving";
-export const CLOSE_CANCEL = "Cancel";
+const CLOSE_CANCEL = "Cancel";
 
-export type CloseChoice = "save" | "discard" | "cancel";
+type CloseChoice = "save" | "discard" | "cancel";
 
-export interface UnsavedTab {
+interface UnsavedTab {
   id: string;
   fileName: string;
 }
@@ -65,7 +65,7 @@ export function choiceFromAnswer(answer: string): CloseChoice {
   return "cancel";
 }
 
-export interface CloseGuardDeps {
+interface CloseGuardDeps {
   /** The tabs with unsaved text, read when asked. */
   unsaved: () => UnsavedTab[];
   /** Ask the user. May throw (no dialog): the window then closes. */
@@ -113,7 +113,7 @@ async function askWithDialog(names: string[]): Promise<CloseChoice> {
  */
 export const PENDING_EDIT_RECHECK_MS = 500;
 
-export interface InstallOptions {
+interface InstallOptions {
   /** Forget the kept copy of unsaved text (Close Without Saving). */
   discard?: () => void;
   ask?: (names: string[]) => Promise<CloseChoice>;

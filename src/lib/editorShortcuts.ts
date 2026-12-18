@@ -23,7 +23,7 @@
  * The contextual information extracted from a list-item line so that the
  * caller can construct the correct continuation text.
  */
-export interface ListContext {
+interface ListContext {
   /** Leading whitespace that precedes the bullet marker. */
   indent: string;
   /** The bullet/marker token, e.g. "-", "*", "+", "1.", "42.". */
