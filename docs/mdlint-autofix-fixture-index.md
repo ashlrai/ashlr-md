@@ -6,7 +6,7 @@ Generated from [mdlint-autofix.test.ts](../src/lib/mdlint-autofix.test.ts).
 Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations;
 [table] declarations run once per row. Search the test file for a name.
 
-## Link fixtures (304)
+## Link fixtures (305)
 
 `describe("rule:invalid-link-target")`
 
@@ -63,6 +63,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - [table] "invalid link followed by punctuation %j: destination becomes TODO and the punctuation is unchanged"
 - [table] "preserves terminal punctuation %j after an invalid link without a final newline"
 - [table] "preserves the Markdown spelling of trailing punctuation %j"
+- [table] "preserves encoded punctuation touching both sides of an invalid link (%s, %s)"
 - [table] "invalid link wrapped in %s: destination becomes TODO and the punctuation around it is unchanged"
 - "inserts the TODO placeholder without changing sentence punctuation abutting the link"
 - "preserves bracketed prose beside an invalid link while repairing only the link"
