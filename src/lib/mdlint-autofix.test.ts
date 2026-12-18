@@ -62,6 +62,27 @@ describe("missing image alt text in a nested list", () => {
 });
 
 describe("missing image alt text on a later line", () => {
+  it.each([
+    "\n",
+    "\r\n",
+  ])("preserves the final prose line under all rules (%j)", (newline) => {
+    const prefix = ["---", "title: Report", "---", "", "# Report", ""].join(
+      newline,
+    );
+    const prose = "The café report has  updated figures\tfor review.";
+    const doc = `${prefix}${newline}![](chart.png)${newline}${prose}`;
+    const expected = `${prefix}${newline}![TODO: describe image](chart.png)${newline}${prose}`;
+    const violations = lintDocument(doc);
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    const remaining = lintDocument(fixed);
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(expected);
+  });
+
   it.each(["\n", "\r\n"])("changes only the real image with %j line endings", (newline) => {
     const image = "![](chart.png)";
     const lines = ["Report", "", "```md", image, "```", "", `See ${image} below.`, "End.", ""];
