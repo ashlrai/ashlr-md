@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import tempfile
 import sys
 import unittest
@@ -55,10 +56,10 @@ class ProvenanceTests(unittest.TestCase):
         self.data[f'{REPO}/actions/workflows/ci.yml/runs?event=push&head_sha={SHA}&per_page=100&page=1'] = {'total_count':0,'workflow_runs':[]}
         self.data[f'{REPO}/actions/runs/{CI}'] = copy.deepcopy(ci)
         required = {
-            'Linux full suite': ['Unit tests', 'Frontend build', 'Test release assembly validator',
-                                 'Install Linux system dependencies', 'Rust check (workspace)',
-                                 'Rust clippy (workspace, Linux)', 'Rust tests (workspace)'],
-            'macOS full suite': ['Rust check (workspace)', 'Rust clippy (workspace)'],
+            'Linux full suite (JS)': ['Unit tests', 'Frontend build'],
+            'Linux full suite (Rust)': ['Test release assembly validator', 'Install Linux system dependencies',
+                                        'Rust clippy (workspace, Linux)', 'Rust tests (workspace)'],
+            'macOS full suite': ['Rust clippy (workspace)'],
             'Check (Linux)': ['Require every needed job'],
             'Typecheck, lint, unit tests, crypto policy': [], 'Secret scan (diff)': [], 'Secret-shape scan': [],
         }
@@ -241,8 +242,8 @@ class ProvenanceTests(unittest.TestCase):
         for event in ('workflow_dispatch', 'push'):
             if event == 'push': self.use_push_ci()
             jobs = self.data[key]['jobs']
-            for name, step in [('Linux full suite','Rust tests (workspace)'),
-                               ('Linux full suite','Unit tests'), ('macOS full suite','Rust clippy (workspace)'),
+            for name, step in [('Linux full suite (Rust)','Rust tests (workspace)'),
+                               ('Linux full suite (JS)','Unit tests'), ('macOS full suite','Rust clippy (workspace)'),
                                ('Check (Linux)','Require every needed job')]:
                 target = next(s for j in jobs if j['name'] == name for s in j['steps'] if s['name'] == step)
                 target['conclusion'] = 'skipped'
@@ -277,6 +278,32 @@ class ProvenanceTests(unittest.TestCase):
         key = f'{REPO}/actions/runs/{CI}/attempts/1/jobs?per_page=100&page=1'
         for job in self.data[key]['jobs']:
             if job['name'] == 'Typecheck, lint, unit tests, crypto policy': job['name'] = 'Typecheck, lint, crypto policy'
+        with self.assertRaisesRegex(ValueError, 'no successful exact-SHA'): self.verify()
+        self.assertIsNotNone(self.verify(check_release_state=False))
+
+    def test_live_refuses_and_historical_qa_accepts_pre_split_linux_ci(self):
+        # CI before the JS/Rust split (v0.7.7 and earlier) ran one combined
+        # 'Linux full suite' job with a separate 'Rust check (workspace)' pass.
+        # Assembly of v0.7.8 (run 50137952682) failed because the live proof
+        # still pinned that composition; only historical QA may accept it.
+        key = f'{REPO}/actions/runs/{CI}/attempts/1/jobs?per_page=100&page=1'
+        presplit = [
+            ('Linux full suite', ('Unit tests', 'Frontend build', 'Test release assembly validator',
+                                  'Install Linux system dependencies', 'Rust check (workspace)',
+                                  'Rust clippy (workspace, Linux)', 'Rust tests (workspace)')),
+            ('macOS full suite', ('Rust check (workspace)', 'Rust clippy (workspace)')),
+            ('Check (Linux)', ('Require every needed job',)),
+            ('Typecheck, lint, crypto policy', ()),
+            ('Secret scan (diff)', ()),
+            ('Secret-shape scan', ()),
+        ]
+        self.data[key]['jobs'] = [
+            {'id': 201 + n, 'run_id': CI, 'run_attempt': 1, 'head_sha': SHA, 'name': name,
+             'status': 'completed', 'conclusion': 'success',
+             'steps': [{'name': step, 'status': 'completed', 'conclusion': 'success'} for step in steps]}
+            for n, (name, steps) in enumerate(presplit)
+        ]
+        self.data[key]['total_count'] = len(presplit)
         with self.assertRaisesRegex(ValueError, 'no successful exact-SHA'): self.verify()
         self.assertIsNotNone(self.verify(check_release_state=False))
     def test_ci_run_missing_typecheck_job_is_refused(self):
@@ -373,6 +400,33 @@ class ProvenanceTests(unittest.TestCase):
     def test_checked_in_release_workflow_builds_the_resolved_tag(self):
         text = (Path(__file__).resolve().parents[1] / '.github/workflows/release.yml').read_text()
         p.workflow_revision_builds_resolved_tag(text)
+
+    def test_ci_steps_mirror_the_checked_in_ci_workflow(self):
+        # ci.yml job and step names drift broke the v0.7.8 assembly
+        # (run 50137952682): the proof pinned names CI no longer runs. Pin
+        # CI_STEPS to the checked-in workflow so the next rename fails this
+        # suite on its push run instead of at the next release.
+        text = (Path(__file__).resolve().parents[1] / '.github/workflows/ci.yml').read_text()
+        jobs, current = {}, None
+        for line in text.splitlines():
+            found = re.match(r'^  ([A-Za-z][A-Za-z0-9-]*):\s*$', line)
+            if found:
+                current = found.group(1)
+                jobs[current] = {'name': None, 'steps': []}
+            elif current is not None:
+                found = re.match(r'^    name: (.+)$', line)
+                if found:
+                    jobs[current]['name'] = found.group(1)
+                    continue
+                found = re.match(r'^      - name: (.+)$', line)
+                if found:
+                    jobs[current]['steps'].append(found.group(1))
+        named = {info['name']: info['steps'] for info in jobs.values() if info['name']}
+        for job, steps in p.CI_STEPS.items():
+            self.assertIn(job, named, f'ci.yml must still define the pinned job {job!r}')
+            for step in steps:
+                self.assertEqual(named[job].count(step), 1,
+                                 f'ci.yml job {job!r} must run step {step!r} exactly once')
 
     def test_workflow_dispatch_on_main_accepts_peeled_tag_source(self):
         self.use_dispatch_release()
