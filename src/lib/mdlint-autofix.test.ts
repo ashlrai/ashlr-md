@@ -22642,6 +22642,9 @@ describe("autofix of an invalid link between two paragraphs with varied separato
     ["CRLF blank lines", "\r\n\r\n"],
     ["spaces on the blank line", "\n   \n"],
     ["tab on the blank line", "\n\t\n"],
+    ["CRLF then LF", "\r\n\n"],
+    ["LF then CRLF", "\n\r\n"],
+    ["mixed endings with whitespace on the blank line", "\r\n \t\n"],
   ])("changes only the invalid href and keeps the paragraph spacing (%s)", (_name, gap) => {
     const first = "First paragraph with a [valid](./ok.md) link.";
     const last = "Closing paragraph.";
@@ -22650,13 +22653,18 @@ describe("autofix of an invalid link between two paragraphs with varied separato
     const rules = [ruleInvalidLinkTarget];
     const violations = lintDocument(doc, { rules });
 
-    expect(violations).toHaveLength(1);
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect(from.offset).toBe(first.length + gap.length + "Go to ".length);
+    expect(doc.slice(from.offset, to.offset)).toBe("[broken]()");
     // Single-fix path and bulk path agree, and only the href bytes differ.
     expect(applyFix(doc, violations[0])).toBe(expected);
     const fixed = applyAllFixes(doc, violations);
     expect(fixed).toBe(expected);
     expect(fixed.length - doc.length).toBe("TODO".length);
-    expect(lintDocument(fixed, { rules })).toEqual([]);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(expected);
   });
 
   it("applying only the invalid-link violation from the default rule set keeps the spacing", () => {
