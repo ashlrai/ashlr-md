@@ -12765,6 +12765,25 @@ describe("rule:missing-alt-text", () => {
     expect(applyAllFixes(doc, violations)).toBe(doc);
   });
 
+  it.each(["\n", "\r\n"])(
+    "leaves a described image between Unicode sentences untouched (%j)",
+    (newline) => {
+      const doc = [
+        "---",
+        "title: Café report",
+        "---",
+        "",
+        "Cafe\u0301 visitors 👩🏽‍💻 reviewed the results.",
+        '東京の ![Gráfico de ventas del café](images/café.png?year=2026#summary "Résumé") を確認しました。',
+        "النتائج واضحة 🌍.",
+      ].join(newline);
+      const violations = lintDocument(doc);
+
+      expect(violations).toEqual([]);
+      expect(applyAllFixes(doc, violations)).toBe(doc);
+    },
+  );
+
   it.each([
     ["plain", "![Chart](a.png)"],
     ["single character", "![x](a.png)"],

@@ -6,7 +6,7 @@ Generated from [mdlint-autofix.test.ts](../src/lib/mdlint-autofix.test.ts).
 Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations;
 [table] declarations run once per row. Search the test file for a name.
 
-## Link fixtures (304)
+## Link fixtures (305)
 
 `describe("rule:invalid-link-target")`
 
@@ -63,6 +63,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - [table] "invalid link followed by punctuation %j: destination becomes TODO and the punctuation is unchanged"
 - [table] "preserves terminal punctuation %j after an invalid link without a final newline"
 - [table] "preserves the Markdown spelling of trailing punctuation %j"
+- [table] "preserves encoded punctuation touching both sides of an invalid link (%s, %s)"
 - [table] "invalid link wrapped in %s: destination becomes TODO and the punctuation around it is unchanged"
 - "inserts the TODO placeholder without changing sentence punctuation abutting the link"
 - "preserves bracketed prose beside an invalid link while repairing only the link"
@@ -317,7 +318,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - [table] "replaces invalid destinations %j and %j with TODO when each link fills its own line"
 ```
 
-## Image fixtures (117)
+## Image fixtures (118)
 
 `describe("rule:missing-alt-text")`
 
@@ -332,6 +333,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - [table] "preserves a Unicode image filename while inserting the placeholder (%s)"
 - [table] "inserts the placeholder and preserves a multi-word Unicode filename byte-for-byte (%s)"
 - [table] "leaves a described image and its surrounding text unchanged (line endings %j)"
+- [table] "leaves a described image between Unicode sentences untouched (%j)"
 - [table] "control: autofix leaves an image with a nonempty description unchanged (%s)"
 - "fixes only the undescribed image when it sits beside a described one"
 - [table] "inserts a placeholder in both undescribed images repeated on one line and keeps their sources (line endings %j)"
