@@ -17961,6 +17961,26 @@ describe("autofix: undescribed image surrounded by Unicode text", () => {
 });
 
 describe("rule:invalid-link-target CRLF document", () => {
+  it("preserves a UTF-8 BOM and trailing blank line when repairing a later link", () => {
+    const doc = "\uFEFFRelease notes\r\n\r\nSee [draft](?) for details.\r\n\r\n";
+    const expected = "\uFEFFRelease notes\r\n\r\nSee [draft](TODO) for details.\r\n\r\n";
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const offset = doc.indexOf("[draft](?)");
+    expect(violations[0].range).toEqual({
+      from: { line: 3, col: 4, offset },
+      to: { line: 3, col: 14, offset: offset + "[draft](?)".length },
+    });
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(fixed);
+  });
+
   it.each([
     "",
     "   ",
