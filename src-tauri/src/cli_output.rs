@@ -74,6 +74,9 @@ fn panic_text(payload: &(dyn std::any::Any + Send + 'static)) -> String {
 /// that closed early (`--help | head -1`) is not an error, so that exits 0
 /// in silence, and any other failure (a full disk) is reported on stderr
 /// with exit 1.
+// Only the mdopen and mdopener-mcp binaries write to stdout; the app crate
+// shares this module for the panic hook above.
+#[allow(dead_code)]
 pub(crate) fn print_stdout(text: &str) -> i32 {
     use std::io::Write as _;
     let mut out = std::io::stdout().lock();

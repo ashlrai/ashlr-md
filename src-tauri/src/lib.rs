@@ -6,6 +6,7 @@ mod agent_setup;
 mod ai;
 mod base_urls;
 mod cli_install;
+mod cli_output;
 mod close_guard;
 mod deep_link;
 mod default_handler;
@@ -88,6 +89,12 @@ impl PendingFiles {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A crash says one plain line, not "thread 'main' panicked at src/...:N"
+    // (and, from a terminal launch, possibly a backtrace the user did not ask
+    // for). `--debug` or RUST_BACKTRACE=1 keeps the full report: the same
+    // contract mdopen and mdopener-mcp install before doing anything else.
+    let args: Vec<String> = std::env::args().collect();
+    cli_output::install_quiet_panic_hook(cli_output::has_debug_flag(&args));
     tauri::Builder::default()
         // Must be the first plugin. A second launch (file manager open,
         // `xdg-open mdopener://…`) forwards its argv here and exits instead of

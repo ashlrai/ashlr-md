@@ -948,6 +948,20 @@ describe("exportPdf", () => {
     vi.restoreAllMocks();
   });
 
+  // A print() that throws used to reject with the bare DOM error ("Error:
+  // SecurityError: ..."); the rejection now names what failed and the
+  // fallback.
+  it("rejects with context and a fallback when print() throws", async () => {
+    const print = vi.fn(() => {
+      throw new DOMException("printing is blocked", "SecurityError");
+    });
+    patchIframe(print);
+    await expect(exportPdf("Blocked")).rejects.toMatch(
+      /PDF print dialog.*printing is blocked.*export as HTML and print from your browser/s,
+    );
+    vi.restoreAllMocks();
+  });
+
   it("rejects when contentDocument is null", async () => {
     const origCreate = document.createElement.bind(document);
     vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
