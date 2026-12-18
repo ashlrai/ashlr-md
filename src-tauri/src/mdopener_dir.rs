@@ -32,6 +32,9 @@ pub fn ipc_token_path() -> Option<PathBuf> {
 }
 
 /// `~/.mdopener/sessions`: one JSON file per session id.
+// Read by mdopener-mcp's conversation tools; the app includes this file for
+// the IPC port/token and review paths.
+#[allow(dead_code)]
 pub fn sessions_dir() -> Option<PathBuf> {
     file_in(dirs::home_dir(), "sessions")
 }
@@ -48,6 +51,8 @@ pub fn reviews_dir() -> Option<PathBuf> {
 /// other byte of the UTF-8 id is written as `%XX`. `%` itself is escaped, so
 /// `a.b` (`a%2Eb.json`) and `a_b` (`a_b.json`) no longer share a file, and no
 /// id can produce a separator, `..` or a dotfile.
+// Read by mdopener-mcp's session tools; the app never writes session files.
+#[allow(dead_code)]
 pub fn session_file_stem(session_id: &str) -> String {
     let mut safe = String::with_capacity(session_id.len());
     for b in session_id.bytes() {
@@ -62,6 +67,8 @@ pub fn session_file_stem(session_id: &str) -> String {
 
 /// `session_id`'s session file name (`<stem>.json`, see
 /// [`session_file_stem`]).
+// Read by mdopener-mcp's session tools; the app never writes session files.
+#[allow(dead_code)]
 pub fn session_file_name(session_id: &str) -> String {
     format!("{}.json", session_file_stem(session_id))
 }
@@ -69,6 +76,8 @@ pub fn session_file_name(session_id: &str) -> String {
 /// The stem earlier builds of both the app and mdopener-mcp used: every
 /// character other than an alphanumeric, `-` or `_` became `_`, so `a.b` and
 /// `a_b` shared `a_b.json`.
+// mdopener-mcp reads history under the legacy name; the app never does.
+#[allow(dead_code)]
 fn legacy_session_file_stem(session_id: &str) -> String {
     session_id
         .chars()
@@ -84,17 +93,23 @@ fn legacy_session_file_stem(session_id: &str) -> String {
 
 /// The legacy session file name (`<legacy stem>.json`). Only read, as a
 /// fallback for history saved before the injective mapping.
+// mdopener-mcp reads history under the legacy name; the app never does.
+#[allow(dead_code)]
 pub fn legacy_session_file_name(session_id: &str) -> String {
     format!("{}.json", legacy_session_file_stem(session_id))
 }
 
 /// Messages kept per session in memory and on disk.
+// mdopener-mcp's session tools cap with it; the app never writes sessions.
+#[allow(dead_code)]
 pub const MAX_MESSAGES_PER_SESSION: usize = 200;
 
 /// Largest session file any reader accepts and any writer writes: the 16 MiB
 /// a document may be (`MAX_DOCUMENT_BYTES` in `doc_read.rs` and in
 /// `mdopener-mcp`). A session file was read whole however large it was, so
 /// writers drop the oldest messages to stay under it.
+// mdopener-mcp's session tools read and write to it; the app never does.
+#[allow(dead_code)]
 pub const MAX_SESSION_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// `raw` with a leading `~` (alone, or followed by `/`, or `\` on Windows)
