@@ -17060,12 +17060,20 @@ describe("invalid-link-target autofix: idempotence", () => {
     const doc = [
       "See [empty]() and [spaces](  \t  ) then [hash](#) plus [query](?).",
       "Valid [docs](https://example.com) and [local](./file.md) stay.",
+      "Keep [pending](TODO), then fix [another draft]().",
+      "",
+    ].join(nl);
+    const expected = [
+      "See [empty](TODO) and [spaces](TODO) then [hash](TODO) plus [query](TODO).",
+      "Valid [docs](https://example.com) and [local](./file.md) stay.",
+      "Keep [pending](TODO), then fix [another draft](TODO).",
       "",
     ].join(nl);
 
     // First pass: lint + fix
     const once = fixPass(doc);
     expect(once).not.toBe(doc); // something must change
+    expect(once).toBe(expected);
 
     // Second pass: lint the fixed doc + fix again — must not change anything
     expect(fixPass(once)).toBe(once);
