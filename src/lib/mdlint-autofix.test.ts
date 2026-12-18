@@ -34426,6 +34426,44 @@ describe("invalid link in a task list item", () => {
 });
 
 describe("missing image alt text in a nested task list", () => {
+  it.each(["\n", "\r\n"])(
+    "repairs a link and an image in separate nested tasks (%j)",
+    (newline) => {
+      const lines = [
+        "1. Release checklist",
+        "   - [ ] Read [draft](?) before publishing.",
+        "   - [x] Keep café notes and [guide](./guide.md).",
+        '   - [ ] Review ![](chart.png "Results") today.',
+        "   - [x] Save ![Overview](overview.png).",
+        "",
+      ];
+      const doc = lines.join(newline);
+      const expected = [
+        lines[0],
+        "   - [ ] Read [draft](TODO) before publishing.",
+        lines[2],
+        '   - [ ] Review ![TODO: describe image](chart.png "Results") today.',
+        lines[4],
+        "",
+      ].join(newline);
+      const rules = [ruleInvalidLinkTarget, ruleMissingAltText];
+      const violations = lintDocument(doc, { rules });
+
+      expect(
+        violations.map(({ ruleId, range }) => [ruleId, range?.from.line]),
+      ).toEqual([
+        ["invalid-link-target", 2],
+        ["missing-alt-text", 4],
+      ]);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(applyAllFixes(doc, [...violations].reverse())).toBe(expected);
+      const remaining = lintDocument(fixed, { rules });
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(expected);
+    },
+  );
+
   it.each(["\n", "\r\n"])("preserves both list levels and the image destination (%j)", (nl) => {
     const source = 'images/chart%20one.png?year=2026#q4 "Chart"';
     const image = `![](${source})`;
