@@ -14874,6 +14874,8 @@ describe("rule:missing-alt-text", () => {
     ["\n", "\r\n"],
     ["\r\n", "\n"],
     ["\n\n", "\r\n\r\n"],
+    ["\r\n\n", "\n\r\n"],
+    ["\n\r\n", "\r\n\n"],
   ])("inserts both placeholders for empty-alt images on separate lines and keeps line breaks %j and %j", (firstBreak, secondBreak) => {
     const first = "images/first.png?size=2#preview";
     const second = "images/second.png";
@@ -14888,8 +14890,15 @@ describe("rule:missing-alt-text", () => {
       "missing-alt-text",
     ]);
     expect(violations.every((violation) => violation.fix !== null)).toBe(true);
+    expect(applyFix(doc, violations[0])).toBe(
+      `![TODO: describe image](${first})${firstBreak}![](${second})${secondBreak}${trailing}`,
+    );
+    expect(applyFix(doc, violations[1])).toBe(
+      `![](${first})${firstBreak}![TODO: describe image](${second})${secondBreak}${trailing}`,
+    );
     const fixed = applyAllFixes(doc, violations);
     expect(fixed).toBe(expected);
+    expect(applyAllFixes(doc, [...violations].reverse())).toBe(expected);
     expect(fixed.match(/TODO: describe image/g)).toHaveLength(2);
     const breaks = (text: string) => text.match(/\r\n|\n|\r/g);
     expect(breaks(fixed)).toEqual(breaks(doc));
