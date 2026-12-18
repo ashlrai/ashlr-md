@@ -29751,6 +29751,16 @@ describe("autofix: undescribed image in a document with no final newline", () =>
       "Intro.\n\nSee ![TODO: describe image](a.png) now",
     ],
     [
+      "an image in soft-wrapped prose with LF",
+      "See 🚀 ![](launch.png) for\nthe launch details.",
+      "See 🚀 ![TODO: describe image](launch.png) for\nthe launch details.",
+    ],
+    [
+      "an image in soft-wrapped prose with CRLF",
+      "See 🚀 ![](launch.png) for\r\nthe launch details.",
+      "See 🚀 ![TODO: describe image](launch.png) for\r\nthe launch details.",
+    ],
+    [
       "a whitespace-only alt on a CRLF last line",
       "Gallery.\r\n\r\n![ \t ](dir/b%20c.png)",
       "Gallery.\r\n\r\n![TODO: describe image](dir/b%20c.png)",
