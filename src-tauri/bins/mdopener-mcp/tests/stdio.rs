@@ -465,7 +465,12 @@ fn ashlr_handshake_prints_one_json_line_without_reading_stdin() {
 }
 
 // `review_store.rs` reaches the rest of the app crate through `crate::`
-// paths; pull in the two shared files it now uses.
+// paths; pull in the two shared files it now uses (`expand_home` is what
+// `mdopener_dir` delegates to; `test_stub` is the shared test helper the
+// files' own tests use).
+#[path = "../../../src/expand_home.rs"]
+#[allow(dead_code)]
+mod expand_home;
 #[path = "../../../src/mdopener_dir.rs"]
 #[allow(dead_code)]
 mod mdopener_dir;
@@ -475,6 +480,9 @@ mod private_fs;
 #[path = "../../../src/review_store.rs"]
 #[allow(dead_code)]
 mod review_store;
+#[path = "../../../src/test_stub.rs"]
+#[allow(dead_code)]
+mod test_stub;
 
 /// Call `get_user_annotations` for `file` against the real binary with the
 /// app not running (empty HOME except what the test planted).

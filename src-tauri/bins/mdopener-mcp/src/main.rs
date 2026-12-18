@@ -44,6 +44,10 @@ use mdopener_mcp::{
 };
 use serde_json::Value;
 
+// The `~` expansion `mdopener_dir` delegates to (shared with the app).
+#[path = "../../../src/expand_home.rs"]
+#[allow(dead_code)]
+mod expand_home;
 // The `~/.mdopener` layout, shared with the app crate and lib.rs (which
 // includes the same file for the session tools). This binary only asks for
 // the root and the ipc-port path.

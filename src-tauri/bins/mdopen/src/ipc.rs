@@ -190,26 +190,12 @@ mod tests {
     use super::*;
     use std::net::TcpListener;
 
-    struct Scratch(PathBuf);
+    use crate::test_stub::Scratch;
 
-    impl Scratch {
-        fn new(name: &str) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("mdopen-ipc-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(dir.join(".mdopener")).unwrap();
-            Scratch(dir)
-        }
-
-        fn write(&self, name: &str, content: &str) {
-            std::fs::write(self.0.join(".mdopener").join(name), content).unwrap();
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
+    /// `<scratch>/.mdopener/<name>` written with `content` (the directory is
+    /// created by [`Scratch::file`]'s parent mkdir).
+    fn write(s: &Scratch, name: &str, content: &str) {
+        s.file(&format!(".mdopener/{name}"), content);
     }
 
     /// A one-shot fake app: answers one request with `status`, and hands back
@@ -274,8 +260,8 @@ mod tests {
     fn posts_open_with_the_token_to_the_running_app() {
         let s = Scratch::new("ok");
         let (port, app) = fake_app("200 OK");
-        s.write("ipc-port", &format!("{port}\n"));
-        s.write("ipc-token", "tok123\n");
+        write(&s, "ipc-port", &format!("{port}\n"));
+        write(&s, "ipc-token", "tok123\n");
         open(&s.0, "/notes/a b.md", Some("edit")).unwrap();
         let req = app.join().unwrap();
         assert!(req.starts_with("POST /open "), "{req}");
@@ -299,21 +285,21 @@ mod tests {
 
         // A port file that is not a number, and a port nothing listens on,
         // each say how to recover.
-        std::fs::write(s.0.join(".mdopener/ipc-port"), "abc").unwrap();
+        write(&s, "ipc-port", "abc");
         let err = open(&s.0, "/a.md", None).unwrap_err();
         assert!(
             matches!(&err, Failure::Unreachable(m)
                 if m.contains("does not hold a port number") && m.contains("start it again")),
             "{err:?}"
         );
-        std::fs::write(s.0.join(".mdopener/ipc-port"), "1").unwrap();
+        write(&s, "ipc-port", "1");
         let err = open(&s.0, "/a.md", None).unwrap_err();
         assert!(
             matches!(&err, Failure::Unreachable(m) if m.contains("no ~/.mdopener/ipc-token")
                 && m.contains("restart Ashlr MD")),
             "{err:?}"
         );
-        std::fs::write(s.0.join(".mdopener/ipc-token"), "t").unwrap();
+        write(&s, "ipc-token", "t");
         let err = open(&s.0, "/a.md", None).unwrap_err();
         assert!(
             matches!(&err, Failure::Unreachable(m) if m.contains("start Ashlr MD again")),
@@ -323,8 +309,8 @@ mod tests {
         std::fs::remove_file(s.0.join(".mdopener/ipc-token")).unwrap();
 
         let (port, app) = fake_app("401 Unauthorized");
-        s.write("ipc-port", &port.to_string());
-        s.write("ipc-token", "stale");
+        write(&s, "ipc-port", &port.to_string());
+        write(&s, "ipc-token", "stale");
         let err = open(&s.0, "/a.md", None).unwrap_err();
         assert!(
             matches!(&err, Failure::Unreachable(m) if m.contains("auth")),
@@ -338,7 +324,7 @@ mod tests {
         assert!(msg.contains("start it again"), "{msg}");
         app.join().unwrap();
 
-        s.write("ipc-token", "");
+        write(&s, "ipc-token", "");
         let err = open(&s.0, "/a.md", None).unwrap_err();
         assert!(
             matches!(&err, Failure::Unreachable(m) if m.contains("empty")),
@@ -352,8 +338,8 @@ mod tests {
     #[test]
     fn an_empty_token_names_the_next_step() {
         let s = Scratch::new("empty-token");
-        s.write("ipc-port", "1");
-        s.write("ipc-token", " \n");
+        write(&s, "ipc-port", "1");
+        write(&s, "ipc-token", " \n");
         let Err(Failure::Unreachable(msg)) = open(&s.0, "/a.md", None) else {
             panic!("expected an unreachable app");
         };
@@ -376,8 +362,8 @@ mod tests {
             "400 Bad Request",
             r#"{"error":"Cannot open '/a.md': the file does not exist."}"#,
         );
-        s.write("ipc-port", &port.to_string());
-        s.write("ipc-token", "tok");
+        write(&s, "ipc-port", &port.to_string());
+        write(&s, "ipc-token", "tok");
         let err = open(&s.0, "/a.md", None).unwrap_err();
         app.join().unwrap();
         assert_eq!(
@@ -395,8 +381,8 @@ mod tests {
             "200 OK",
             r#"{"ok":false,"path":"/a.md","error":"Could not read /a.md: stream did not contain valid UTF-8"}"#,
         );
-        s.write("ipc-port", &port.to_string());
-        s.write("ipc-token", "tok");
+        write(&s, "ipc-port", &port.to_string());
+        write(&s, "ipc-token", "tok");
         let err = open(&s.0, "/a.md", None).unwrap_err();
         app.join().unwrap();
         assert_eq!(
@@ -414,8 +400,8 @@ mod tests {
         let s = Scratch::new("server-error");
         let (port, app) =
             fake_app_with("500 Internal Server Error", r#"{"error":"lock poisoned"}"#);
-        s.write("ipc-port", &port.to_string());
-        s.write("ipc-token", "tok");
+        write(&s, "ipc-port", &port.to_string());
+        write(&s, "ipc-token", "tok");
         let err = open(&s.0, "/a.md", None).unwrap_err();
         app.join().unwrap();
         assert_eq!(
@@ -424,7 +410,7 @@ mod tests {
         );
 
         let (port, app) = fake_app_with("503 Service Unavailable", "");
-        s.write("ipc-port", &port.to_string());
+        write(&s, "ipc-port", &port.to_string());
         let err = open(&s.0, "/a.md", None).unwrap_err();
         app.join().unwrap();
         assert_eq!(
@@ -457,8 +443,8 @@ mod tests {
                 }
             }
         });
-        s.write("ipc-port", &port.to_string());
-        s.write("ipc-token", "tok");
+        write(&s, "ipc-port", &port.to_string());
+        write(&s, "ipc-token", "tok");
         let err = open(&s.0, "/a.md", None).unwrap_err();
         assert!(
             matches!(&err, Failure::Failed(m) if m.contains("did not answer within 6 s")),
@@ -479,8 +465,8 @@ mod tests {
         let huge = " ".repeat(MAX_REPLY_BYTES as usize + 1024);
         let (port, app) = fake_app_with("200 OK", &huge);
         drop(huge);
-        s.write("ipc-port", &format!("{port}\n"));
-        s.write("ipc-token", "tok\n");
+        write(&s, "ipc-port", &format!("{port}\n"));
+        write(&s, "ipc-token", "tok\n");
         match open(&s.0, "/notes/a.md", None) {
             Err(Failure::Failed(why)) => assert!(why.contains("more than 64 MiB"), "{why}"),
             other => panic!("expected a failure, got {other:?}"),
@@ -497,8 +483,8 @@ mod tests {
             .local_addr()
             .unwrap()
             .port();
-        s.write("ipc-port", &port.to_string());
-        s.write("ipc-token", "tok");
+        write(&s, "ipc-port", &port.to_string());
+        write(&s, "ipc-token", "tok");
         let err = open(&s.0, "/a.md", None).unwrap_err();
         assert!(
             matches!(&err, Failure::Unreachable(m) if m.contains("not reachable")),
@@ -517,8 +503,8 @@ mod tests {
             r#"{"ok":true,"path":"/a.md"}"#,
             Duration::from_millis(3_600),
         );
-        s.write("ipc-port", &port.to_string());
-        s.write("ipc-token", "tok");
+        write(&s, "ipc-port", &port.to_string());
+        write(&s, "ipc-token", "tok");
         let got = open(&s.0, "/a.md", None);
         app.join().unwrap();
         assert_eq!(got, Ok(()));

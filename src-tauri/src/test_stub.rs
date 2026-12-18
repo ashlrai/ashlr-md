@@ -74,6 +74,54 @@ pub fn closed() -> String {
     format!("http://127.0.0.1:{port}")
 }
 
+/// A fresh scratch directory under the system temp dir, removed on drop.
+///
+/// `tag` names the directory (`md-<tag>-<pid>-<n>`), so a leftover names the
+/// test family that left it; the counter keeps parallel tests in one process
+/// apart even when they share a tag.
+pub struct Scratch(pub std::path::PathBuf);
+
+impl Scratch {
+    pub fn new(tag: &str) -> Self {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("md-{tag}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Scratch(dir)
+    }
+
+    /// The path `relative` names under the scratch dir, unchanged.
+    pub fn dir(&self, relative: &str) -> std::path::PathBuf {
+        self.0.join(relative)
+    }
+
+    /// `relative` under the scratch dir, written with `contents` (its parent
+    /// directories created).
+    pub fn file(&self, relative: &str, contents: &str) -> std::path::PathBuf {
+        let path = self.0.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, contents).unwrap();
+        path
+    }
+
+    /// `relative` under the scratch dir, created as a directory. Only
+    /// `mdopen`'s cli tests call it today; not every includer does.
+    #[allow(dead_code)]
+    pub fn sub(&self, relative: &str) -> std::path::PathBuf {
+        let dir = self.0.join(relative);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Every 8-character window of `secret` that occurs in `text`.
 pub fn leaked_windows(text: &str, secret: &str) -> Vec<String> {
     let chars: Vec<char> = secret.chars().collect();

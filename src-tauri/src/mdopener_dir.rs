@@ -103,23 +103,13 @@ pub const MAX_SESSION_FILE_BYTES: u64 = 16 * 1024 * 1024;
 /// it inside a JSON argument or a stored string. `~user` and a `~` later in
 /// the path are kept as given, and so is everything when there is no home
 /// directory.
+///
+/// The expansion itself is [`crate::expand_home::expand_home_in`], shared
+/// with `mdopen` (which has no `dirs` dependency and passes the home it
+/// found itself).
 pub fn expand_home(raw: &str) -> std::borrow::Cow<'_, str> {
-    let rest = match raw.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => rest,
-        #[cfg(windows)]
-        Some(rest) if rest.starts_with('\\') => rest,
-        _ => return std::borrow::Cow::Borrowed(raw),
-    };
-    match dirs::home_dir() {
-        Some(home) => {
-            let rest = rest.trim_start_matches(['/', '\\']);
-            let full = if rest.is_empty() {
-                home
-            } else {
-                home.join(rest)
-            };
-            std::borrow::Cow::Owned(full.to_string_lossy().into_owned())
-        }
+    match crate::expand_home::expand_home_in(raw, dirs::home_dir().as_deref()) {
+        Some(full) => std::borrow::Cow::Owned(full.to_string_lossy().into_owned()),
         None => std::borrow::Cow::Borrowed(raw),
     }
 }
