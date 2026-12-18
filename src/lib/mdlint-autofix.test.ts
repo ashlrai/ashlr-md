@@ -24807,6 +24807,7 @@ describe("autofix: undescribed image between Unicode words", () => {
     ["emoji neighbors", "🌸", "🐈", "photos/cat.png"],
     ["ZWJ and skin-tone neighbors", "👨‍👩‍👧‍👦", "👩🏽‍💻", "img/family.png"],
     ["combining-mark neighbors", "cafe\u0301", "nai\u0308ve", "assets/dia.png"],
+    ["astral CJK and combining mark", "𠮷", "\u0301é", "img/chart.png"],
     ["mixed-script neighbors", "مرحبا", "こんにちは", "i18n/view.png"],
     ["fullwidth neighbors", "Ｗｏｒｄ", "Ｔｅｘｔ", "img/wide.png"],
   ])("inserts the description and preserves the abutting prose (%s)", (_name, before, after, src) => {
@@ -24831,6 +24832,7 @@ describe("autofix: undescribed image between Unicode words", () => {
         doc.slice(violations[0].range!.from.offset, violations[0].range!.to.offset),
       ).toBe(image);
 
+      expect(applyFix(doc, violations[0])).toBe(expected);
       const fixed = applyAllFixes(doc, violations);
       expect(fixed).toBe(expected);
       expect(fixed.startsWith(before)).toBe(true);
