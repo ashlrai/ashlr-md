@@ -389,7 +389,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - "preserves each relative image source when fixing multiple missing alts"
 - [table] "is idempotent for image alt %j with ending %j"
 - [table] "re-linting and fixing an undescribed image in a %s changes nothing the second time"
-- [table] "is idempotent for undescribed images among code decoys, a described image and a remaining warning with %j line endings"
+- [table] "is idempotent for an invalid link and undescribed images among code decoys, a described image and a remaining warning with %j line endings"
 - [table] "keeps an image fix stable with all built-in rules and %j line endings"
 - "keeps a missing-alt fix stable across default-rule passes with a remaining warning"
 - [table] "keeps image alt placeholders stable with a remaining warning and %j line endings"
