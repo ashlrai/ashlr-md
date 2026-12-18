@@ -383,6 +383,29 @@ describe("invalid link at the end of a document without a final newline", () => 
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
 
+  it.each(["", "        "])("fixes a shifted EOF link after an earlier repair (%j)", (href) => {
+    const tail = "\r\n\nCompare `[draft](?)` with the live link [draft](?)";
+    const doc = `Read [guide](${href})${tail}`;
+    const expected =
+      "Read [guide](TODO)\r\n\nCompare `[draft](?)` with the live link [draft](TODO)";
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "invalid-link-target",
+      "invalid-link-target",
+    ]);
+    expect(violations[1].range?.to.offset).toBe(doc.length);
+    const afterFirst = applyFix(doc, violations[0]);
+    expect(afterFirst).toBe(`Read [guide](TODO)${tail}`);
+    expect(applyFix(afterFirst, violations[1])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(fixed).not.toMatch(/[\r\n]$/);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+    expect(applyAllFixes(fixed, violations)).toBe(fixed);
+  });
+
   it.each(["\n", "\r\n"])("fixes the link ending a wrapped task (%j)", (newline) => {
     const prefix = [
       "- Release checklist",
