@@ -19920,6 +19920,51 @@ describe("autofix: an invalid link inside a list item", () => {
     expect(applyAllFixes(fixed, lintDocument(fixed, { rules }))).toBe(fixed);
   });
 
+  it.each(["\n", "\r\n"])(
+    "replaces the destination inside an indented list item without changing its marker or indentation (%j)",
+    (nl) => {
+      const doc = [
+        "Plan:",
+        "",
+        "1. Parent item",
+        "   2. Keep [draft](?) ready.",
+        "3. [ok](./a.md)",
+        "",
+      ].join(nl);
+      const expected = [
+        "Plan:",
+        "",
+        "1. Parent item",
+        "   2. Keep [draft](TODO) ready.",
+        "3. [ok](./a.md)",
+        "",
+      ].join(nl);
+
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations).toHaveLength(1);
+      expect(violations[0].ruleId).toBe("invalid-link-target");
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+
+      const originalLine = doc.split(nl)[3];
+      const fixedLine = fixed.split(nl)[3];
+      const originalMarker = originalLine.match(/^(\s*\d+[.)]\s)/)?.[1];
+      const fixedMarker = fixedLine.match(/^(\s*\d+[.)]\s)/)?.[1];
+      const originalIndent = originalLine.match(/^(\s*)/)?.[1];
+      const fixedIndent = fixedLine.match(/^(\s*)/)?.[1];
+
+      expect(originalMarker).toBe("   2. ");
+      expect(fixedMarker).toBe(originalMarker);
+      expect(fixedIndent).toBe(originalIndent);
+      expect(originalLine).toContain("[draft](?)");
+      expect(fixedLine).toContain("[draft](TODO)");
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+      expect(applyAllFixes(fixed, lintDocument(fixed, { rules }))).toBe(fixed);
+    },
+  );
+
   it.each([
     ["-", "\n"],
     ["2.", "\r\n"],
