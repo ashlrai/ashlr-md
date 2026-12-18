@@ -2439,6 +2439,33 @@ describe("invalid link inside a fenced code block", () => {
 });
 
 describe("invalid link surrounded by Unicode prose", () => {
+  it.each([
+    "#",
+    "?",
+    "",
+    "\u00a0\u3000",
+  ])("replaces only destination %j between adjacent multibyte characters", (href) => {
+    const label = "資料 cafe\u0301 🧭";
+    const link = `[${label}](${href})`;
+    const before = `例: \`${link}\`\r\n\r\n𠮷野\u3000👩🏽‍💻`;
+    const after = `🌸e\u0301\u00a0東京 [${label}](./資料.md#概要)`;
+    const doc = `${before}${link}${after}`;
+    const expected = `${before}[${label}](TODO)${after}`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect(from.offset).toBe(before.length);
+    expect(to.offset).toBe(before.length + link.length);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(expected);
+  });
+
   it("uses source offsets after literal and entity-encoded Unicode", () => {
     const before = "Cafe\u0301 東京 🚀 &#x1F680; \\[draft] ";
     const link = "[draft](#)";
