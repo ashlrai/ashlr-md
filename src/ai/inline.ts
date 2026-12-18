@@ -22,7 +22,7 @@ export class NoProviderError extends Error {
   }
 }
 
-export interface InlineTransformOptions {
+interface InlineTransformOptions {
   /** The selected text to transform. */
   text: string;
   /** Which action preset to run (e.g. "rewrite", "fix-grammar"). */

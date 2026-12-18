@@ -342,7 +342,7 @@ export function cloneWithoutInjectedChrome(el: Element): Element {
 }
 
 /** How long an export waits for the read view's images and embeds to load. */
-export const EXPORT_IMAGE_WAIT_MS = 5000;
+const EXPORT_IMAGE_WAIT_MS = 5000;
 
 /**
  * Wait up to `timeoutMs` for images, embeds and diagrams to replace their
@@ -531,7 +531,7 @@ export function buildStandaloneHtmlWithActiveTemplate(title: string): string {
  * `author: ""` and every export was titled by its file name, whatever the
  * front matter said. The suggested file name stays the file's.
  */
-export function exportMetadata(fallbackTitle: string): {
+function exportMetadata(fallbackTitle: string): {
   title: string;
   author: string;
   lang: string;
@@ -793,7 +793,7 @@ export async function exportPdf(_title: string): Promise<void> {
 }
 
 /** How long the PDF's print frame waits for its fonts before printing. */
-export const PRINT_FONT_WAIT_MS = 3000;
+const PRINT_FONT_WAIT_MS = 3000;
 
 /**
  * Resolves once `doc`'s fonts have loaded (KaTeX's, which a page with math
@@ -935,7 +935,7 @@ function dataUrlImage(src: string): { type: string; bytes: Uint8Array } | null {
  * (`withEpubImages`). A web image becomes a link to it, as an e-reader shows
  * no remote image, and anything else becomes its alt text.
  */
-export function prepareEpubImages(bodyHtml: string): {
+function prepareEpubImages(bodyHtml: string): {
   html: string;
   images: Map<string, Blob>;
 } {
@@ -1434,7 +1434,7 @@ export function withExtension(path: string, ext: string): string {
  * (`Array.from(bytes)`), about 3.6 bytes of JSON per byte, built and parsed
  * on both sides: a 32 MiB EPUB sent 114 MiB of JSON.
  */
-export interface WriteOptions {
+interface WriteOptions {
   /**
    * Refuse a file already at the path, in the write itself (the Rust side
    * publishes a temp file with a hard link), so nothing there is replaced.
@@ -1442,7 +1442,7 @@ export interface WriteOptions {
   newFile?: boolean;
 }
 
-export async function writeExportBytes(
+async function writeExportBytes(
   path: string,
   bytes: Uint8Array,
   opts: WriteOptions = {},

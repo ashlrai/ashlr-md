@@ -10,7 +10,7 @@
  */
 import { useSyncExternalStore } from "react";
 
-export interface MathRuntime {
+interface MathRuntime {
   katex: typeof import("katex").default;
   rehypeKatex: typeof import("rehype-katex").default;
 }

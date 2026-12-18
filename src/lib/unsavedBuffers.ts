@@ -21,10 +21,10 @@ import { useDocumentStore } from "../store/documentStore";
 
 export const BUFFERS_KEY = "mdopener-unsaved";
 export const MAX_BUFFER_CHARS = 1_000_000;
-export const MAX_TOTAL_CHARS = 3_000_000;
+const MAX_TOTAL_CHARS = 3_000_000;
 const DEBOUNCE_MS = 500;
 
-export interface KeptBuffer {
+interface KeptBuffer {
   path: string;
   fileName: string;
   /** The unsaved text. */
@@ -105,7 +105,7 @@ export function readBuffers(): KeptBuffer[] {
   }
 }
 
-export function clearBuffers(): void {
+function clearBuffers(): void {
   writeBuffers([]);
 }
 

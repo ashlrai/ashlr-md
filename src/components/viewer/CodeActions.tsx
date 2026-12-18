@@ -19,7 +19,7 @@ const RUNNABLE_LANGS = new Set(["bash", "sh", "zsh", "shell"]);
 // Props
 // ---------------------------------------------------------------------------
 
-export interface CodeActionsProps {
+interface CodeActionsProps {
   /** The raw code string (used for Copy and passed to onRun). */
   code: string;
   /** Language identifier (lowercased). */

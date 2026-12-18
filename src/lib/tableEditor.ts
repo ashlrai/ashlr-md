@@ -43,7 +43,7 @@ export interface ParsedTable {
 }
 
 /** A contiguous table block located inside a Markdown document. */
-export interface TableRange {
+interface TableRange {
   /** Character offset where the table block starts (inclusive). */
   start: number;
   /** Character offset where the table block ends (exclusive). */
@@ -53,7 +53,7 @@ export interface TableRange {
 }
 
 /** Discriminated-union of all table mutations that {@link applyTableEdit} accepts. */
-export type TableEdit =
+type TableEdit =
   | { kind: "insertRow"; atIndex: number; below: boolean }
   | { kind: "deleteRow"; atIndex: number }
   | { kind: "insertCol"; atIndex: number; right: boolean }

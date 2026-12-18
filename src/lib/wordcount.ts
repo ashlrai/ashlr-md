@@ -8,7 +8,7 @@
 
 import { atxHeading, markdownLines } from "./outline";
 
-export interface DocStats {
+interface DocStats {
   words: number;
   /**
    * Estimated reading time in minutes, rounded up to the next whole minute
