@@ -27,6 +27,7 @@ mod local_inference_gate;
 pub use local_inference::{anthropic_client_builder, client_builder as local_client_builder};
 mod markdown_lines;
 mod mdopener_dir;
+mod os_hint;
 mod private_fs;
 mod redact;
 mod review_store;

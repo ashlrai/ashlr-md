@@ -1637,10 +1637,23 @@ fn annotation_tasks(
     };
     match doc.read_capped(MAX_ANNOTATION_FILE_BYTES) {
         Ok(c) => (parse_tasks(&c), None),
-        Err(e) => (
-            vec![],
-            Some(format!("The tasks of {} were not read: {e}.", doc.path)),
-        ),
+        Err(e) => {
+            // The bare "{e}." (an OS's own words) never said what to do
+            // about it; a known code gets its fix, a message doc_read made
+            // keeps its own wording (raw_os_error is None for it).
+            let why = match crate::os_hint::fix_for_error(
+                &e,
+                cfg!(target_os = "macos"),
+                cfg!(windows),
+            ) {
+                Some(f) => format!("{e}. {f}"),
+                None => format!("{e}."),
+            };
+            (
+                vec![],
+                Some(format!("The tasks of {} were not read: {why}", doc.path)),
+            )
+        }
     }
 }
 
@@ -1992,9 +2005,14 @@ fn editor_busy() -> serde_json::Value {
 }
 
 /// Why a request did not reach the window: the app's event could not be
-/// delivered, so nothing will act on it or report back.
+/// delivered, so nothing will act on it or report back. The bare "{e}" the
+/// reply used to carry ("window closed") said neither that nothing was done
+/// nor that retrying is the next step.
 fn window_unreachable_msg(e: &dyn std::fmt::Display) -> String {
-    format!("The app could not reach its window: {e}")
+    format!(
+        "The app could not reach its window: {e}. Nothing was done; retry, and restart Ashlr \
+         MD if it repeats."
+    )
 }
 
 /// The `{ "ok": false }` reply for an event that could not be delivered, or
@@ -3312,9 +3330,11 @@ mod tests {
         assert_eq!(emitted_reply(Ok::<(), String>(()), ok.clone()), ok);
         let v = emitted_reply(Err("window closed"), ok);
         assert_eq!(v["ok"], false);
-        assert_eq!(
-            v["error"],
-            "The app could not reach its window: window closed"
+        let err = v["error"].as_str().unwrap();
+        assert!(
+            err.starts_with("The app could not reach its window: window closed.")
+                && err.contains("retry"),
+            "{err}"
         );
         assert_eq!(emit_failure(Ok::<(), String>(())), None);
         assert!(emit_failure(Err("gone")).is_some());

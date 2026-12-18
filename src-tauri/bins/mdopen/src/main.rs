@@ -36,6 +36,8 @@ mod cli_output;
 mod closest;
 #[path = "../../../src/launch.rs"]
 mod launch;
+#[path = "../../../src/os_hint.rs"]
+mod os_hint;
 use cli_output::{has_debug_flag, install_quiet_panic_hook, print_stdout};
 
 /// How long the CLI waits for the OS launcher before reporting "not confirmed".
@@ -130,7 +132,9 @@ fn main() {
             if from_stdin && !maybe_later {
                 let _ = std::fs::remove_file(&resolved);
             }
-            eprintln!("mdopen: {msg}");
+            // A refusal carrying "(os error N)" (the app's own words reaching
+            // the terminal) gets the same fix a toast would add.
+            eprintln!("mdopen: {}", os_hint::with_fix(&msg));
             process::exit(1);
         }
     }

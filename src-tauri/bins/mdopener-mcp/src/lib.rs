@@ -341,6 +341,10 @@ mod private_fs;
 // the link swap and UTF-8/cap checks used to be a mirrored copy here.
 #[path = "../../../src/doc_read.rs"]
 mod doc_read;
+// The OS-error fixes `src/lib/errorText.ts` gives toasts, for the agent
+// errors here that keep the OS's own words.
+#[path = "../../../src/os_hint.rs"]
+mod os_hint;
 pub use doc_read::{read_document_file, CheckedDocument, FileIdentity, MAX_DOCUMENT_BYTES};
 
 /// A single message in a conversation session.
@@ -2202,11 +2206,18 @@ pub fn tool_open_file_with(
     }
 }
 
-/// The reason in an app reply of `ok: false` to `/open` or `/present`.
+/// The reason in an app reply of `ok: false` to `/open` or `/present`. A
+/// reason the app's Rust side made can carry "(os error N)" raw, so it gets
+/// the same fix `errorText` gives it; a window-made reason is already
+/// plain. A reply with no reason at all used to end at "The app could not
+/// open '/a.md'." and say nothing to check.
 fn window_refusal(resp: &Value, doing: &str, what: &str) -> String {
     match resp["error"].as_str() {
-        Some(e) => e.to_string(),
-        None => format!("The app could not {doing} {what}."),
+        Some(e) => os_hint::with_fix(e),
+        None => format!(
+            "The app could not {doing} {what}; check its window for what it showed, then call \
+             the tool again."
+        ),
     }
 }
 
@@ -2437,7 +2448,15 @@ fn read_failure_reason(path: &str, e: &std::io::Error, mac: bool, windows: bool)
              the tool again.",
             shell_quote(path)
         ),
-        _ => e.to_string(),
+        // Any other OS error (a full disk, a dead drive, a file where a
+        // folder should be) used to go out as the bare OS text, the fix
+        // never said; it now gets the same next step `errorText` gives it.
+        // A hand-made error (doc_read's, the vault guards') has no raw code
+        // and keeps its own wording.
+        _ => match os_hint::fix_for_error(e, mac, windows) {
+            Some(f) => format!("{e}. {f}"),
+            None => e.to_string(),
+        },
     }
 }
 
@@ -2473,12 +2492,23 @@ pub fn agent_path(raw: &str) -> String {
 #[path = "../../../src/export_path.rs"]
 mod export_path;
 
+/// "`{name}` {raw:?} cannot be made absolute: {e}" for `output_path` and
+/// `cited_docs[i]` — which used to end at the OS cause ("No such file or
+/// directory", for a working directory that no longer exists) without
+/// saying which path forms the resolver takes.
+fn cannot_make_absolute(name: &str, raw: &str, e: &std::io::Error) -> String {
+    format!(
+        "`{name}` {raw:?} cannot be made absolute: {e}. Pass an absolute path, or one \
+         relative to this server's working directory."
+    )
+}
+
 /// Validate and resolve `output_path` for `format`. The app writes there
 /// without asking, so only a file with the format's own extension, not a
 /// dotfile, in an existing directory is accepted. Errors are argument errors.
 pub fn export_output_path(raw: &str, format: &str) -> Result<std::path::PathBuf, String> {
     let abs = std::path::absolute(&*expand_home(raw))
-        .map_err(|e| format!("`output_path` '{raw}': {e}"))?;
+        .map_err(|e| cannot_make_absolute("output_path", raw, &e))?;
     export_path::checked_export_path(&abs, format, "output_path")
 }
 
@@ -3608,7 +3638,9 @@ pub fn disk_vault_dir(raw: &str) -> Result<std::path::PathBuf, String> {
                 agent_path(raw)
             )
         } else {
-            format!("`vault` '{}': {e}", agent_path(raw))
+            // A non-NotFound canonicalize failure was the raw OS text ("Permission
+            // denied (os error 13)") with nothing to do about it.
+            format!("`vault` '{}': {}", agent_path(raw), os_hint::with_fix(&e.to_string()))
         }
     })?;
     if !dir.is_dir() {
@@ -4139,7 +4171,7 @@ pub fn tool_save_conversation_message(id: Value, args: &Value) -> Response {
                 return Response::err(
                     id,
                     -32602,
-                    format!("`cited_docs[{i}]` {raw:?} cannot be made absolute: {e}"),
+                    cannot_make_absolute(&format!("cited_docs[{i}]"), raw, &e),
                 )
             }
         }
@@ -4578,7 +4610,11 @@ pub fn handle_resource_read(id: Value, uri: &str, ipc: &dyn IpcClient) -> Respon
                     return Response::err(
                         id,
                         -32602,
-                        format!("text://vault-search: `{name}` is not valid URI encoding: {e}"),
+                        format!(
+                            "text://vault-search: `{name}` is not valid URI encoding: {e}. \
+                             Percent-encode the value (`%20` for a space, `%25` for `%`), then \
+                             read the resource again."
+                        ),
                     );
                 }
             }
@@ -6166,17 +6202,30 @@ pub fn tcp_roundtrip_within(
                 e.kind(),
                 std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
             ) {
+                // The bare timeout used to say how long was waited and stop
+                // there, neither why it happens (the window is busy or
+                // stuck) nor that retrying is the next step.
                 format!(
-                    "IPC read error: Ashlr MD did not answer within {} s",
+                    "IPC read error: Ashlr MD did not answer within {} s; it may be busy or \
+                     stuck. Check its window, then retry.",
                     read_timeout.as_secs()
                 )
             } else {
-                format!("IPC read error: {e}")
+                format!(
+                    "IPC read error: {e}. Ashlr MD dropped the connection; make sure it is \
+                     running and up to date, then retry."
+                )
             }
         })?;
     if buf.len() as u64 > MAX_HTTP_RESPONSE_BYTES {
+        // No real answer is this big: the oversized reply used to end at
+        // "was not read", leaving the agent to guess that the port is
+        // probably not Ashlr MD at all — the same conclusion
+        // `parse_http_body`'s JSON error names.
         return Err(format!(
-            "IPC read error: the answer from {addr} is more than {} MiB, so it was not read",
+            "IPC read error: the answer from {addr} is more than {} MiB, so it was not read. \
+             Whatever answered is not Ashlr MD; quit the app, delete ~/.mdopener/ipc-port, and \
+             start it again.",
             MAX_HTTP_RESPONSE_BYTES / (1024 * 1024)
         ));
     }
@@ -6215,7 +6264,12 @@ pub fn parse_http_body(raw: &[u8]) -> Result<Value, String> {
                     .and_then(|v| v["error"].as_str().map(str::to_string));
                 return Err(match reason {
                     Some(r) => format!("IPC server returned HTTP {code}: {r}"),
-                    None => format!("IPC server returned HTTP {code}"),
+                    // A bare code ("IPC server returned HTTP 500") said
+                    // nothing about the failure or what to do next.
+                    None => format!(
+                        "IPC server returned HTTP {code}: the app failed the request without \
+                         saying why. Check its window for the error it showed, then retry."
+                    ),
                 });
             }
         }
@@ -6330,7 +6384,10 @@ fn not_running_msg_then(err: &str, path: Option<&str>, then: Option<&str>) -> St
     // those words, so a reason such as "template not found" read as a
     // closed app.
     if err.starts_with("IPC server returned HTTP ") {
-        return err.to_string();
+        // An app-side reason may still carry "(os error N)" raw (the app's
+        // read/write paths report the OS's words); it gets the fix here
+        // rather than at every producer.
+        return os_hint::with_fix(err);
     }
     if err.contains("ipc-port") || err.contains("not found") || err.contains("connect") {
         let next = match (path, then) {
@@ -7536,7 +7593,17 @@ pub fn tool_edit_canvas(id: Value, args: &Value) -> Response {
     output.insert("edges".into(), json!(edges));
     let serialised = match serde_json::to_string_pretty(&output) {
         Ok(s) => s,
-        Err(e) => return tool_error(id, format!("Serialisation error: {e}")),
+        Err(e) => {
+            // The bare "Serialisation error" named neither what failed (the
+            // canvas JSON could not be encoded) nor that nothing was written.
+            return tool_error(
+                id,
+                format!(
+                    "Serialisation error: the canvas could not be encoded as JSON ({e}). \
+                     Nothing was written; call edit_canvas again, and report it if it repeats."
+                ),
+            )
+        }
     };
 
     // ── Write to disk ────────────────────────────────────────────────────────
@@ -10715,5 +10782,108 @@ mod errmsg_tests {
             let e = parse_url(url).unwrap_err();
             assert!(e.contains("Restart Ashlr MD"), "{url}: {e}");
         }
+    }
+
+    /// A read failure that is not NotFound or PermissionDenied used to be the
+    /// OS's bare words; it now carries the fix for its code. A hand-made
+    /// error (doc_read's) has no raw code and keeps its own wording.
+    #[test]
+    fn an_os_read_failure_without_a_match_arm_still_names_a_fix() {
+        let full = std::io::Error::from_raw_os_error(28);
+        let e = read_failure_reason("/a.md", &full, false, false);
+        assert!(e.contains("os error 28"), "{e}");
+        assert!(e.contains("Free some space"), "{e}");
+
+        let handmade = std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "the link points outside every vault",
+        );
+        assert_eq!(
+            read_failure_reason("/a.md", &handmade, false, false),
+            "the link points outside every vault"
+        );
+    }
+
+    /// An app refusal carrying "(os error N)" gets the fix; a window-made
+    /// reason is passed through; one with no reason at all still says what
+    /// to check.
+    #[test]
+    fn a_window_refusal_keeps_the_reason_and_adds_the_fix() {
+        let resp = json!({ "ok": false, "error": "Could not save /a.md: No space left on device (os error 28)" });
+        let e = window_refusal(&resp, "save", "/a.md");
+        assert!(e.contains("os error 28"), "{e}");
+        assert!(e.contains("Free some space"), "{e}");
+
+        let resp = json!({ "ok": false, "error": "The editor is busy applying another edit. Retry in a moment." });
+        assert_eq!(
+            window_refusal(&resp, "open", "/a.md"),
+            "The editor is busy applying another edit. Retry in a moment."
+        );
+
+        let e = window_refusal(&json!({ "ok": false }), "open", "/a.md");
+        assert!(e.contains("could not open /a.md"), "{e}");
+        assert!(e.contains("check its window"), "{e}");
+    }
+
+    /// An HTTP error from the app whose body held no reason used to be the
+    /// bare code; it now says to check the window and retry.
+    #[test]
+    fn an_http_error_without_a_reason_says_to_check_the_window() {
+        let e = parse_http_body(b"HTTP/1.0 500 Internal Server Error\r\n\r\n{}").unwrap_err();
+        assert!(e.starts_with("IPC server returned HTTP 500"), "{e}");
+        assert!(e.contains("Check its window"), "{e}");
+        // The reason-carrying form is unchanged.
+        let e = parse_http_body(b"HTTP/1.0 500 X\r\n\r\n{\"error\":\"lock poisoned\"}").unwrap_err();
+        assert_eq!(e, "IPC server returned HTTP 500: lock poisoned");
+    }
+
+    /// `output_path` and `cited_docs[i]` that cannot be made absolute (a
+    /// working directory that no longer exists) said the OS cause and
+    /// stopped; they now say the two forms that are taken.
+    #[test]
+    fn an_unresolvable_path_says_the_two_forms() {
+        let e = cannot_make_absolute(
+            "cited_docs[0]",
+            "a.md",
+            &std::io::Error::new(std::io::ErrorKind::NotFound, "no such file or directory"),
+        );
+        assert!(e.starts_with("`cited_docs[0]` \"a.md\" cannot be made absolute"), "{e}");
+        assert!(e.contains("Pass an absolute path"), "{e}");
+    }
+
+    /// A `vault` folder that cannot be canonicalised (no permission) got the
+    /// bare OS words; it now carries the fix for the code.
+    #[cfg(unix)]
+    #[test]
+    fn a_vault_canonicalize_failure_names_the_fix() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o000)).unwrap();
+        let e = disk_vault_dir(&dir.path().join("v").to_string_lossy()).unwrap_err();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(e.starts_with("`vault`"), "{e}");
+        assert!(e.contains("os error 13"), "{e}");
+        assert!(e.contains("chmod u+rw"), "{e}");
+    }
+
+    /// A `text://vault-search` URI whose value is not percent-encoding said
+    /// only that; it now says to percent-encode and read again.
+    #[test]
+    fn a_bad_vault_search_uri_says_to_percent_encode() {
+        struct NoIpc;
+        impl IpcClient for NoIpc {
+            fn get(&self, _path: &str) -> Result<Value, String> {
+                Err("ipc-port not found".to_string())
+            }
+            fn post(&self, _path: &str, _body: Value) -> Result<Value, String> {
+                Err("ipc-port not found".to_string())
+            }
+        }
+        let err = handle_resource_read(json!(1), "text://vault-search?q=%ZZ", &NoIpc)
+            .error
+            .unwrap();
+        assert!(err.message.contains("not valid URI encoding"), "{err:?}");
+        assert!(err.message.contains("Percent-encode"), "{err:?}");
+        assert!(err.message.contains("%20"), "{err:?}");
     }
 }
