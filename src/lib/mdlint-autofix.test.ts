@@ -5035,6 +5035,23 @@ describe("autofix: undescribed image on a CRLF-delimited line", () => {
 });
 
 describe("autofix: undescribed image inside a list item", () => {
+  it.each(["\n", "\r\n"])("keeps the ordered marker and a wrapped destination (%j)", (nl) => {
+    const source = `${nl}   images/chart.png?view=full#data "Chart"`;
+    const image = `![](${source})`;
+    const doc = `3) ${image}${nl}4) Next figure.${nl}`;
+    const expected = `3) ![TODO: describe image](${source})${nl}4) Next figure.${nl}`;
+    const rules = [ruleMissingAltText];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    const { from, to } = violations[0].range!;
+    expect(doc.slice(from.offset, to.offset)).toBe(image);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it("preserves the list marker and source when fixing an image after Unicode text", () => {
     const doc = "- Café: ![](images/café.png?size=2#top)\n- Next item\n";
     const expected =
