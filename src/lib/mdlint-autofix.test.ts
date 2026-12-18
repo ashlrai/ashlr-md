@@ -743,6 +743,29 @@ describe("empty or whitespace-only image description", () => {
   it.each([
     "\n",
     "\r\n",
+  ])("fixes the final image and trailing spaces without adding a newline (%j)", (newline) => {
+    const prefix = ["# Gallery", "", "See "].join(newline);
+    const doc = `${prefix}![](images/chart.png)   `;
+    const expected = `${prefix}![TODO: describe image](images/chart.png)`;
+    const rules = [ruleMissingAltText, ruleNoTrailingSpaces];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual([
+      "missing-alt-text",
+      "no-trailing-spaces",
+    ]);
+    expect(applyFix(doc, violations[0])).toBe(`${expected}   `);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(fixed).not.toMatch(/[\r\n]$/);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(fixed);
+  });
+
+  it.each([
+    "\n",
+    "\r\n",
   ])("preserves an image source split across the final two lines (%j)", (newline) => {
     const prefix = ["# Café 🧭", "", "See [the report](./report.md).", "", ""].join(newline);
     const source = `images/chart.png?year=2026#q4${newline}  "Revenue chart"`;
