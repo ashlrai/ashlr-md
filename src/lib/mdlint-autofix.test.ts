@@ -5625,7 +5625,7 @@ describe("rule:invalid-link-target", () => {
   it.each([
     "\n",
     "\r\n",
-  ])("fixes the link in a final table row without adding a newline (%j)", (newline) => {
+  ])("fixes the link in a final table row and keeps the second pass unchanged (%j)", (newline) => {
     const header = ["| Example | Link |", "| --- | --- |"].join(newline);
     const prefix = `${header}${newline}| \`[draft](#)\` | `;
     const doc = `${prefix}[draft](#)`;
@@ -5637,7 +5637,9 @@ describe("rule:invalid-link-target", () => {
     expect(applyFix(doc, violations[0])).toBe(expected);
     const fixed = applyAllFixes(doc, violations);
     expect(fixed).toBe(expected);
-    expect(lintDocument(fixed, { rules })).toEqual([]);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(fixed);
   });
 
   it("preserves Unicode separators in prose around an invalid link", () => {
@@ -5657,7 +5659,9 @@ describe("rule:invalid-link-target", () => {
     expect(applyFix(doc, violations[0])).toBe(expected);
     const fixed = applyAllFixes(doc, violations);
     expect(fixed).toBe(expected);
-    expect(lintDocument(fixed, { rules })).toEqual([]);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(fixed);
   });
 
   it.each(["\n", "\r\n"])(
