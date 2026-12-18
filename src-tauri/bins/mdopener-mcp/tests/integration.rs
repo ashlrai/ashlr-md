@@ -19127,6 +19127,10 @@ fn export_text_preserves_marker_next_to_punctuation() {
 fn export_text_keeps_prose_brackets_beside_a_markdown_link() {
     let cases = [
         (
+            "Keep [literal] beside [the docs](https://example.com) for review.\n",
+            "Keep [literal] beside the docs for review.",
+        ),
+        (
             "[sic][the docs](https://example.com)[TODO]\n",
             "[sic]the docs[TODO]",
         ),
