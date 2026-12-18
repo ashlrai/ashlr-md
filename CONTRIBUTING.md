@@ -64,18 +64,18 @@ People and agents use the same pull request flow. Have your agent read
    ```
 
    Many docs double as test fixtures: a test reads the file and checks its
-   examples, headings, counts or lists against the real code. Neither
-   `ci-local.sh` nor `Check (Linux)` runs those tests on a docs-only diff
-   (`scripts/ci/select.mjs` maps Markdown to no JS gate, and the fast job's
-   `test:unit` runs only three files), so a drifted doc would merge and fail
-   only in the full suites on `main`. After editing one of these files, run
-   the test that reads it:
+   examples, headings, counts or lists against the real code. Markdown changes
+   alone do not select the JS gate in `scripts/ci/select.mjs`, and the fast
+   job's `test:unit` runs only three files. The agent guide also selects Rust
+   tests in `ci-local.sh` because they read it. After editing one of these
+   files, run the test that reads it:
 
    | Doc | Test that reads it |
    |---|---|
    | `README.md`, `ROADMAP.md`, `docs/AGENTS.md`, `docs/EXAMPLES.md`, `docs/INSTALL.md`, `docs/PHANTOM.md`, `docs/RELEASING.md`, `docs/SHORTCUTS.md`, `landing/index.html`, `samples/showcase.md`, `integrations/obsidian/README.md`, `integrations/vscode/README.md` | `src/docFacts.test.ts` |
    | `README.md`, `docs/local-ai.md` | `src/ai/noProviderWording.test.ts` |
    | `llms.txt`, `landing/llms.txt` | `src/lib/llms-file.test.ts`, `test/llms/links.test.ts` (and `scripts/llms-txt.test.mjs`, above) |
+   | `llms-full.txt`, `landing/llms-full.txt` | `scripts/check-docs.py`, `scripts/llms-txt.test.mjs` |
    | `docs/mdlint-autofix-fixture-index.md` | `src/lib/mdlint-autofix-fixture-index.test.ts` |
    | `docs/mdlint-autofix-guide.md` | `src/lib/mdlint-guide.test.ts` |
    | `docs/mdlint-autofix-order-review.md` | `src/lib/mdlint-autofix-order-review.test.ts` |
@@ -126,11 +126,11 @@ People and agents use the same pull request flow. Have your agent read
 - Linux: a C toolchain and the
   [Tauri Linux packages](https://tauri.app/start/prerequisites/#linux)
 
-`scripts/ci-local.sh` is a Bash script. For a docs-only change, Bun, Node.js,
-Python 3 and Perl cover the checks in step 3 of
-[Contribute with an agent](#contribute-with-an-agent). Rust and the platform
-toolchain are needed to build the app, change Rust code, or run
-`scripts/test-mcp-setup.py`.
+`scripts/ci-local.sh` is a Bash script. Bun, Node.js, Python 3 and Perl cover
+the fast checks in step 3 of [Contribute with an agent](#contribute-with-an-agent).
+Rust and the platform toolchain are also needed when the selector enables
+Rust gates (including changes to `docs/AGENTS.md` or root `llms*.txt`), to
+build the app, change Rust code, or run `scripts/test-mcp-setup.py`.
 
 ## Develop
 
@@ -269,8 +269,11 @@ you push. On a pull request, `Check (Linux)` is the one required check. It passe
   but does not block);
 - two diff secret scans: Gitleaks and the secret-shape scan.
 
-The same check runs again in the merge queue. The full Linux and macOS suites
-run after merge on `main` and daily, so run the suites above for anything
+The same check runs again in the merge queue. The full suites run after merge
+on `main` and daily: `Linux full suite (JS)` runs the unit Vitest project and
+frontend build, `Linux full suite (Rust)` runs the workspace Rust gates,
+release validator and CLI Vitest project, and `macOS full suite` runs workspace
+Clippy. Run the suites above for anything
 beyond a docs change. If you touch a release script in `scripts/` (the
 `*release*` files, `assemble-updater.py` or `release-signature-check/`), run
 the three release lines too; no pull request job runs them.

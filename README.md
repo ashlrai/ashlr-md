@@ -35,13 +35,16 @@ People get a rendered page instead of raw syntax. Agents get `mdopen`, `mdopener
 
 1. **Install the app.** [Download Ashlr MD](#download) for your OS and open a
    Markdown file.
+   You should see the rendered document in the app.
 
 2. **Connect your agent.** Open **Preferences → AI agents (MCP)** and choose
    Claude Code, Cursor, or Codex. [Manual client setup](./docs/EXAMPLES.md#claude-code).
+   You should see a confirmation under the Connect buttons. Restart or reload
+   your MCP client as instructed.
 
 3. **Try the terminal tools.** On macOS or Linux, run these commands from a
-   checkout with Git, curl, Bun, and Rust. On macOS, install the Xcode Command
-   Line Tools first.
+   checkout with Git, curl, Rust, and Cargo. On macOS, install the Xcode Command
+   Line Tools first. Bun is required only for building the desktop app.
 
    ```bash
    CLI_BIN_DIR="$HOME/.local/bin" SKIP_APP_BUILD=1 bash scripts/install.sh
@@ -62,8 +65,11 @@ People get a rendered page instead of raw syntax. Agents get `mdopen`, `mdopener
    mdopen samples/agent-plan.md
    ```
 
-4. **Review a document.** Ask your connected agent to call `request_review`.
-   It receives your verdict as JSON. [Agent guide](./docs/AGENTS.md#human-review-loop).
+4. **Review a document.** Ask your connected agent to call `request_review`
+   with `path` set to the Markdown file you want to review.
+   You should see a review panel with Approve and Request changes buttons.
+   The agent receives your verdict as JSON, or a pending review ID to resume.
+   [Agent guide](./docs/AGENTS.md#human-review-loop).
 
 ## Commands and flags
 
@@ -112,16 +118,16 @@ The server exposes these 20 tools, in the order the server lists them. Input sch
 | `open_file` | Open a file in the app. Pass `"mode": "edit"` to edit |
 | `get_current_content` | Get the path and full Markdown of the open document |
 | `list_recent` | List recently opened files, newest first |
-| `request_review` | Ask a person to approve or request changes. Blocks until they decide |
+| `request_review` | Ask a person to approve or request changes. Waits up to 50 seconds by default, then returns a pending review ID if still waiting |
 | `get_user_annotations` | Read the latest verdict, comments, and task checkboxes |
 | `edit_document` | Replace one exact, unique match in the open document |
 | `search_vault` | Search the watched folder and recent files |
 | `present_document` | Switch the app to a distraction-free reading view |
 | `list_ai_actions` | List the editor's AI actions, such as explain or summarize |
-| `get_conversation_context` | Read the latest messages in the AI sidebar |
-| `save_conversation_message` | Save a message to the AI sidebar conversation |
+| `get_conversation_context` | Read recent messages from a saved conversation session |
+| `save_conversation_message` | Append a message to a saved conversation session |
 | `diff_documents` | Show a unified diff of two Markdown files on disk |
-| `stream_edit` | Preview a find and replace as a diff. Changes nothing |
+| `stream_edit` | Preview a find and replace as a diff, or apply a unique match without saving with `preview: false` |
 | `stream_edit_apply` | Apply a previewed `stream_edit`, chosen by occurrence |
 | `export_text` | Get the plain text of a Markdown file, with syntax removed |
 | `export_metadata` | Get the headings and other structure of a Markdown file |
@@ -163,15 +169,18 @@ The server talks to the app on `127.0.0.1` with a token in `~/.mdopener/`. Full 
 
 ## Features
 
-<img src="./docs/readme/features.png" width="820" alt="Rendered Markdown, exact edit, export to PDF Word and HTML, and a JSON review verdict" />
+<img src="./docs/readme/features.png" width="820" alt="Rendered Markdown, exact edit, export to PDF, Word, HTML and EPUB, and a resumable human review with a JSON verdict" />
 
 - **Render.** GitHub Flavored Markdown, highlighted code, Mermaid, KaTeX, callouts, tables, and footnotes.
 - **Edit.** A WYSIWYG editor and a source editor. `edit_document` replaces one exact match. `save: true` writes the file.
+- **Navigate.** Tabs, an outline, find and replace, split preview, and Zen mode for focused reading.
 - **Export.** PDF, Word, HTML, and EPUB from the app. Call `open_file` with `"mode": "read"` before `export`.
 - **Review.** `request_review` waits for a person by default and can return a pending review to resume. `get_user_annotations` reads the verdict and task checkboxes later.
 - **Watch a folder.** The activity drawer (Command-B on macOS, Ctrl-B on Windows and Linux) lists new `.md` files as they appear.
-- **Search your library.** The AI sidebar can retrieve relevant text from Markdown files in watched folders, using keyword search and optional embeddings. See [docs/local-ai.md](./docs/local-ai.md).
+- **Search your library.** The AI sidebar can retrieve relevant text from recent Markdown files and the watched folder, using keyword search and optional embeddings. See [docs/local-ai.md](./docs/local-ai.md).
 - **On-device AI.** Apple Foundation Models on macOS 26 or later (Apple Silicon), or Ollama. A cloud model runs only if you opt in. Rules: [docs/local-ai.md](./docs/local-ai.md).
+- **Obsidian vaults and canvases.** Follow wikilinks and embeds, open `.canvas` files, move nodes, and edit text nodes. Agents can apply typed canvas edits with `edit_canvas`. See [docs/OBSIDIAN.md](./docs/OBSIDIAN.md).
+- **Linter rule preferences.** Configure the eleven built-in rules in Preferences. See [docs/LINTER.md](./docs/LINTER.md) for the available fixes and current UI scope.
 - **Obsidian, VS Code, and Raycast.** Open notes through `mdopener://`; VS Code can fall back to `mdopen`. Notes: [docs/OBSIDIAN.md](./docs/OBSIDIAN.md), [integrations/vscode](./integrations/vscode/), [integrations/raycast](./integrations/raycast/).
 
 ## Keyboard shortcuts

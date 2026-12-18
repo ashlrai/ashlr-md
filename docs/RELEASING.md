@@ -29,6 +29,14 @@ It waits up to 15 minutes for that exact-SHA CI to finish, since the tag can
 arrive before the full suites complete. API errors or malformed evidence stop
 the gate immediately. Assembly independently verifies the full CI evidence in section 4.
 
+Current CI records separate `Linux full suite (JS)` and `Linux full suite (Rust)`
+jobs, plus `macOS full suite`. The Linux JS job runs the unit project and builds
+the frontend. The Linux Rust job runs the assembly validator, workspace Clippy
+and tests, and the CLI Vitest project. The macOS job runs workspace Clippy with
+all targets. Release provenance requires the current job names and their
+configured successful steps. Historical native QA can also recognize the old
+combined `Linux full suite` job and the old typecheck job name for earlier releases.
+
 ---
 
 ## 1. Pre-release Checklist
