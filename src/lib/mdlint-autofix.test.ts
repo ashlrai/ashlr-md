@@ -2230,6 +2230,36 @@ describe("two undescribed images on one line", () => {
 
 describe("undescribed image surrounded by Unicode prose", () => {
   it.each(["\n", "\r\n"])(
+    "preserves non-ASCII prose and a Unicode code span before the image (%j)",
+    (newline) => {
+      const intro = `Résumé du rapport 📊${newline}${newline}`;
+      const lead = "आँकड़े cafe\u0301 `🧮 計算` の結果：";
+      const source = 'images/売上📈.png?year=2026#詳細 "Résumé"';
+      const image = `![](${source})`;
+      const doc = `${intro}${lead}${image}${newline}`;
+      const expected = `${intro}${lead}![TODO: describe image](${source})${newline}`;
+      const rules = [ruleMissingAltText];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(violations[0].range).toEqual({
+        from: { offset: intro.length + lead.length, line: 3, col: lead.length },
+        to: {
+          offset: intro.length + lead.length + image.length,
+          line: 3,
+          col: lead.length + image.length,
+        },
+      });
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      const remaining = lintDocument(fixed, { rules });
+      expect(remaining).toEqual([]);
+      expect(applyAllFixes(fixed, remaining)).toBe(fixed);
+    },
+  );
+
+  it.each(["\n", "\r\n"])(
     "fixes the image after Unicode prose with lookalike image punctuation (%j)",
     (newline) => {
       const prefix = `前文 👩🏽‍💻${newline}${newline}cafe\u0301 ！［］（chart.png）`;
