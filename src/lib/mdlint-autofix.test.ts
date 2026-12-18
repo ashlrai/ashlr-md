@@ -6364,6 +6364,30 @@ describe("rule:invalid-link-target", () => {
   );
 
   it.each([
+    ["&ldquo;", "&rdquo;"],
+    ["&#40;", "&#41;"],
+    ["&#x00AB;", "&#x00BB;"],
+  ])("preserves encoded punctuation touching both sides of an invalid link (%s, %s)", (open, close) => {
+    const rules = [ruleInvalidLinkTarget];
+    const before = `See ${open}`;
+    const link = "[Draft?](?)";
+    const after = `${close}?! See [guide](./guide.md).\r\n`;
+    const doc = `${before}${link}${after}`;
+    const expected = `${before}[Draft?](TODO)${after}`;
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    const { from, to } = violations[0].range!;
+    expect([from.offset, to.offset]).toEqual([before.length, before.length + link.length]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    const remaining = lintDocument(fixed, { rules });
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(expected);
+  });
+
+  it.each([
     ["parentheses", "(", ")"],
     ["straight double quotes", '"', '"'],
     ["straight single quotes", "'", "'"],
