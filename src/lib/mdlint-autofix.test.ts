@@ -33730,9 +33730,11 @@ describe("original PR 1222: undescribed image destination punctuation", () => {
     ["escaped closing parenthesis", "img/chart\\).png"],
     ["commas, semicolons and tildes", "a,b;c~d.png"],
     ["angle brackets with spaces", "<my images/chart (1).png>"],
-  ])("fixes empty alt text once and keeps the source (%s)", (_name, destination) => {
+  ].flatMap(([name, destination]) =>
+    ["", "   "].map((alt) => [name, destination, alt] as const),
+  ))("preserves %s source %s when fixing alt text %j once", (_name, destination, alt) => {
     const rules = [ruleMissingAltText];
-    const doc = `Intro.\n\n![](${destination} "Title") then *prose*.\nTail.\n`;
+    const doc = `Intro.\n\n![${alt}](${destination} "Title") then *prose*.\nTail.\n`;
     const violations = lintDocument(doc, { rules });
 
     expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
