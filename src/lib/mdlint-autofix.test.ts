@@ -1295,6 +1295,23 @@ describe("missing image alt text autofix idempotence", () => {
 });
 
 describe("invalid link target surrounded by prose", () => {
+  it.each([" ", "\n", "\r\n"])(
+    "preserves a following Unicode sentence exactly (separator %j)",
+    (separator) => {
+      const rules = [ruleInvalidLinkTarget];
+      const sentence = "Le café s’appelle « Cafe\u0301 du monde »\u00a0☕️.";
+      const doc = `[guide](?)${separator}${sentence}`;
+      const expected = `[guide](TODO)${separator}${sentence}`;
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+    },
+  );
+
   it.each(["\n", "\r\n"])(
     "preserves both paragraphs containing identical link examples (%j)",
     (nl) => {
