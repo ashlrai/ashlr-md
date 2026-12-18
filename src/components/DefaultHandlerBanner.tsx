@@ -156,17 +156,15 @@ export function DefaultHandlerBanner() {
   }, []);
 
   const succeeded = action.kind === "success";
-  const transient =
-    action.kind === "busy" ||
-    action.kind === "pending-confirm" ||
-    action.kind === "error" ||
-    succeeded;
 
   // Base visibility: a DEFINITIVE not-default that isn't snoozed. `unknown` and
-  // `default` never trigger the prompt. Transient action states keep the banner
-  // up long enough to show progress/confirmation/errors.
+  // `default` never trigger the prompt. In-flight action states (busy,
+  // pending-confirm, error) render through the base condition — the buttons
+  // only exist while it's true — and must not pin the banner after a
+  // dismissal. The one exception is the success flash: it shows briefly after
+  // the status flips to `default`.
   const baseVisible = status?.state === "not-default" && !snoozed;
-  if (!baseVisible && !transient) return null;
+  if (!baseVisible && !succeeded) return null;
 
   const busy = action.kind === "busy";
   const pendingConfirm = action.kind === "pending-confirm";
