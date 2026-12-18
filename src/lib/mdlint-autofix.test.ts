@@ -219,8 +219,8 @@ describe("invalid link at the start of a document", () => {
 
 describe("invalid link at the start of a paragraph", () => {
   it.each(["\n", "\r\n"].flatMap((nl) =>
-    ["", "#"].map((href) => [nl, href] as const),
-  ))("preserves following text (newline %j, href %j)", (nl, href) => {
+    ["", "#", "?", " \t "].map((href) => [nl, href] as const),
+  ))("preserves following text across both autofix passes (newline %j, href %j)", (nl, href) => {
     const before = `---${nl}title: Guide${nl}---${nl}${nl}Earlier paragraph.${nl}${nl}`;
     const after = ` continues with café 🚀 and [a guide](./guide.md).${nl}More text follows.${nl}`;
     const doc = `${before}[draft](${href})${after}`;
@@ -230,8 +230,12 @@ describe("invalid link at the start of a paragraph", () => {
     expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
     expect(violations[0].range?.from.offset).toBe(before.length);
     expect(applyFix(doc, violations[0])).toBe(expected);
-    expect(applyAllFixes(doc, violations)).toBe(expected);
-    expect(lintDocument(expected)).toEqual([]);
+    const first = applyAllFixes(doc, violations);
+    expect(first).toBe(expected);
+    const remaining = lintDocument(first);
+    expect(remaining).toEqual([]);
+    const second = applyAllFixes(first, remaining);
+    expect(second).toBe(first);
   });
 });
 
