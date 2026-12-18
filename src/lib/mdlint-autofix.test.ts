@@ -1419,6 +1419,21 @@ describe("two invalid links on one line", () => {
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
 
+  it("preserves inline math and a hard break while repairing two identical links", () => {
+    const frontmatter = "---\r\ntitle: Guide\r\n---\r\n\r\n";
+    const doc = `${frontmatter}See [draft](#), compare $[draft](#)$, then open [draft](#).  \r\nNext line.\r\n`;
+    const expected = `${frontmatter}See [draft](TODO), compare $[draft](#)$, then open [draft](TODO).  \r\nNext line.\r\n`;
+    const violations = lintDocument(doc);
+
+    expect(violations.map(({ ruleId, range }) => [ruleId, range?.from.offset])).toEqual([
+      ["invalid-link-target", doc.indexOf("[draft](#)")],
+      ["invalid-link-target", doc.lastIndexOf("[draft](#)")],
+    ]);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(lintDocument(fixed)).toEqual([]);
+  });
+
   it("repairs both destinations in a footnote and preserves the hard break", () => {
     const rules = [ruleInvalidLinkTarget];
     const doc = [
