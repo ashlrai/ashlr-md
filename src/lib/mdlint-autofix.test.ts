@@ -28445,6 +28445,18 @@ describe("invalid-link-target autofix: a valid link flanked by invalid links", (
     ["a fragment href beside a lone fragment", "[ok](#sec)", "[bad](#)", "[bad](TODO)"],
     ["a query href beside a lone query", "[ok](?p=1)", "[bad](?)", "[bad](TODO)"],
     [
+      "a fragment with the same label beside a lone fragment",
+      "[guide](#install-steps)",
+      "[guide](#)",
+      "[guide](TODO)",
+    ],
+    [
+      "an encoded query with the same label beside a lone query",
+      "[guide](?topic=caf%C3%A9&view=full)",
+      "[guide](?)",
+      "[guide](TODO)",
+    ],
+    [
       "the same label beside a whitespace-only href",
       "[ok](./ok.md)",
       "[ok](   )",
