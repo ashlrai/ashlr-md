@@ -318,7 +318,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - [table] "replaces invalid destinations %j and %j with TODO when each link fills its own line"
 ```
 
-## Image fixtures (117)
+## Image fixtures (118)
 
 `describe("rule:missing-alt-text")`
 
@@ -333,6 +333,7 @@ Run `bun run docs:fixtures` to refresh this lookup. Counts are test declarations
 - [table] "preserves a Unicode image filename while inserting the placeholder (%s)"
 - [table] "inserts the placeholder and preserves a multi-word Unicode filename byte-for-byte (%s)"
 - [table] "leaves a described image and its surrounding text unchanged (line endings %j)"
+- [table] "leaves a described image between Unicode sentences untouched (%j)"
 - [table] "control: autofix leaves an image with a nonempty description unchanged (%s)"
 - "fixes only the undescribed image when it sits beside a described one"
 - [table] "inserts a placeholder in both undescribed images repeated on one line and keeps their sources (line endings %j)"
