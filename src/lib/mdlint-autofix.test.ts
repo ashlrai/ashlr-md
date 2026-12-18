@@ -34809,6 +34809,29 @@ describe("rule:missing-alt-text empty alt text inside a blockquote", () => {
     },
   );
 
+  it.each(["\n", "\r\n"])(
+    "fixes a standalone empty-alt image in a blockquote while preserving the quote marker and source (%j)",
+    (nl) => {
+      const source = '<assets/quarterly chart.png?view=full#north> "Quarterly chart"';
+      const image = `![](${source})`;
+      const doc = `> ${image}${nl}> Source: quarterly export${nl}`;
+      const expected = `> ![TODO: describe image](${source})${nl}> Source: quarterly export${nl}`;
+      const rules = [ruleMissingAltText];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(doc.slice(violations[0].range!.from.offset, violations[0].range!.to.offset)).toBe(image);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(fixed).toContain(`> ![TODO: describe image](${source})`);
+      expect(fixed).toContain(`(${source})`);
+      expect(fixed.split(nl)[0]).toBe(`> ![TODO: describe image](${source})`);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+      expect(applyAllFixes(fixed, lintDocument(fixed, { rules }))).toBe(fixed);
+    },
+  );
+
   it.each([
     ["LF", "\n"],
     ["CRLF", "\r\n"],
