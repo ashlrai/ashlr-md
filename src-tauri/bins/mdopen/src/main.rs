@@ -42,7 +42,7 @@ mod launch;
 mod markdown_ext;
 #[path = "../../../src/os_hint.rs"]
 mod os_hint;
-#[cfg(test)]
+#[cfg(any(test))]
 #[path = "../../../src/test_stub.rs"]
 #[allow(dead_code)]
 mod test_stub;
