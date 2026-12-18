@@ -2334,6 +2334,27 @@ describe("undescribed image surrounded by Unicode prose", () => {
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
 
+  it("preserves composed and decomposed Hangul around an empty-alt image with mixed line endings", () => {
+    const composed = "한글";
+    const decomposed = "\u1112\u1161\u11ab\u1100\u1173\u11af";
+    const before = `---\r\ntitle: 한국어 안내 📖\r\n---\r\n\r\n${composed} ${decomposed} `;
+    const after = ` ${decomposed} ${composed} 설명\n\n마지막 문단 🇰🇷\r\n`;
+    const image = "![](chart.png)";
+    const doc = `${before}${image}${after}`;
+    const expected = `${before}![TODO: describe image](chart.png)${after}`;
+    const violations = lintDocument(doc);
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+    const { from, to } = violations[0].range!;
+    expect([from.offset, to.offset]).toEqual([before.length, before.length + image.length]);
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    const remaining = lintDocument(fixed);
+    expect(remaining).toEqual([]);
+    expect(applyAllFixes(fixed, remaining)).toBe(fixed);
+  });
+
   it("fixes only the live image and leaves a code-span sample plus all Unicode prose untouched", () => {
     const rules = [ruleMissingAltText];
     const lines = [
