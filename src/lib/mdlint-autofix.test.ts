@@ -4594,6 +4594,7 @@ describe("autofix: undescribed image in a document without a final newline", () 
     ["a lone image after a blank line", "# T\n\n![](a.png)"],
     ["an image ending the last text line", 'Intro\nSee ![](a.png?v=2#x "Chart")'],
     ["an image ending the last CRLF line", "Intro\r\n\r\n![ ](dir/a%20b.png)"],
+    ["an image ending the last CR line", "Intro\r\r![](dir/a%20b.png)"],
   ])("inserts the placeholder and adds no final newline (%s)", (_name, doc) => {
     const rules = [ruleMissingAltText];
     const violations = lintDocument(doc, { rules });
@@ -4601,6 +4602,7 @@ describe("autofix: undescribed image in a document without a final newline", () 
     expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
     const fixed = applyAllFixes(doc, violations);
     expect(fixed).toBe(doc.replace(/!\[\s*\]/, "![TODO: describe image]"));
+    expect(applyFix(doc, violations[0])).toBe(fixed);
     expect(fixed.endsWith("\n")).toBe(false);
     expect(fixed.endsWith("\r")).toBe(false);
     expect(lintDocument(fixed, { rules })).toEqual([]);
