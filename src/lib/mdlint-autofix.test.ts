@@ -33235,6 +33235,10 @@ describe("autofix: undescribed image on a CRLF line", () => {
 
   it.each([
     ["empty alt", "![](images/chart.png)"],
+    [
+      "empty alt, line-wrapped destination",
+      "![](\r\n  <images/my chart.png>\r\n)",
+    ],
     ["whitespace alt", '![   ](images/chart.png "Chart")'],
     ["tab alt, angle-bracket destination", "![\t](<images/my chart.png>)"],
   ])("inserts the description placeholder on a %s image's line and keeps every CRLF", (_name, image) => {
