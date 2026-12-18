@@ -20187,6 +20187,27 @@ describe("invalid link and unrelated prose on separate lines", () => {
 });
 
 describe("invalid-link autofix on the second line", () => {
+  it.each(["\n", "\r\n"])("preserves a first-line math span and hard break (%j)", (nl) => {
+    const firstLine = "Compare cafe\u0301 🧭 with $[draft](?)$\\";
+    const prefix = `${firstLine}${nl}Read `;
+    const link = "[draft](?)";
+    const doc = `${prefix}${link} next.`;
+    const expected = `${prefix}[draft](TODO) next.`;
+    const rules = [ruleInvalidLinkTarget];
+    const violations = lintDocument(doc, { rules });
+
+    expect(violations.map(({ ruleId }) => ruleId)).toEqual(["invalid-link-target"]);
+    expect(violations[0].range).toEqual({
+      from: { line: 2, col: 5, offset: prefix.length },
+      to: { line: 2, col: 5 + link.length, offset: prefix.length + link.length },
+    });
+    expect(applyFix(doc, violations[0])).toBe(expected);
+    const fixed = applyAllFixes(doc, violations);
+    expect(fixed).toBe(expected);
+    expect(applyAllFixes(fixed, violations)).toBe(expected);
+    expect(lintDocument(fixed, { rules })).toEqual([]);
+  });
+
   it.each([
     ["empty", ""],
     ["whitespace-only", " \t "],
