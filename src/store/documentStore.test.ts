@@ -1144,6 +1144,142 @@ describe("documentStore — a file deleted or moved while open", () => {
     expect(s.missing).toBe(false);
     expect(s.content).toBe("back");
   });
+
+  it("a question that cannot be shown neither recreates the file nor discards the tab", async () => {
+    // Both dialogs fail closed: the text stays in the window, unwritten.
+    const files: Record<string, string> = { "/a.md": "v0" };
+    const writes = versionedDisk(files);
+    await useDocumentStore.getState().openPath("/a.md");
+    useDocumentStore.getState().setContent("mine");
+    delete files["/a.md"];
+    await useDocumentStore.getState().refreshFromDisk("/a.md");
+    const id = useDocumentStore.getState().activeId as string;
+
+    askMock.mockRejectedValueOnce(new Error("no dialog"));
+    expect(await useDocumentStore.getState().save()).toBe("cancelled");
+    expect(writes).toHaveLength(0);
+
+    messageMock.mockRejectedValueOnce(new Error("no dialog"));
+    useDocumentStore.getState().closeTab(id);
+    await new Promise((r) => setTimeout(r, 0));
+    const s = useDocumentStore.getState();
+    expect(s.tabs.map((t) => t.id)).toEqual([id]);
+    expect(s.content).toBe("mine");
+    expect("/a.md" in files).toBe(false);
+  });
+
+  it("saving a background tab whose file is gone marks that tab, not the open one, and asks nothing", async () => {
+    const files: Record<string, string> = { "/a.md": "a0", "/b.md": "b0" };
+    const writes = versionedDisk(files);
+    await useDocumentStore.getState().openPath("/a.md");
+    const a = useDocumentStore.getState().activeId as string;
+    useDocumentStore.getState().setContent("a edited");
+    await useDocumentStore.getState().openPath("/b.md");
+    delete files["/a.md"];
+
+    expect(await useDocumentStore.getState().save({ tabId: a })).toMatch(
+      /deleted or moved/,
+    );
+    const s = useDocumentStore.getState();
+    expect(askMock).not.toHaveBeenCalled();
+    expect(s.path).toBe("/b.md");
+    expect(s.missing).toBe(false);
+    const tabA = s.tabs.find((t) => t.id === a);
+    expect(tabA?.missing).toBe(true);
+    expect(tabA?.content).toBe("a edited");
+    // Only the checked write was tried, and it was refused.
+    expect(writes.map((w) => w.path)).toEqual(["/a.md"]);
+    expect("/a.md" in files).toBe(false);
+  });
+});
+
+describe("documentStore — Save As that ends after a tab switch", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    reset();
+  });
+
+  it("renames the tab that asked, and leaves the tab now in front alone", async () => {
+    const files: Record<string, string> = { "/a.md": "a0", "/b.md": "b0" };
+    versionedDisk(files);
+    await useDocumentStore.getState().openPath("/a.md");
+    const a = useDocumentStore.getState().activeId as string;
+    useDocumentStore.getState().setContent("a mine");
+    await useDocumentStore.getState().openPath("/b.md");
+    const b = useDocumentStore.getState().activeId as string;
+    useDocumentStore.getState().switchTab(a);
+
+    let pick: (dest: string) => void = () => {};
+    pickMock.mockReturnValueOnce(new Promise<string>((r) => (pick = r)));
+    const saving = useDocumentStore.getState().saveAs();
+    await new Promise((r) => setTimeout(r, 0));
+    useDocumentStore.getState().switchTab(b);
+    pick("/new/a2.md");
+    expect(await saving).toBeNull();
+
+    expect(files["/new/a2.md"]).toBe("a mine");
+    const s = useDocumentStore.getState();
+    expect(s.activeId).toBe(b);
+    expect(s.path).toBe("/b.md");
+    expect(s.content).toBe("b0");
+    expect(s.isDirty).toBe(false);
+    const tabA = s.tabs.find((t) => t.id === a);
+    expect(tabA).toMatchObject({
+      path: "/new/a2.md",
+      fileName: "a2.md",
+      content: "a mine",
+      isDirty: false,
+    });
+  });
+});
+
+describe("documentStore — a file that cannot be watched", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    reset();
+    useToastStore.getState().clear();
+  });
+
+  it("is said once, not again each time its tab comes back to the front", async () => {
+    readReturnsByPath();
+    const read = invokeMock.getMockImplementation();
+    invokeMock.mockImplementation((cmd: string, args?: { path?: string }) =>
+      cmd === "watch_file" && args?.path === "/w/a.md"
+        ? Promise.reject(
+            "Changes made to /w/a.md outside Ashlr MD will not be noticed: x",
+          )
+        : read?.(cmd, args),
+    );
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    await useDocumentStore.getState().openPath("/w/a.md");
+    const a = useDocumentStore.getState().activeId as string;
+    await useDocumentStore.getState().openPath("/w/b.md");
+    useDocumentStore.getState().switchTab(a);
+    await settle();
+    const errors = useToastStore
+      .getState()
+      .toasts.filter((t) => t.kind === "error")
+      .map((t) => t.message);
+    expect(errors).toEqual([
+      "Changes made to /w/a.md outside Ashlr MD will not be noticed: x",
+    ]);
+  });
+
+  it("is said even when the bridge throws before it can answer", async () => {
+    readReturnsByPath();
+    const read = invokeMock.getMockImplementation();
+    invokeMock.mockImplementation((cmd: string, args?: { path?: string }) => {
+      if (cmd === "watch_file") throw "Could not watch /w/c.md: bridge gone";
+      return read?.(cmd, args);
+    });
+    await useDocumentStore.getState().openPath("/w/c.md");
+    await new Promise((r) => setTimeout(r, 0));
+    const s = useDocumentStore.getState();
+    expect(s.path).toBe("/w/c.md");
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toContain(
+      "Could not watch /w/c.md: bridge gone",
+    );
+  });
 });
 
 describe("documentStore — changes on disk in quick succession", () => {

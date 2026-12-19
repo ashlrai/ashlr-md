@@ -34,6 +34,7 @@ pids=()
   && python3 scripts/test-apt-https-sources.py \
   && python3 scripts/test-prefetch-tauri-bundler-tools.py \
   && python3 scripts/ci/apt-budget.test.py \
+  && python3 scripts/test-connect-cursor.py \
   && bun run test:unit \
   && node --test scripts/package-scripts.test.mjs \
   && bun run check:doc-links \

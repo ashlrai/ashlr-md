@@ -7,7 +7,9 @@
  */
 
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { clipboardError } from "../../lib/errorText";
 import { useDocumentStore } from "../../store/documentStore";
+import { toast } from "../../store/toastStore";
 
 export function HeadingAnchor({ slug }: { slug: string }) {
   const [copied, setCopied] = useState(false);
@@ -27,8 +29,9 @@ export function HeadingAnchor({ slug }: { slug: string }) {
         setCopied(true);
         window.clearTimeout(timer.current);
         timer.current = window.setTimeout(() => setCopied(false), 1400);
-      } catch {
-        // Clipboard unavailable — no-op.
+      } catch (e) {
+        // A refused copy used to do nothing at all: say why.
+        toast.error(clipboardError(e));
       }
     },
     [slug],

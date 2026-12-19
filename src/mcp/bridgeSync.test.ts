@@ -109,6 +109,31 @@ describe("useMcpBridge: document state push", () => {
     ]);
   });
 
+  it("does not resend an unchanged document when other store state changes", () => {
+    unmount = mount();
+    invokeMock.mockClear();
+    useDocumentStore.setState({ viewMode: "source", isDirty: true });
+    vi.advanceTimersByTime(300);
+    // Edited and then reverted inside the debounce window: nothing to send.
+    useDocumentStore.setState({ content: "# A2" });
+    useDocumentStore.setState({ content: "# A" });
+    vi.advanceTimersByTime(300);
+    expect(calls("mcp_sync_state")).toHaveLength(0);
+  });
+
+  it("resends after a failed push", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    unmount = mount();
+    invokeMock.mockClear();
+    invokeMock.mockRejectedValueOnce(new Error("ipc closed"));
+    useDocumentStore.setState({ content: "# B" });
+    await vi.advanceTimersByTimeAsync(300);
+    useDocumentStore.setState({ viewMode: "source" });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(calls("mcp_sync_state")).toHaveLength(2);
+    warn.mockRestore();
+  });
+
   it("pushes a change to the recent files list", () => {
     unmount = mount();
     invokeMock.mockClear();

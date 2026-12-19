@@ -717,16 +717,6 @@
   margin: 0 1px;
 }
 
-/* ===========================================================================
-   TitleBar AI button active state
-   =========================================================================== */
-
-.tb-btn--ai-active {
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
-}
-
 /* ── Library/doc scope toggle ──────────────────────────────────────────────── */
 .ai-context-note {
   margin: 0;

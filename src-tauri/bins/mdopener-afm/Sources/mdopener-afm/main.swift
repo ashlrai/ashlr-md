@@ -73,7 +73,7 @@ struct AFMRequest: Decodable {
 // below as implicitly @available(macOS 26, *) within the guarded branches.
 // The `else` branch exits before any FoundationModels symbol is touched.
 guard #available(macOS 26.0, *) else {
-    exitUnavailable(reason: "FoundationModels requires macOS 26.0 or later (this system is older)")
+    exitUnavailable(reason: "Apple Foundation Models need macOS 26.0 or later; update macOS in System Settings, General, Software Update, or pick another AI provider in the AI sidebar")
 }
 
 // ---------------------------------------------------------------------------
@@ -265,5 +265,5 @@ func handleRequest(_ req: AFMRequest) async {
 if #available(macOS 26.0, *) {
     checkAvailabilityAndRun()
 } else {
-    exitUnavailable(reason: "FoundationModels requires macOS 26.0 or later")
+    exitUnavailable(reason: "Apple Foundation Models need macOS 26.0 or later; update macOS in System Settings, General, Software Update, or pick another AI provider in the AI sidebar")
 }

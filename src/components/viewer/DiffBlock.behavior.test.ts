@@ -256,6 +256,68 @@ describe("DiffBlock (mounted)", () => {
     writeText.mockRestore();
   });
 
+  it("Copy all puts every hunk on the clipboard, one after another", async () => {
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await render(TWO_HUNKS);
+    await click(button("Copy all", host.querySelector(".diff-hunk") as HTMLElement));
+    expect(writeText).toHaveBeenCalledWith(TWO_HUNKS);
+    expect(button("Copied all")).toBeTruthy();
+    writeText.mockRestore();
+  });
+
+  it("says why when the clipboard refuses a copy, and claims no copy", async () => {
+    // A refused copy used to do nothing at all.
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new Error("NotAllowedError: write not allowed"));
+    await render(TWO_HUNKS);
+    const first = host.querySelector(".diff-hunk") as HTMLElement;
+    await click(button("Copy", first));
+    await click(button("Copy all", first));
+    expect(host.textContent).not.toContain("Copied");
+    const why =
+      "Couldn't copy to the clipboard: NotAllowedError: write not allowed. Click the window to focus it, then copy again.";
+    expect(toasts()).toEqual([why, why]);
+    writeText.mockRestore();
+  });
+
+  it("will not undo a hunk whose added text was edited since, and keeps it applied", async () => {
+    await render(ONE_HUNK);
+    await click(button("Apply"));
+    await click(button("Yes"));
+    invokeMock.mockClear();
+    // The reader changed the applied line by hand.
+    act(() =>
+      useDocumentStore.getState().setContent("# Title\n\nalpha\nBeta!\ngamma\n"),
+    );
+    await click(button("Undo"));
+    expect(toasts()).toContain(
+      "Undo failed: the text this hunk added is no longer in the document, so it may already be undone or edited. Undo it by hand, or reload the diff.",
+    );
+    expect(useDocumentStore.getState().content).toBe(
+      "# Title\n\nalpha\nBeta!\ngamma\n",
+    );
+    expect(host.querySelector(".diff-applied-label")?.textContent).toBe("Applied");
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "write_markdown_file",
+      expect.anything(),
+    );
+  });
+
+  it("shows the highlighted hunk once highlighting is ready, and the plain text if it fails", async () => {
+    const { highlightCode } = await import("../../lib/shiki");
+    vi.mocked(highlightCode)
+      .mockResolvedValueOnce('<pre class="shiki"><code>lit</code></pre>')
+      .mockRejectedValueOnce(new Error("no grammar"));
+    await render(TWO_HUNKS);
+    const [first, second] = [...host.querySelectorAll(".diff-hunk")];
+    expect(first?.querySelector("pre.shiki")?.textContent).toBe("lit");
+    expect(first?.querySelector("pre.code-plain")).toBeNull();
+    expect(second?.querySelector("pre.code-plain")?.textContent).toBe(
+      "@@ -4,1 +4,1 @@\n-gamma\n+GAMMA",
+    );
+  });
+
   it("Alt+Y on a focused hunk opens the confirm prompt; Alt+N rejects", async () => {
     await render(TWO_HUNKS);
     const [first, second] = [...host.querySelectorAll<HTMLElement>(".diff-hunk")];

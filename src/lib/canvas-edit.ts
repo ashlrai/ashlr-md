@@ -19,13 +19,17 @@ export function editCanvas(content: string, edit: CanvasEdit): string {
       (n as Record<string, unknown>).id === edit.id,
   );
   if (matches.length !== 1 || !parsed.canvas.nodes.some((n) => n.id === edit.id))
-    throw new Error("Editing requires one valid node with a unique id");
+    throw new Error(
+      `no valid node has the id "${edit.id}" (it is missing, or two nodes share it). Give every node in the .canvas file its own "id" and reload it, then edit again.`,
+    );
   const node = matches[0];
   let patch: Record<string, unknown>;
   switch (edit.type) {
     case "move_node":
       if (!Number.isFinite(edit.x) || !Number.isFinite(edit.y))
-        throw new Error("Coordinates must be finite");
+        throw new Error(
+          "the new position is not a finite number. Drag the node again.",
+        );
       patch = { x: edit.x, y: edit.y };
       break;
     case "resize_node":
@@ -35,11 +39,16 @@ export function editCanvas(content: string, edit: CanvasEdit): string {
         edit.width <= 0 ||
         edit.height <= 0
       )
-        throw new Error("Dimensions must be finite and positive");
+        throw new Error(
+          "the new size is not a positive, finite number. Resize the node again.",
+        );
       patch = { width: edit.width, height: edit.height };
       break;
     case "edit_text":
-      if (node.type !== "text") throw new Error("Only text nodes can edit text");
+      if (node.type !== "text")
+        throw new Error(
+          "only text nodes can be edited here. Edit the .canvas file itself to change a file, link or group node.",
+        );
       patch = { text: edit.text };
       break;
   }
