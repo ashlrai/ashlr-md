@@ -14,6 +14,14 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ## [Unreleased]
 
+## [0.7.10] - 2026-12-19
+
+v0.7.9 was tagged and built but never published as a GitHub Release, so this release carries the [0.7.9](#079---2026-12-19) and [0.7.8](#078---2026-12-17) changes listed below.
+
+### Fixed
+
+- The release build no longer uploads installers and updater files left over from earlier versions. Its restored Cargo build cache brought back the bundles of the build that saved it, so the verified assembly found three Windows updater files for v0.7.9 and refused it. The build now clears the cached bundle folders before it builds, and only that build's bundles are uploaded. ([#2546](https://github.com/ashlrai/ashlr-md/pull/2546))
+
 ## [0.7.9] - 2026-12-19
 
 v0.7.8 was tagged but never published as a GitHub Release, so this release also carries the [0.7.8](#078---2026-12-17) changes listed below.
@@ -3946,7 +3954,8 @@ callouts), WYSIWYG + source editing, PDF/DOCX/HTML export, local-first tiered
 AI, agent hand-off (`mdopen` CLI · `mdopener://` · MCP server), the macOS `.md`
 default handler, and smart agent-output rendering.
 
-[Unreleased]: https://github.com/ashlrai/ashlr-md/compare/v0.7.9...HEAD
+[Unreleased]: https://github.com/ashlrai/ashlr-md/compare/v0.7.10...HEAD
+[0.7.10]: https://github.com/ashlrai/ashlr-md/compare/v0.7.9...v0.7.10
 [0.7.9]: https://github.com/ashlrai/ashlr-md/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/ashlrai/ashlr-md/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/ashlrai/ashlr-md/compare/v0.7.6...v0.7.7
