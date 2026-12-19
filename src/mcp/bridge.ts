@@ -68,14 +68,26 @@ export function useMcpBridge(): void {
 
   useEffect(() => {
     // ── 1. Subscribe to store changes and push to Rust (debounced 200 ms) ──
+    // The Rust mirror is written only by this push, so a push that would
+    // repeat the last one is skipped. Every documentStore change (view mode,
+    // dirty flag, tabs) used to re-send the whole document.
+    let sent: { path: string | null; content: string; recents: unknown } | null = null;
     const syncNow = () => {
       const { path, content } = useDocumentStore.getState();
       const recents = useRecentStore.getState().recents;
-      void invoke("mcp_sync_state", {
-        path: path ?? null,
-        content,
-        recents,
-      }).catch((e) => {
+      if (
+        sent &&
+        sent.path === (path ?? null) &&
+        sent.content === content &&
+        sent.recents === recents
+      ) {
+        return;
+      }
+      const push = { path: path ?? null, content, recents };
+      sent = push;
+      void invoke("mcp_sync_state", push).catch((e) => {
+        // Not delivered: let the next change try again.
+        if (sent === push) sent = null;
         console.warn("[mcp bridge] mcp_sync_state failed:", e);
       });
     };
