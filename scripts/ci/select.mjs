@@ -26,13 +26,6 @@ const JS_IN = /^(src\/|index\.html$|biome\.json$|vite\.config\.ts$|vitest\.confi
 
 const FULL = { mode: 'full', js: true, rust: true, rustArgs: '--workspace' };
 
-// Windows and macOS legs never run on pull_request or merge_group: a queued
-// macOS or Windows runner holds the merge queue. Only schedule and
-// workflow_dispatch run them; push keeps the existing Linux full suite.
-export function runOs(event) {
-  return event === 'schedule' || event === 'workflow_dispatch';
-}
-
 // files: changed paths relative to the repo root, or null when the diff could
 // not be computed. Returns the shard plan; rustArgs is a ready-made cargo
 // package selector ('--workspace' or '-p <crate> ...'). An explicitly empty
@@ -80,14 +73,8 @@ function emit({ mode, js, rust, rustArgs, jsBase = '' }) {
   process.stdout.write(`mode=${mode}\njs=${js}\njs_base=${js ? jsBase : ''}\nrust=${rust}\nrust_args=${rustArgs}\n`);
 }
 
-function osGateMain(args, env) {
-  process.stdout.write(`run_os=${runOs(args.event ?? env.CI_EVENT ?? '')}\n`);
-  return 0;
-}
-
 export function main(argv = process.argv.slice(2), env = process.env) {
   const args = parseArgs(argv);
-  if (args.osGate) return osGateMain(args, env);
   try {
     const event = args.event ?? env.CI_EVENT ?? '';
     let files = null;

@@ -32,6 +32,7 @@ import { type CanvasEdit, editCanvas } from "../../lib/canvas-edit";
 import { linkOpenError } from "../../lib/docLinks";
 import { errorText } from "../../lib/errorText";
 import { isActionEnter, isDismissEscape } from "../../lib/keymap";
+import { baseName } from "../../lib/path";
 import { extractSection, isImageTarget } from "../../lib/transclude";
 import { clamp } from "../../lib/values";
 import { resolveWikilink } from "../../lib/wikilink";
@@ -563,7 +564,7 @@ function CanvasFileNodeView({
     };
   }, [node.file, node.subpath, isImage]);
 
-  const fileName = node.file.split("/").pop() ?? node.file;
+  const fileName = baseName(node.file);
 
   return (
     <div

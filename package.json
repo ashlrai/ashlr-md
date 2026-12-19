@@ -1,7 +1,7 @@
 {
   "name": "md-opener",
   "private": true,
-  "version": "0.7.7",
+  "version": "0.7.8",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -19,7 +19,7 @@
     "tauri": "tauri",
     "test": "node --test scripts/llms-txt.test.mjs && vitest run",
     "test:unit": "vitest run --project unit src/noDashes.test.ts src/cliBuildSetup.test.ts src/lib/mdlint.test.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc.tsbuildinfo",
     "lint": "biome check src",
     "format": "biome format --write src",
     "fresh:sync": "node scripts/freshness/sync.mjs",

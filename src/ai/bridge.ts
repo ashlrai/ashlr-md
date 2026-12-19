@@ -65,7 +65,7 @@ export async function detectOfflineMode(): Promise<boolean> {
 }
 
 /** Value-free status of a valid `localInference` block (no URL). */
-export interface LocalInferenceStatus {
+interface LocalInferenceStatus {
   /** True when `localInference.offline` is set. Absent means not offline. */
   offline?: boolean;
   provider: string;

@@ -948,6 +948,32 @@ describe("exportPdf", () => {
     vi.restoreAllMocks();
   });
 
+  // A print() that throws used to reject with the bare DOM error ("Error:
+  // SecurityError: ..."); the rejection now names what failed and the
+  // fallback.
+  it("rejects with context and a fallback when print() throws", async () => {
+    const print = vi.fn(() => {
+      throw new DOMException("printing is blocked", "SecurityError");
+    });
+    patchIframe(print);
+    await expect(exportPdf("Blocked")).rejects.toMatch(
+      /PDF print dialog.*printing is blocked.*export as HTML and print from your browser/s,
+    );
+    vi.restoreAllMocks();
+  });
+
+  it("rejects with the fallback and removes the frame when the frame fails to load", async () => {
+    const done = exportPdf("Frame error");
+    done.catch(() => {});
+    await vi.waitFor(() => expect(document.querySelector("iframe")).not.toBeNull());
+    document.querySelector("iframe")?.dispatchEvent(new Event("error"));
+    await expect(done).rejects.toMatch(
+      /PDF print dialog.*print frame.*export as HTML and print from your browser/,
+    );
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it("rejects when contentDocument is null", async () => {
     const origCreate = document.createElement.bind(document);
     vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
@@ -1623,6 +1649,20 @@ describe("buildExportHtml — email-html profile", () => {
       '<table cellpadding="0" cellspacing="0" class="content-table wide">',
     );
   });
+  it("leaves a table's own email class and cell spacing as written", () => {
+    const body = (inner: string) => {
+      const html = buildExportHtml("email-html", inner);
+      return html.slice(html.indexOf("<article"));
+    };
+    // Already classed for email: the tag is not touched (no second class).
+    expect(
+      body('<table class="wide content-table" border="1"><tr><td>1</td></tr></table>'),
+    ).toContain('<table class="wide content-table" border="1">');
+    // Its own cellpadding wins over the reset.
+    expect(body('<table cellpadding="4"><tr><td>1</td></tr></table>')).toContain(
+      '<table class="content-table" cellpadding="4">',
+    );
+  });
 });
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -2161,6 +2201,61 @@ describe("exportEpub", () => {
       expect(globalThis.fetch).toBe(offline);
     } finally {
       release();
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("writes a broken embedded image as its alt text and leaves other requests to fetch", async () => {
+    const realFetch = globalThis.fetch;
+    const network = Object.assign(
+      vi.fn<typeof fetch>(async () => new Response("from the network")),
+      realFetch,
+    );
+    globalThis.fetch = network;
+    document.body.innerHTML = "";
+    setupEpubDom(
+      `<h1>Pictures</h1>
+<p><img src="data:image/png;base64,iVBORw0KGgo=" alt="good">
+<img src="data:image/png;base64,@@not base64@@" alt="bad base64">
+<img src="data:image/svg+xml,%E0%A4%A" alt="bad escape">
+<img src="data:image/png;base64,AAAA"></p>`,
+    );
+    const seen: string[] = [];
+    const gen = vi.fn(async (_o: unknown, chapters: EpubChapter[]) => {
+      const doc = new DOMParser().parseFromString(chapters[0].content, "text/html");
+      const src = doc.querySelector("img")?.getAttribute("src") ?? "";
+      // The book's own image, asked for each way fetch can be.
+      for (const input of [src, new URL(src), new Request(src)])
+        seen.push((await (await fetch(input)).text()).slice(1, 4));
+      // Anything else still reaches the network.
+      for (const input of [
+        "https://example.com/a",
+        new URL("https://example.com/b"),
+        new Request("https://example.com/c"),
+      ])
+        seen.push(await (await fetch(input)).text());
+      return new Blob(["EPUB"]);
+    });
+    vi.doMock("epub-gen-memory", () => ({ default: gen }));
+    try {
+      const { exportEpub: fresh } = await import("./export");
+      await expect(fresh("Pictures")).resolves.toBe(true);
+      const page = gen.mock.calls[0][1][0].content;
+      expect(page.match(/<img\b/g)).toHaveLength(2);
+      expect(page).toContain("bad base64");
+      expect(page).toContain("bad escape");
+      expect(page).not.toContain("data:");
+      expect(seen).toEqual([
+        "PNG",
+        "PNG",
+        "PNG",
+        "from the network",
+        "from the network",
+        "from the network",
+      ]);
+      expect(network).toHaveBeenCalledTimes(3);
+      expect(globalThis.fetch).toBe(network);
+    } finally {
       globalThis.fetch = realFetch;
     }
   });

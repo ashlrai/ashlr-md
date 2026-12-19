@@ -121,7 +121,7 @@ export async function handleImagePasteWithSettings(
  * parentheses, so a path with them stays one image. `<` and `>` are the only
  * characters to escape there.
  */
-export function imageMarkdown(dest: string): string {
+function imageMarkdown(dest: string): string {
   return `![](<${dest.replace(/[<>]/g, (c) => `\\${c}`)}>)`;
 }
 

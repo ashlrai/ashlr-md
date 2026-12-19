@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorText } from "../../lib/errorText";
 import { useSettingsStore } from "../../store/settingsStore";
 
 let idCounter = 0;
@@ -40,7 +41,7 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
           setError(null);
         }
       } catch (e) {
-        const why = e instanceof Error ? e.message : String(e);
+        const why = errorText(e);
         if (active) {
           setError(`${why}. Check the mermaid code block's syntax and fix it.`);
         }

@@ -7,7 +7,7 @@ import type { ExportProfileId } from "../lib/exportTemplates";
  * formats plus every export-profile id, so an MCP request (or command) that
  * targets a profile button (e.g. "notion-html") pre-selects it too.
  */
-export type ExportFormatHint = "pdf" | "docx" | "html" | "epub" | ExportProfileId;
+type ExportFormatHint = "pdf" | "docx" | "html" | "epub" | ExportProfileId;
 
 interface UiState {
   exportOpen: boolean;

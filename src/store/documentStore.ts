@@ -32,7 +32,7 @@ interface MarkdownFile {
  * case opened twice, and each tab's save overwrote the other's. A filesystem
  * that tells `a.md` from `A.md` (or NFC from NFD) keeps them apart.
  */
-export function fileKey(file: MarkdownFile): string {
+function fileKey(file: MarkdownFile): string {
   let key = file.canonical_path || file.path;
   if (file.normalization_insensitive) key = key.normalize("NFC");
   if (file.case_insensitive) key = key.toLowerCase();
@@ -91,8 +91,8 @@ export async function pathNamesFile(key: string, path: string): Promise<boolean>
  * file changed on disk since it was read, or is gone. Either way nothing
  * was written.
  */
-export const SAVE_CONFLICT_TAG = "[save-conflict]";
-export const SAVE_MISSING_TAG = "[save-missing]";
+const SAVE_CONFLICT_TAG = "[save-conflict]";
+const SAVE_MISSING_TAG = "[save-missing]";
 
 /** The error without its tag, for a toast. */
 function untagged(error: string): string {
@@ -247,7 +247,7 @@ interface DocumentState {
   prevTab: () => void;
 }
 
-export interface OpenOptions {
+interface OpenOptions {
   /**
    * Put the file at the top of Recents (default true). A session restore
    * passes false: reopening the last session's tabs is not opening them
@@ -270,7 +270,7 @@ export interface OpenOptions {
   background?: { viewMode: ViewMode };
 }
 
-export interface SaveOptions {
+interface SaveOptions {
   /** A save an agent asked for: never shows a dialog. */
   agent?: boolean;
   /**
@@ -281,7 +281,7 @@ export interface SaveOptions {
 }
 
 /** Why an agent save of a deleted or moved file is refused. */
-export const MISSING_FILE_REASON =
+const MISSING_FILE_REASON =
   "the file was deleted or moved outside Ashlr MD; it is written again only when the user confirms (Save, or Save As)";
 
 /**

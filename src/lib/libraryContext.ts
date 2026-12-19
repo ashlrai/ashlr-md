@@ -64,7 +64,7 @@ export interface LibraryCitation {
   path: string;
 }
 
-export interface LibraryContext {
+interface LibraryContext {
   block: string;
   citations: LibraryCitation[];
 }

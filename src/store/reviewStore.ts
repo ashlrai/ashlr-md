@@ -15,7 +15,7 @@ import { create } from "zustand";
 import { errorText } from "../lib/errorText";
 import { toast } from "./toastStore";
 
-export type ReviewVerdict = "approved" | "changes_requested" | "dismissed";
+type ReviewVerdict = "approved" | "changes_requested" | "dismissed";
 
 export interface PendingReview {
   reviewId: string;

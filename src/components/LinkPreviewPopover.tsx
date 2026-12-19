@@ -38,7 +38,7 @@ interface HoverHandlers {
   onBlur: () => void;
 }
 
-export interface LinkPreviewPopoverProps {
+interface LinkPreviewPopoverProps {
   href: string;
   /** Absolute path of the currently open document — needed for relative resolution. */
   currentPath: string | null;

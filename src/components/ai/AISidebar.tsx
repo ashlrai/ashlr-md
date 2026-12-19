@@ -31,6 +31,7 @@ import { useAIStore } from "../../store/aiStore";
 import { useDocumentStore } from "../../store/documentStore";
 import { memoryBlock } from "../../store/memoryStore";
 import { useUiStore } from "../../store/uiStore";
+import { CloseIcon } from "../closeIcons";
 import { renderChatMarkdown } from "./chatMarkdown";
 import { RelatedNotes } from "./RelatedNotes";
 
@@ -76,7 +77,7 @@ function DocTypeHint({ docType }: { docType: DocType }) {
 // ---------------------------------------------------------------------------
 
 /** Maximum number of retry attempts after an initial failure. */
-export const MAX_RETRIES = 3;
+const MAX_RETRIES = 3;
 
 // ---------------------------------------------------------------------------
 // Max characters of document content we include as system context (~2000 tok)
@@ -292,19 +293,6 @@ function StopIcon() {
   return (
     <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
-    </svg>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M4 4l8 8M12 4l-8 8"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
     </svg>
   );
 }

@@ -1,6 +1,6 @@
 [package]
 name = "mdopen"
-version = "0.7.7"
+version = "0.7.8"
 description = "CLI helper: open Markdown files in MD Opener via the mdopener:// URL scheme"
 authors = ["MD Opener contributors"]
 license = "MIT"

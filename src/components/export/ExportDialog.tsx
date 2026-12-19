@@ -13,6 +13,7 @@ import { useFocusTrap } from "../../lib/useFocusTrap";
 import { useDocumentStore } from "../../store/documentStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useUiStore } from "../../store/uiStore";
+import { CloseIcon } from "../settings/icons";
 import "../../styles/export.css";
 
 // ─── Icon components ─────────────────────────────────────────────────────────
@@ -101,19 +102,6 @@ function EpubIcon() {
         d="M10 5v10"
         stroke="currentColor"
         strokeWidth="1.3"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 14 14" fill="none" aria-hidden="true">
-      <path
-        d="M2 2l10 10M12 2 2 12"
-        stroke="currentColor"
-        strokeWidth="1.6"
         strokeLinecap="round"
       />
     </svg>

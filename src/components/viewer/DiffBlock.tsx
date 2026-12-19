@@ -27,7 +27,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inLineBreaksOf, type ParsedHunk, parseDiffHunks } from "../../lib/diff";
-import { errorText } from "../../lib/errorText";
+import { clipboardError, errorText } from "../../lib/errorText";
 import { matchShortcut } from "../../lib/keymap";
 import {
   del,
@@ -154,8 +154,9 @@ function DiffHunkActions({
       setCopied(true);
       window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      /* clipboard unavailable */
+    } catch (e) {
+      // A refused copy used to do nothing at all: say why.
+      toast.error(clipboardError(e));
     }
   }, [hunk]);
 
@@ -170,8 +171,9 @@ function DiffHunkActions({
       setCopiedAll(true);
       window.clearTimeout(copyAllTimer.current);
       copyAllTimer.current = window.setTimeout(() => setCopiedAll(false), 1400);
-    } catch {
-      /* clipboard unavailable */
+    } catch (e) {
+      // A refused copy used to do nothing at all: say why.
+      toast.error(clipboardError(e));
     }
   }, [allHunks]);
 
@@ -277,7 +279,9 @@ function DiffHunkActions({
         nextSeq(),
       );
       if (!op) {
-        toast.error("Undo failed: could not locate the applied text in the document.");
+        toast.error(
+          "Undo failed: the text this hunk added is no longer in the document, so it may already be undone or edited. Undo it by hand, or reload the diff.",
+        );
         return;
       }
       const ok = store.applyOp(op);

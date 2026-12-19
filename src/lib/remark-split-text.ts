@@ -12,8 +12,8 @@
  * never shared across concurrent renders (see remark-highlights).
  */
 
-import type { PhrasingContent, Root, Text } from "mdast";
-import { visit } from "unist-util-visit";
+import type { Parents, PhrasingContent, Root, Text } from "mdast";
+import { walk } from "./walk";
 
 export function splitTextOnMatches<N extends PhrasingContent>(
   /** Substring a text node must contain to be worth scanning. */
@@ -24,8 +24,8 @@ export function splitTextOnMatches<N extends PhrasingContent>(
   build: (m: RegExpExecArray) => (Text | N)[] | null,
 ): (tree: Root) => void {
   return (tree: Root) => {
-    visit(tree, "text", (node: Text, index, parent) => {
-      if (index == null || !parent || !node.value.includes(marker)) return;
+    walk(tree, "text", (node: Text, index, parent: Parents) => {
+      if (!node.value.includes(marker)) return;
       if (skipParents.includes(parent.type)) return;
 
       const replacement: (Text | N)[] = [];

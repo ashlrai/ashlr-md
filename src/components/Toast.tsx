@@ -6,6 +6,7 @@
 
 import type { ToastKind } from "../store/toastStore";
 import { useToastStore } from "../store/toastStore";
+import { CloseIconSmall } from "./closeIcons";
 import "../styles/toast.css";
 
 function CheckIcon() {
@@ -48,19 +49,6 @@ function InfoIcon() {
         strokeLinecap="round"
       />
       <circle cx="8" cy="4.75" r="0.85" fill="currentColor" />
-    </svg>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
-      <path
-        d="M3 3l6 6M9 3l-6 6"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-      />
     </svg>
   );
 }
@@ -112,7 +100,7 @@ export function Toast() {
               aria-label="Dismiss notification"
               onClick={() => dismiss(t.id)}
             >
-              <CloseIcon />
+              <CloseIconSmall />
             </button>
           </div>
         );

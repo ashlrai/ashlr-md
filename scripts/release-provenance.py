@@ -17,18 +17,25 @@ REPO_ID = 1257779576
 LEGS = ('bundle-macos-15', 'bundle-macos-15-intel', 'bundle-ubuntu-22.04', 'bundle-windows-latest')
 SOURCE = ('.github/workflows/release.yml', '.github/workflows/ci.yml', 'src-tauri/tauri.conf.json', 'src-tauri/Cargo.toml', 'package.json')
 CI_STEPS = {
-    'Linux full suite': ('Unit tests', 'Frontend build', 'Test release assembly validator',
-                         'Install Linux system dependencies', 'Rust check (workspace)',
-                         'Rust clippy (workspace, Linux)', 'Rust tests (workspace)'),
+    'Linux full suite (JS)': ('Unit tests', 'Frontend build'),
+    'Linux full suite (Rust)': ('Test release assembly validator', 'Install Linux system dependencies',
+                                 'Rust clippy (workspace, Linux)', 'Rust tests (workspace)'),
     # This role checks/clippies macOS code. It does not run macOS runtime tests.
-    'macOS full suite': ('Rust check (workspace)', 'Rust clippy (workspace)'),
+    # clippy --all-targets type-checks the whole workspace, so the separate
+    # 'Rust check (workspace)' pass it superseded is not pinned for any era.
+    'macOS full suite': ('Rust clippy (workspace)',),
     'Check (Linux)': ('Require every needed job',),
     'Typecheck, lint, unit tests, crypto policy': (),
     'Secret scan (diff)': (),
     'Secret-shape scan': (),
 }
-# Historical QA verifies the original CI run, which can predate a job rename.
-LEGACY_CI_JOBS = {'Typecheck, lint, unit tests, crypto policy': 'Typecheck, lint, crypto policy'}
+# Historical QA verifies the original CI run, which can predate a job rename
+# or the JS/Rust split of the Linux full suite.
+LEGACY_CI_JOBS = {
+    'Typecheck, lint, unit tests, crypto policy': 'Typecheck, lint, crypto policy',
+    'Linux full suite (JS)': 'Linux full suite',
+    'Linux full suite (Rust)': 'Linux full suite',
+}
 
 
 def fail(message): raise ValueError(message)

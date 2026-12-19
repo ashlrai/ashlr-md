@@ -12,7 +12,6 @@ interface RecentState {
   recents: RecentFile[];
   add: (path: string, fileName: string, openedAt: number) => void;
   remove: (path: string) => void;
-  clear: () => void;
   /**
    * Drop recents whose file no longer exists. Returns how many were dropped.
    * Fails safe: when the check itself fails, every recent is kept.
@@ -60,7 +59,6 @@ export const useRecentStore = create<RecentState>()(
         })),
       remove: (path) =>
         set((s) => ({ recents: s.recents.filter((r) => r.path !== path) })),
-      clear: () => set({ recents: [] }),
       // The recents are mirrored to `/recent`, so a file deleted or moved
       // since it was opened stayed in what `list_recent` gives agents (and in
       // the Recent menu) for good, and opening it only failed.

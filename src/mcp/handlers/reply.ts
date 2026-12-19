@@ -15,7 +15,7 @@ import type { StreamEditCandidateResult } from "./types";
  * The explicit form of a `mcp_edit_result` reply: the find/replace edits
  * report the real replacement count, so `ok` and `replaced` are set apart.
  */
-export interface EditResultReply {
+interface EditResultReply {
   editId?: string;
   ok: boolean;
   replaced: number;
@@ -23,7 +23,7 @@ export interface EditResultReply {
 }
 
 /** A `mcp_stream_edit_preview` reply: the diff, or the candidates, or a refusal. */
-export interface StreamPreviewReply {
+interface StreamPreviewReply {
   editId: string;
   ok: boolean;
   diff: string;
@@ -35,7 +35,7 @@ export interface StreamPreviewReply {
 }
 
 /** A `mcp_stream_edit_apply_result` reply. */
-export interface StreamApplyReply {
+interface StreamApplyReply {
   editId: string;
   ok: boolean;
   replaced: number;

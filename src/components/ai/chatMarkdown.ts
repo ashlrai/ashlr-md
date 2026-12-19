@@ -16,7 +16,7 @@ import { escapeHtml } from "../../lib/escapeHtml";
 
 /** Escapes text for use in HTML element content and quoted attributes
  *  (`lib/escapeHtml` plus `'`, which unescHtml below must restore). */
-export function escHtml(s: string): string {
+function escHtml(s: string): string {
   return escapeHtml(s).replace(/'/g, "&#39;");
 }
 
@@ -31,7 +31,7 @@ function unescHtml(s: string): string {
 }
 
 /** Whether a link URL uses a scheme the chat may link to. */
-export function isSafeLinkUrl(url: string): boolean {
+function isSafeLinkUrl(url: string): boolean {
   if (!/^(?:https?:\/\/|mailto:)\S+$/i.test(url)) return false;
   // No control characters, which a browser may strip before reading the scheme.
   for (const ch of url) {

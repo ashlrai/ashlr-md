@@ -7,6 +7,8 @@
  */
 
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { clipboardError } from "../../lib/errorText";
+import { toast } from "../../store/toastStore";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -19,7 +21,7 @@ const RUNNABLE_LANGS = new Set(["bash", "sh", "zsh", "shell"]);
 // Props
 // ---------------------------------------------------------------------------
 
-export interface CodeActionsProps {
+interface CodeActionsProps {
   /** The raw code string (used for Copy and passed to onRun). */
   code: string;
   /** Language identifier (lowercased). */
@@ -51,8 +53,9 @@ export function CodeActions({ code, lang, onRun }: CodeActionsProps) {
       setCopied(true);
       window.clearTimeout(copyTimer.current);
       copyTimer.current = window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      /* clipboard unavailable */
+    } catch (e) {
+      // A refused copy used to do nothing at all: say why.
+      toast.error(clipboardError(e));
     }
   }, [code]);
 

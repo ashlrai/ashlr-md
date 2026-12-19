@@ -7,7 +7,7 @@
     "dev": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs production",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node --experimental-strip-types --test links.test.ts"
+    "test": "node --experimental-strip-types --test links.test.ts main.test.ts"
   },
   "keywords": ["obsidian", "markdown", "ashlr"],
   "author": "Ashlr",

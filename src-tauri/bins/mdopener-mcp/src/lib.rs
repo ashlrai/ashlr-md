@@ -11,8 +11,19 @@ pub mod handshake;
 mod closest;
 #[path = "../../../src/launch.rs"]
 pub mod launch;
+// The `~` expansion mdopener_dir delegates to, and the Markdown extension
+// checks path-taking tools apply (shared with the app and mdopen).
+#[path = "../../../src/expand_home.rs"]
+mod expand_home;
+#[path = "../../../src/markdown_ext.rs"]
+pub mod markdown_ext;
 pub mod local_inference_probe;
 pub mod offline;
+// The test helpers (Scratch, the HTTP stub) the shared files' tests use.
+#[cfg(test)]
+#[path = "../../../src/test_stub.rs"]
+#[allow(dead_code)]
+mod test_stub;
 
 // ── JSON-RPC types ────────────────────────────────────────────────────────────
 
@@ -102,10 +113,10 @@ impl IpcClient for RealIpcClient {
         body: Value,
         read_timeout: std::time::Duration,
     ) -> Result<Value, String> {
-        let port = read_ipc_port()?;
-        let token = read_ipc_token()?;
-        let url = format!("http://127.0.0.1:{port}{path}");
-        http_post_within(&url, &body, &token, read_timeout)
+        ipc_roundtrip(|port, token| {
+            let url = format!("http://127.0.0.1:{port}{path}");
+            http_post_within(&url, &body, token, read_timeout)
+        })
     }
 }
 
@@ -167,7 +178,15 @@ pub fn dispatch(req: Request, ipc: &dyn IpcClient) -> Option<Response> {
             }
         }
 
-        other => Response::err(id, -32601, format!("Method not found: {other}")),
+        other => Response::err(
+            id,
+            -32601,
+            format!(
+                "Method not found: {other}. This server answers initialize, ping, tools/list, \
+                 tools/call, resources/list, resources/templates/list, resources/read, \
+                 prompts/list and prompts/get; `tools/list` shows what each tool takes."
+            ),
+        ),
     };
     Some(response)
 }
@@ -341,6 +360,10 @@ mod private_fs;
 // the link swap and UTF-8/cap checks used to be a mirrored copy here.
 #[path = "../../../src/doc_read.rs"]
 mod doc_read;
+// The OS-error fixes `src/lib/errorText.ts` gives toasts, for the agent
+// errors here that keep the OS's own words.
+#[path = "../../../src/os_hint.rs"]
+mod os_hint;
 pub use doc_read::{read_document_file, CheckedDocument, FileIdentity, MAX_DOCUMENT_BYTES};
 
 /// A single message in a conversation session.
@@ -1586,6 +1609,31 @@ pub fn tool_list() -> Value {
     .clone()
 }
 
+/// The serialized `result` of a `tools/list` reply, built once: the registry
+/// DOM it comes from is large, and cloning + re-serializing it per call was
+/// the call's whole cost.
+fn tools_list_result_json() -> &'static str {
+    static RESULT: OnceLock<String> = OnceLock::new();
+    RESULT
+        .get_or_init(|| serde_json::to_string(&json!({ "tools": tool_list() })).unwrap_or_default())
+}
+
+/// The serialized JSON-RPC reply to a `tools/list` request carrying `id`
+/// (used by `handle_message` in main.rs): byte-identical to serializing
+/// `Response::ok(id, json!({ "tools": tool_list() }))`, without rebuilding
+/// the tools DOM or re-serializing it per call.
+pub fn tools_list_reply(id: &Value) -> String {
+    let id_json = serde_json::to_string(id).unwrap_or_default();
+    let result = tools_list_result_json();
+    let mut line = String::with_capacity(result.len() + id_json.len() + 64);
+    line.push_str(r#"{"jsonrpc":"2.0","id":"#);
+    line.push_str(&id_json);
+    line.push_str(r#","result":"#);
+    line.push_str(result);
+    line.push('}');
+    line
+}
+
 /// Stable, offline contract for companion clients such as Phantom.
 /// Keep complete input schemas, including property descriptions; omit only
 /// tool-level presentation text and registry order.
@@ -1657,7 +1705,8 @@ const RETIRED_ARGUMENTS: &[(&str, &str)] = &[("export", "theme")];
 /// - a value outside the declared `enum`, at the top level or in a field of an
 ///   array element (`ops[0].type`), with the allowed values listed.
 ///
-/// - a `required` argument that is missing, as "`name` is required" (the first
+/// - a `required` argument that is missing, as "`name` is required by `tool`: add
+///   it to `arguments`, e.g. {"name": ...}" (the first
 ///   missing one in the schema's `required` order), and a call that gives none
 ///   of the alternatives of the schema's `anyOf` of `required` lists. A tool
 ///   used to check its own required arguments only once it reached them, so
@@ -1741,7 +1790,7 @@ pub fn check_tool_arguments(def: &ToolDef, args: &Value) -> Result<(), String> {
         if let (Some(min), Some(items)) = (prop["minItems"].as_u64(), value.as_array()) {
             if (items.len() as u64) < min {
                 return Err(if min == 1 {
-                    format!("`{key}` must not be empty")
+                    empty_msg(key)
                 } else {
                     format!(
                         "`{key}` must have at least {min} items, got {}",
@@ -1797,7 +1846,18 @@ pub fn check_tool_arguments(def: &ToolDef, args: &Value) -> Result<(), String> {
         .into_iter()
         .find(|n| !present(n))
     {
-        return Err(format!("`{missing}` is required"));
+        let example = match def.input_schema["properties"][missing.as_str()]["type"].as_str() {
+            Some("string") => "\"...\"",
+            Some("boolean") => "true",
+            Some("integer" | "number") => "1",
+            Some("array") => "[]",
+            Some("object") => "{}",
+            _ => "...",
+        };
+        return Err(format!(
+            "`{missing}` is required by `{tool}`: add it to `arguments`, e.g. {{\"{missing}\": {example}}}. \
+             `tools/list` shows every argument of every tool."
+        ));
     }
     if let Some(alternatives) = def.input_schema["anyOf"].as_array() {
         let lists: Vec<Vec<String>> = alternatives.iter().map(required_names).collect();
@@ -1817,10 +1877,27 @@ pub fn check_tool_arguments(def: &ToolDef, args: &Value) -> Result<(), String> {
                 }
                 _ => names.join(""),
             };
-            return Err(format!("`{tool}` needs one of {shown}"));
+            return Err(format!(
+                "`{tool}` needs one of {shown}: add one of them to `arguments`. \
+                 `tools/list` shows what each argument means."
+            ));
         }
     }
     Ok(())
+}
+
+/// "`name` is required" for a tool that checks its own argument (a direct
+/// call skips [`check_tool_arguments`]), with the fix the validator gives.
+fn required_msg(name: &str) -> String {
+    format!(
+        "`{name}` is required: add it to `arguments`, e.g. {{\"{name}\": ...}}. \
+         `tools/list` shows every argument of every tool."
+    )
+}
+
+/// "`name` must not be empty" with what to pass instead.
+fn empty_msg(name: &str) -> String {
+    format!("`{name}` must not be empty: pass a value with some text in it (a list needs at least one item)")
 }
 
 /// Check one element of an array argument whose `items` schema declares
@@ -2076,7 +2153,14 @@ pub fn tool_open_file_with(
 ) -> Response {
     let raw_path = match non_blank_str(args, "path") {
         Ok(Some(p)) => p.to_string(),
-        Ok(None) => return Response::err(id, -32602, "`path` is required"),
+        Ok(None) => {
+            return Response::err(
+                id,
+                -32602,
+                "`path` is required: pass the Markdown file to open, e.g. \
+                 {\"path\": \"/abs/notes.md\"}",
+            )
+        }
         Err(e) => return Response::err(id, -32602, e),
     };
 
@@ -2139,7 +2223,11 @@ pub fn tool_open_file_with(
     // the launcher would exit 0 and the open would be reported though the
     // window cannot open it.
     if !std::path::Path::new(&abs).is_file() {
-        return tool_error(id, format!("Cannot open '{abs}': the file does not exist."));
+        return tool_error(id, format!(
+                "Cannot open '{abs}': the file does not exist. Check the path with \
+                 `ls -l '{abs}'`, or create the file first."
+            ),
+        );
     }
 
     // Fall back: launch / bring to front via the URL scheme, using the host
@@ -2177,11 +2265,18 @@ pub fn tool_open_file_with(
     }
 }
 
-/// The reason in an app reply of `ok: false` to `/open` or `/present`.
+/// The reason in an app reply of `ok: false` to `/open` or `/present`. A
+/// reason the app's Rust side made can carry "(os error N)" raw, so it gets
+/// the same fix `errorText` gives it; a window-made reason is already
+/// plain. A reply with no reason at all used to end at "The app could not
+/// open '/a.md'." and say nothing to check.
 fn window_refusal(resp: &Value, doing: &str, what: &str) -> String {
     match resp["error"].as_str() {
-        Some(e) => e.to_string(),
-        None => format!("The app could not {doing} {what}."),
+        Some(e) => os_hint::with_fix(e),
+        None => format!(
+            "The app could not {doing} {what}; check its window for what it showed, then call \
+             the tool again."
+        ),
     }
 }
 
@@ -2207,7 +2302,14 @@ const NO_DOCUMENT_OPEN: &str = "No document is open in Ashlr MD. Open one first 
 pub fn tool_set_content(id: Value, args: &Value, ipc: &dyn IpcClient) -> Response {
     let content = match args["content"].as_str() {
         Some(c) => c.to_string(),
-        None => return Response::err(id, -32602, "`content` is required"),
+        None => {
+            return Response::err(
+                id,
+                -32602,
+                "`content` is required: pass the full Markdown text to put in the open \
+                 document, e.g. {\"content\": \"# Title\"}",
+            )
+        }
     };
     let save = args["save"].as_bool().unwrap_or(false);
     post_content(id, &content, save, ipc)
@@ -2377,12 +2479,57 @@ fn app_reached_but_failed(err: &str) -> bool {
 /// file does not exist" for a missing file, as `open_file` does. The raw OS
 /// text ("No such file or directory (os error 2)") read like a fault and,
 /// with the relative path the agent passed, did not say where it looked.
+///
+/// A refused read says why and what to run: the bare "Permission denied (os
+/// error 13)" left the agent nothing to tell the user. macOS answers EPERM
+/// (1) for a folder its privacy settings keep the agent's app out of, which
+/// `chmod` does not fix. Other errors (the bounded reader's own, which say
+/// what to do) are shown as they are.
 fn cannot_read(what: &str, path: &str, e: &std::io::Error) -> String {
-    if e.kind() == std::io::ErrorKind::NotFound {
-        format!("Cannot read {what}'{path}': the file does not exist.")
-    } else {
-        format!("Cannot read {what}'{path}': {e}")
+    format!(
+        "Cannot read {what}'{path}': {}",
+        read_failure_reason(path, e, cfg!(target_os = "macos"), cfg!(windows))
+    )
+}
+
+/// The reason half of [`cannot_read`], with the platform passed in so each
+/// branch is testable on any host.
+fn read_failure_reason(path: &str, e: &std::io::Error, mac: bool, windows: bool) -> String {
+    use std::io::ErrorKind;
+    match (e.kind(), e.raw_os_error()) {
+        (ErrorKind::NotFound, _) => "the file does not exist.".to_string(),
+        (ErrorKind::PermissionDenied, Some(_)) if windows => {
+            "access was denied. Clear Read-only or grant your user access in the file's \
+             Properties, then call the tool again."
+                .to_string()
+        }
+        (ErrorKind::PermissionDenied, Some(1)) if mac => {
+            "macOS blocked access to that folder. Allow the app running this MCP server \
+             (your agent or terminal) in System Settings > Privacy & Security > Files and \
+             Folders (or Full Disk Access), restart it, then call the tool again."
+                .to_string()
+        }
+        (ErrorKind::PermissionDenied, Some(_)) => format!(
+            "permission denied. Give your user read access with `chmod u+r {}`, then call \
+             the tool again.",
+            shell_quote(path)
+        ),
+        // Any other OS error (a full disk, a dead drive, a file where a
+        // folder should be) used to go out as the bare OS text, the fix
+        // never said; it now gets the same next step `errorText` gives it.
+        // A hand-made error (doc_read's, the vault guards') has no raw code
+        // and keeps its own wording.
+        _ => match os_hint::fix_for_error(e, mac, windows) {
+            Some(f) => format!("{e}. {f}"),
+            None => e.to_string(),
+        },
     }
+}
+
+/// `path` single-quoted for a POSIX shell, so a hint's command can be pasted
+/// as it is even when the path holds spaces or quotes.
+fn shell_quote(path: &str) -> String {
+    format!("'{}'", path.replace('\'', "'\\''"))
 }
 
 /// Agents write `~/notes/plan.md` as freely as people do and no shell expands
@@ -2411,12 +2558,23 @@ pub fn agent_path(raw: &str) -> String {
 #[path = "../../../src/export_path.rs"]
 mod export_path;
 
+/// "`{name}` {raw:?} cannot be made absolute: {e}" for `output_path` and
+/// `cited_docs[i]` — which used to end at the OS cause ("No such file or
+/// directory", for a working directory that no longer exists) without
+/// saying which path forms the resolver takes.
+fn cannot_make_absolute(name: &str, raw: &str, e: &std::io::Error) -> String {
+    format!(
+        "`{name}` {raw:?} cannot be made absolute: {e}. Pass an absolute path, or one \
+         relative to this server's working directory."
+    )
+}
+
 /// Validate and resolve `output_path` for `format`. The app writes there
 /// without asking, so only a file with the format's own extension, not a
 /// dotfile, in an existing directory is accepted. Errors are argument errors.
 pub fn export_output_path(raw: &str, format: &str) -> Result<std::path::PathBuf, String> {
     let abs = std::path::absolute(&*expand_home(raw))
-        .map_err(|e| format!("`output_path` '{raw}': {e}"))?;
+        .map_err(|e| cannot_make_absolute("output_path", raw, &e))?;
     export_path::checked_export_path(&abs, format, "output_path")
 }
 
@@ -2449,7 +2607,7 @@ pub fn tool_export_with(
                 ),
             )
         }
-        None => return Response::err(id, -32602, "`format` is required"),
+        None => return Response::err(id, -32602, required_msg("format")),
     };
 
     // The app renders exports in its current theme and takes no other, so a
@@ -2750,7 +2908,7 @@ pub fn tool_request_review_with(
         .as_str()
         .is_some_and(|c| c.trim().is_empty())
     {
-        return Response::err(id, -32602, "`content` must not be empty");
+        return Response::err(id, -32602, empty_msg("content"));
     }
     // An empty or blank `review_id` used to be read as absent, so a call
     // that meant to resume (`{ "review_id": "", "content": ... }`) registered
@@ -3027,7 +3185,7 @@ pub fn tool_get_annotations(id: Value, args: &Value, ipc: &dyn IpcClient) -> Res
     // app closed the agent was told to start the app instead.
     let path = match non_blank_str(args, "path") {
         Ok(Some(p)) => p,
-        Ok(None) => return Response::err(id, -32602, "`path` is required"),
+        Ok(None) => return Response::err(id, -32602, required_msg("path")),
         Err(e) => return Response::err(id, -32602, e),
     };
     // request_review stores the canonical path, so look it up the same way.
@@ -3211,12 +3369,12 @@ pub fn tool_edit_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Respo
     // instead of being told what is wrong with its call.
     let find = match args["find"].as_str() {
         Some(f) if !f.is_empty() => f.to_string(),
-        Some(_) => return Response::err(id, -32602, "`find` must not be empty"),
-        None => return Response::err(id, -32602, "`find` is required"),
+        Some(_) => return Response::err(id, -32602, empty_msg("find")),
+        None => return Response::err(id, -32602, required_msg("find")),
     };
     let replace = match args["replace"].as_str() {
         Some(r) => r.to_string(),
-        None => return Response::err(id, -32602, "`replace` is required"),
+        None => return Response::err(id, -32602, required_msg("replace")),
     };
     let save = args["save"].as_bool().unwrap_or(false);
     // An empty `path` used to reach the app, which answered that "" is not
@@ -3250,7 +3408,7 @@ pub fn tool_edit_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Respo
 pub fn tool_replace_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Response {
     let content = match args["content"].as_str() {
         Some(c) => c.to_string(),
-        None => return Response::err(id, -32602, "`content` is required"),
+        None => return Response::err(id, -32602, required_msg("content")),
     };
     let save = args["save"].as_bool().unwrap_or(false);
     post_content(id, &content, save, ipc)
@@ -3270,7 +3428,7 @@ pub fn tool_search_vault(id: Value, args: &Value, ipc: &dyn IpcClient) -> Respon
             )
         }
         Some(q) => q.to_string(),
-        None => return Response::err(id, -32602, "`query` is required"),
+        None => return Response::err(id, -32602, required_msg("query")),
     };
     // A `limit` above SEARCH_MAX_RESULTS used to be clamped in silence while
     // `list_recent` and `get_conversation_context` refused one; it is now
@@ -3546,7 +3704,9 @@ pub fn disk_vault_dir(raw: &str) -> Result<std::path::PathBuf, String> {
                 agent_path(raw)
             )
         } else {
-            format!("`vault` '{}': {e}", agent_path(raw))
+            // A non-NotFound canonicalize failure was the raw OS text ("Permission
+            // denied (os error 13)") with nothing to do about it.
+            format!("`vault` '{}': {}", agent_path(raw), os_hint::with_fix(&e.to_string()))
         }
     })?;
     if !dir.is_dir() {
@@ -3625,7 +3785,7 @@ pub fn disk_vault_scan(dir: &std::path::Path) -> DiskVaultScan {
                 .file_name()
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default();
-            !name.starts_with('.') && has_markdown_extension(p)
+            !name.starts_with('.') && markdown_ext::is_markdown(p)
         };
         let real = std::fs::canonicalize(path).ok();
         match &real {
@@ -3919,7 +4079,9 @@ pub fn tool_present_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Re
 /// name too long", while reading it answered an empty session.
 fn session_id_arg(args: &Value) -> Result<String, String> {
     match args["session_id"].as_str() {
-        Some(s) if s.trim().is_empty() => Err("`session_id` must not be blank".to_string()),
+        Some(s) if s.trim().is_empty() => Err("`session_id` must not be blank: pass the id you chose for this conversation, \
+             e.g. \"review-1\"."
+            .to_string()),
         Some(s) if mdopener_dir::session_file_stem(s).len() > MAX_SESSION_FILE_STEM => {
             Err(format!(
                 "`session_id` is too long ({} bytes): it must fit a {MAX_SESSION_FILE_STEM}-byte \
@@ -3929,7 +4091,9 @@ fn session_id_arg(args: &Value) -> Result<String, String> {
             ))
         }
         Some(s) => Ok(s.to_string()),
-        None => Err("`session_id` is required".to_string()),
+        None => Err("`session_id` is required: pass an id you choose for this conversation \
+             (letters, digits, `-`, `_`), e.g. \"review-1\"."
+            .to_string()),
     }
 }
 
@@ -4037,13 +4201,13 @@ pub fn tool_save_conversation_message(id: Value, args: &Value) -> Response {
     // callers.
     let role = match args["role"].as_str() {
         Some(r) => r,
-        None => return Response::err(id, -32602, "`role` is required"),
+        None => return Response::err(id, -32602, required_msg("role")),
     };
 
     let content = match args["content"].as_str() {
         Some(c) if !c.trim().is_empty() => c.to_string(),
-        Some(_) => return Response::err(id, -32602, "`content` must not be empty"),
-        None => return Response::err(id, -32602, "`content` is required"),
+        Some(_) => return Response::err(id, -32602, empty_msg("content")),
+        None => return Response::err(id, -32602, required_msg("content")),
     };
 
     // An empty path used to be stored and come back in `recentDocs`, where
@@ -4077,7 +4241,7 @@ pub fn tool_save_conversation_message(id: Value, args: &Value) -> Response {
                 return Response::err(
                     id,
                     -32602,
-                    format!("`cited_docs[{i}]` {raw:?} cannot be made absolute: {e}"),
+                    cannot_make_absolute(&format!("cited_docs[{i}]"), raw, &e),
                 )
             }
         }
@@ -4516,7 +4680,11 @@ pub fn handle_resource_read(id: Value, uri: &str, ipc: &dyn IpcClient) -> Respon
                     return Response::err(
                         id,
                         -32602,
-                        format!("text://vault-search: `{name}` is not valid URI encoding: {e}"),
+                        format!(
+                            "text://vault-search: `{name}` is not valid URI encoding: {e}. \
+                             Percent-encode the value (`%20` for a space, `%25` for `%`), then \
+                             read the resource again."
+                        ),
                     );
                 }
             }
@@ -5382,16 +5550,9 @@ fn read_regular_file(path: impl AsRef<std::path::Path>, limit: u64) -> std::io::
     Ok(text)
 }
 
-/// Markdown extensions a path-taking read tool may open. Mirrors the app's
-/// `MD_EXTENSIONS` (src-tauri/src/document.rs).
-pub const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
-
-/// Whether `p`'s extension is one of [`MD_EXTENSIONS`], in any case.
-fn has_markdown_extension(p: &std::path::Path) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-}
+/// Markdown extensions a path-taking read tool may open — the app's
+/// `MD_EXTENSIONS` (src-tauri/src/markdown_ext.rs, shared by `#[path]`).
+pub use markdown_ext::MD_EXTENSIONS;
 
 /// Resolve a caller-supplied path for a tool that reads a document straight
 /// from disk (no app involved), refusing anything that is not a Markdown
@@ -5447,7 +5608,7 @@ fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocumen
         .and_then(|n| n.to_str())
         .map(|n| n.starts_with('.'))
         .unwrap_or(true);
-    let markdown = has_markdown_extension(p);
+    let markdown = markdown_ext::is_markdown(p);
     // A directory used to be refused as "only Markdown documents ... can be
     // opened", which did not say what was wrong with it or what to pass.
     if p.is_dir() {
@@ -5475,7 +5636,7 @@ fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocumen
         Ok(meta) if meta.is_file() => Some(FileIdentity::of(&meta)),
         Ok(_) => {
             return Err(format!(
-                "Refusing to {verb} `{arg}` '{abs}': it is not a regular file."
+                "Refusing to {verb} `{arg}` '{abs}': it is not a regular file. Pass a Markdown file, not a folder, pipe or device."
             ))
         }
         Err(_) => None,
@@ -5906,20 +6067,85 @@ pub fn read_ipc_token() -> Result<String, String> {
         })
 }
 
+/// The `~/.mdopener/ipc-port` and `ipc-token` pair, cached between requests:
+/// reading both files on every call used to be most of a request's local
+/// overhead (and a `request_review` poll makes the call for minutes). They
+/// are re-read when a request fails the way an app restart makes them stale
+/// — nothing on the port, or the token refused — and the call is then tried
+/// once on the fresh endpoint.
+#[derive(Clone, PartialEq, Eq)]
+struct IpcEndpoint {
+    port: u16,
+    token: String,
+}
+
+static IPC_ENDPOINT: Mutex<Option<IpcEndpoint>> = Mutex::new(None);
+
+/// The cached endpoint, or the files read and cached.
+fn ipc_endpoint() -> Result<IpcEndpoint, String> {
+    let mut cached = IPC_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(ep) = cached.as_ref() {
+        return Ok(ep.clone());
+    }
+    let ep = read_ipc_endpoint()?;
+    *cached = Some(ep.clone());
+    Ok(ep)
+}
+
+/// The endpoint files, read now (never the cache).
+fn read_ipc_endpoint() -> Result<IpcEndpoint, String> {
+    Ok(IpcEndpoint {
+        port: read_ipc_port()?,
+        token: read_ipc_token()?,
+    })
+}
+
+/// Re-read the endpoint files after a request failed in a way an app restart
+/// explains, replacing the cache with what is on disk now.
+fn refresh_ipc_endpoint() -> Result<IpcEndpoint, String> {
+    let ep = read_ipc_endpoint()?;
+    *IPC_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) = Some(ep.clone());
+    Ok(ep)
+}
+
+/// Whether `err` is a failure a stale endpoint explains: nothing listened on
+/// the cached port (the request never left), or the app refused the cached
+/// token before dispatch (HTTP 401, so it never ran). Only those failures are
+/// retried on a fresh endpoint — a request that reached the app may already
+/// have run, and running it twice could open or edit the file twice.
+fn stale_endpoint(err: &str) -> bool {
+    err.starts_with("Could not connect to IPC server") || err.starts_with("IPC auth failed")
+}
+
+/// Run `request` against the cached endpoint; when it fails the way a restart
+/// explains ([`stale_endpoint`]), re-read the files and run it once more —
+/// only when the endpoint actually changed, so an app that is simply down or
+/// that refused this session's token is not asked twice.
+fn ipc_roundtrip<T>(request: impl Fn(u16, &str) -> Result<T, String>) -> Result<T, String> {
+    let first = ipc_endpoint()?;
+    match request(first.port, &first.token) {
+        Err(e) if stale_endpoint(&e) => {
+            let next = refresh_ipc_endpoint()?;
+            if next == first {
+                return Err(e);
+            }
+            request(next.port, &next.token)
+        }
+        r => r,
+    }
+}
+
 /// Make a GET request to the IPC server and return the parsed JSON body.
 pub fn ipc_get(path: &str) -> Result<Value, String> {
-    let port = read_ipc_port()?;
-    let token = read_ipc_token()?;
-    let url = format!("http://127.0.0.1:{port}{path}");
-    http_get(&url, &token)
+    ipc_roundtrip(|port, token| http_get(&format!("http://127.0.0.1:{port}{path}"), token))
 }
 
 /// Make a POST request with a JSON body and return the parsed JSON response.
 pub fn ipc_post(path: &str, body: Value) -> Result<Value, String> {
-    let port = read_ipc_port()?;
-    let token = read_ipc_token()?;
-    let url = format!("http://127.0.0.1:{port}{path}");
-    http_post(&url, &body, &token)
+    ipc_roundtrip(|port, token| {
+        let url = format!("http://127.0.0.1:{port}{path}");
+        http_post(&url, &body, token)
+    })
 }
 
 // Minimal HTTP client using only std (no reqwest/ureq to keep the binary tiny).
@@ -6039,17 +6265,30 @@ pub fn tcp_roundtrip_within(
                 e.kind(),
                 std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
             ) {
+                // The bare timeout used to say how long was waited and stop
+                // there, neither why it happens (the window is busy or
+                // stuck) nor that retrying is the next step.
                 format!(
-                    "IPC read error: Ashlr MD did not answer within {} s",
+                    "IPC read error: Ashlr MD did not answer within {} s; it may be busy or \
+                     stuck. Check its window, then retry.",
                     read_timeout.as_secs()
                 )
             } else {
-                format!("IPC read error: {e}")
+                format!(
+                    "IPC read error: {e}. Ashlr MD dropped the connection; make sure it is \
+                     running and up to date, then retry."
+                )
             }
         })?;
     if buf.len() as u64 > MAX_HTTP_RESPONSE_BYTES {
+        // No real answer is this big: the oversized reply used to end at
+        // "was not read", leaving the agent to guess that the port is
+        // probably not Ashlr MD at all — the same conclusion
+        // `parse_http_body`'s JSON error names.
         return Err(format!(
-            "IPC read error: the answer from {addr} is more than {} MiB, so it was not read",
+            "IPC read error: the answer from {addr} is more than {} MiB, so it was not read. \
+             Whatever answered is not Ashlr MD; quit the app, delete ~/.mdopener/ipc-port, and \
+             start it again.",
             MAX_HTTP_RESPONSE_BYTES / (1024 * 1024)
         ));
     }
@@ -6088,7 +6327,12 @@ pub fn parse_http_body(raw: &[u8]) -> Result<Value, String> {
                     .and_then(|v| v["error"].as_str().map(str::to_string));
                 return Err(match reason {
                     Some(r) => format!("IPC server returned HTTP {code}: {r}"),
-                    None => format!("IPC server returned HTTP {code}"),
+                    // A bare code ("IPC server returned HTTP 500") said
+                    // nothing about the failure or what to do next.
+                    None => format!(
+                        "IPC server returned HTTP {code}: the app failed the request without \
+                         saying why. Check its window for the error it showed, then retry."
+                    ),
                 });
             }
         }
@@ -6117,7 +6361,7 @@ pub fn whole_number(args: &Value, name: &str) -> Option<u64> {
 /// alone names nothing; never for document or replacement text.
 fn non_blank_str<'a>(args: &'a Value, name: &str) -> Result<Option<&'a str>, String> {
     match args[name].as_str() {
-        Some(s) if s.trim().is_empty() => Err(format!("`{name}` must not be empty")),
+        Some(s) if s.trim().is_empty() => Err(empty_msg(name)),
         s => Ok(s),
     }
 }
@@ -6203,7 +6447,10 @@ fn not_running_msg_then(err: &str, path: Option<&str>, then: Option<&str>) -> St
     // those words, so a reason such as "template not found" read as a
     // closed app.
     if err.starts_with("IPC server returned HTTP ") {
-        return err.to_string();
+        // An app-side reason may still carry "(os error N)" raw (the app's
+        // read/write paths report the OS's words); it gets the fix here
+        // rather than at every producer.
+        return os_hint::with_fix(err);
     }
     if err.contains("ipc-port") || err.contains("not found") || err.contains("connect") {
         let next = match (path, then) {
@@ -6386,12 +6633,12 @@ pub const DIFF_MAX_CONTEXT_LINES: u64 = 10_000;
 pub fn tool_diff_documents(id: Value, args: &Value) -> Response {
     let raw_a = match non_blank_str(args, "path_a") {
         Ok(Some(p)) => p.to_string(),
-        Ok(None) => return Response::err(id, -32602, "`path_a` is required"),
+        Ok(None) => return Response::err(id, -32602, required_msg("path_a")),
         Err(e) => return Response::err(id, -32602, e),
     };
     let raw_b = match non_blank_str(args, "path_b") {
         Ok(Some(p)) => p.to_string(),
-        Ok(None) => return Response::err(id, -32602, "`path_b` is required"),
+        Ok(None) => return Response::err(id, -32602, required_msg("path_b")),
         Err(e) => return Response::err(id, -32602, e),
     };
     // Clamped: a huge value would overflow the hunk arithmetic.
@@ -6747,7 +6994,7 @@ pub fn tool_edit_canvas(id: Value, args: &Value) -> Response {
     // ── Validate path ────────────────────────────────────────────────────────
     let raw_path = match non_blank_str(args, "path") {
         Ok(Some(p)) => p,
-        Ok(None) => return Response::err(id, -32602, "`path` is required"),
+        Ok(None) => return Response::err(id, -32602, required_msg("path")),
         Err(e) => return Response::err(id, -32602, e),
     };
     if !is_canvas_path(raw_path) {
@@ -6777,7 +7024,7 @@ pub fn tool_edit_canvas(id: Value, args: &Value) -> Response {
         None => return Response::err(id, -32602, "`ops` must be an array"),
     };
     if ops.is_empty() {
-        return Response::err(id, -32602, "`ops` must not be empty");
+        return Response::err(id, -32602, empty_msg("ops"));
     }
     // A field the op does not use (`width` on a move_node) used to be
     // ignored, so the call reported success for a change it never made.
@@ -7409,7 +7656,17 @@ pub fn tool_edit_canvas(id: Value, args: &Value) -> Response {
     output.insert("edges".into(), json!(edges));
     let serialised = match serde_json::to_string_pretty(&output) {
         Ok(s) => s,
-        Err(e) => return tool_error(id, format!("Serialisation error: {e}")),
+        Err(e) => {
+            // The bare "Serialisation error" named neither what failed (the
+            // canvas JSON could not be encoded) nor that nothing was written.
+            return tool_error(
+                id,
+                format!(
+                    "Serialisation error: the canvas could not be encoded as JSON ({e}). \
+                     Nothing was written; call edit_canvas again, and report it if it repeats."
+                ),
+            )
+        }
     };
 
     // ── Write to disk ────────────────────────────────────────────────────────
@@ -7876,12 +8133,12 @@ fn open_document_path(ipc: &dyn IpcClient) -> Option<String> {
 pub fn tool_stream_edit(id: Value, args: &Value, ipc: &dyn IpcClient) -> Response {
     let find = match args["find"].as_str() {
         Some(f) if !f.is_empty() => f.to_string(),
-        Some(_) => return Response::err(id, -32602, "`find` must not be empty"),
-        None => return Response::err(id, -32602, "`find` is required"),
+        Some(_) => return Response::err(id, -32602, empty_msg("find")),
+        None => return Response::err(id, -32602, required_msg("find")),
     };
     let replace = match args["replace"].as_str() {
         Some(r) => r.to_string(),
-        None => return Response::err(id, -32602, "`replace` is required"),
+        None => return Response::err(id, -32602, required_msg("replace")),
     };
     let preview = args["preview"].as_bool().unwrap_or(true);
     // A `preview_lines` above STREAM_EDIT_MAX_PREVIEW_LINES used to be read
@@ -7952,18 +8209,18 @@ pub fn tool_stream_edit_apply(id: Value, args: &Value, ipc: &dyn IpcClient) -> R
     // Only whitespace names no preview either.
     let edit_id = match args["edit_id"].as_str() {
         Some(e) if e.trim().is_empty() => {
-            return Response::err(id, -32602, "`edit_id` must not be empty")
+            return Response::err(id, -32602, empty_msg("edit_id"))
         }
         e => e.unwrap_or("").to_string(),
     };
     let find = match args["find"].as_str() {
         Some(f) if !f.is_empty() => f.to_string(),
-        Some(_) => return Response::err(id, -32602, "`find` must not be empty"),
-        None => return Response::err(id, -32602, "`find` is required"),
+        Some(_) => return Response::err(id, -32602, empty_msg("find")),
+        None => return Response::err(id, -32602, required_msg("find")),
     };
     let replace = match args["replace"].as_str() {
         Some(r) => r.to_string(),
-        None => return Response::err(id, -32602, "`replace` is required"),
+        None => return Response::err(id, -32602, required_msg("replace")),
     };
     // The app reads `matchIndex` as a u32, so the schema's maximum is that
     // limit; a direct call past it is refused with the schema's message.
@@ -10419,6 +10676,52 @@ pub fn tool_export_metadata(id: Value, args: &Value, ipc: &dyn IpcClient) -> Res
 mod errmsg_tests {
     use super::*;
 
+    #[test]
+    fn a_refused_read_says_why_and_what_to_run() {
+        let denied = std::io::Error::from_raw_os_error(13);
+        assert_eq!(
+            read_failure_reason("/n/it's.md", &denied, false, false),
+            "permission denied. Give your user read access with `chmod u+r '/n/it'\\''s.md'`, \
+             then call the tool again."
+        );
+        // macOS EPERM is its privacy settings, which chmod does not fix.
+        let blocked = std::io::Error::from_raw_os_error(1);
+        let mac = read_failure_reason("/Users/a/Desktop/a.md", &blocked, true, false);
+        assert!(mac.starts_with("macOS blocked access"), "{mac}");
+        assert!(
+            mac.contains("Privacy & Security > Files and Folders"),
+            "{mac}"
+        );
+        assert!(read_failure_reason("/a.md", &blocked, false, false).contains("chmod u+r"));
+        // Windows reports access denied as 5.
+        let win = read_failure_reason(
+            "C:\\a.md",
+            &std::io::Error::from_raw_os_error(13),
+            false,
+            true,
+        );
+        assert!(win.contains("Clear Read-only"), "{win}");
+        assert!(!win.contains("chmod"), "{win}");
+    }
+
+    #[test]
+    fn a_missing_file_and_other_reasons_keep_their_wording() {
+        let gone = std::io::Error::from_raw_os_error(2);
+        assert_eq!(
+            cannot_read("path_a ", "/n/a.md", &gone),
+            "Cannot read path_a '/n/a.md': the file does not exist."
+        );
+        // The bounded reader's own errors already name the next step.
+        let own = std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "refused: a custom reason",
+        );
+        assert_eq!(
+            read_failure_reason("/a.md", &own, false, false),
+            "refused: a custom reason"
+        );
+    }
+
     fn ollama_err(raw: &[u8]) -> String {
         parse_ollama_answer(raw).unwrap_err()
     }
@@ -10542,5 +10845,108 @@ mod errmsg_tests {
             let e = parse_url(url).unwrap_err();
             assert!(e.contains("Restart Ashlr MD"), "{url}: {e}");
         }
+    }
+
+    /// A read failure that is not NotFound or PermissionDenied used to be the
+    /// OS's bare words; it now carries the fix for its code. A hand-made
+    /// error (doc_read's) has no raw code and keeps its own wording.
+    #[test]
+    fn an_os_read_failure_without_a_match_arm_still_names_a_fix() {
+        let full = std::io::Error::from_raw_os_error(28);
+        let e = read_failure_reason("/a.md", &full, false, false);
+        assert!(e.contains("os error 28"), "{e}");
+        assert!(e.contains("Free some space"), "{e}");
+
+        let handmade = std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "the link points outside every vault",
+        );
+        assert_eq!(
+            read_failure_reason("/a.md", &handmade, false, false),
+            "the link points outside every vault"
+        );
+    }
+
+    /// An app refusal carrying "(os error N)" gets the fix; a window-made
+    /// reason is passed through; one with no reason at all still says what
+    /// to check.
+    #[test]
+    fn a_window_refusal_keeps_the_reason_and_adds_the_fix() {
+        let resp = json!({ "ok": false, "error": "Could not save /a.md: No space left on device (os error 28)" });
+        let e = window_refusal(&resp, "save", "/a.md");
+        assert!(e.contains("os error 28"), "{e}");
+        assert!(e.contains("Free some space"), "{e}");
+
+        let resp = json!({ "ok": false, "error": "The editor is busy applying another edit. Retry in a moment." });
+        assert_eq!(
+            window_refusal(&resp, "open", "/a.md"),
+            "The editor is busy applying another edit. Retry in a moment."
+        );
+
+        let e = window_refusal(&json!({ "ok": false }), "open", "/a.md");
+        assert!(e.contains("could not open /a.md"), "{e}");
+        assert!(e.contains("check its window"), "{e}");
+    }
+
+    /// An HTTP error from the app whose body held no reason used to be the
+    /// bare code; it now says to check the window and retry.
+    #[test]
+    fn an_http_error_without_a_reason_says_to_check_the_window() {
+        let e = parse_http_body(b"HTTP/1.0 500 Internal Server Error\r\n\r\n{}").unwrap_err();
+        assert!(e.starts_with("IPC server returned HTTP 500"), "{e}");
+        assert!(e.contains("Check its window"), "{e}");
+        // The reason-carrying form is unchanged.
+        let e = parse_http_body(b"HTTP/1.0 500 X\r\n\r\n{\"error\":\"lock poisoned\"}").unwrap_err();
+        assert_eq!(e, "IPC server returned HTTP 500: lock poisoned");
+    }
+
+    /// `output_path` and `cited_docs[i]` that cannot be made absolute (a
+    /// working directory that no longer exists) said the OS cause and
+    /// stopped; they now say the two forms that are taken.
+    #[test]
+    fn an_unresolvable_path_says_the_two_forms() {
+        let e = cannot_make_absolute(
+            "cited_docs[0]",
+            "a.md",
+            &std::io::Error::new(std::io::ErrorKind::NotFound, "no such file or directory"),
+        );
+        assert!(e.starts_with("`cited_docs[0]` \"a.md\" cannot be made absolute"), "{e}");
+        assert!(e.contains("Pass an absolute path"), "{e}");
+    }
+
+    /// A `vault` folder that cannot be canonicalised (no permission) got the
+    /// bare OS words; it now carries the fix for the code.
+    #[cfg(unix)]
+    #[test]
+    fn a_vault_canonicalize_failure_names_the_fix() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o000)).unwrap();
+        let e = disk_vault_dir(&dir.path().join("v").to_string_lossy()).unwrap_err();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(e.starts_with("`vault`"), "{e}");
+        assert!(e.contains("os error 13"), "{e}");
+        assert!(e.contains("chmod u+rw"), "{e}");
+    }
+
+    /// A `text://vault-search` URI whose value is not percent-encoding said
+    /// only that; it now says to percent-encode and read again.
+    #[test]
+    fn a_bad_vault_search_uri_says_to_percent_encode() {
+        struct NoIpc;
+        impl IpcClient for NoIpc {
+            fn get(&self, _path: &str) -> Result<Value, String> {
+                Err("ipc-port not found".to_string())
+            }
+            fn post(&self, _path: &str, _body: Value) -> Result<Value, String> {
+                Err("ipc-port not found".to_string())
+            }
+        }
+        let err = handle_resource_read(json!(1), "text://vault-search?q=%ZZ", &NoIpc)
+            .error
+            .unwrap();
+        assert!(err.message.contains("not valid URI encoding"), "{err:?}");
+        assert!(err.message.contains("Percent-encode"), "{err:?}");
+        assert!(err.message.contains("%20"), "{err:?}");
     }
 }

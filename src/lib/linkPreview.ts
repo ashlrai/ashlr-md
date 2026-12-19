@@ -29,7 +29,7 @@ import { splitFragment } from "./transclude";
 // Types
 // ---------------------------------------------------------------------------
 
-export type LinkKind = "internal" | "external" | "none";
+type LinkKind = "internal" | "external" | "none";
 
 export interface LinkPreviewResult {
   kind: LinkKind;

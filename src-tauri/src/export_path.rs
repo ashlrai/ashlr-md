@@ -95,16 +95,15 @@ pub fn checked_export_path(abs: &Path, format: &str, field: &str) -> Result<Path
 #[cfg(test)]
 mod tests {
     use super::checked_export_path;
+    use crate::test_stub::Scratch;
 
     /// An output path that is a symbolic link was accepted by its name's
     /// extension, and an html export is written through the link.
     #[cfg(unix)]
     #[test]
     fn a_symbolic_link_is_refused_not_followed() {
-        let dir =
-            std::env::temp_dir().join(format!("mdopener-export-path-link-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let s = Scratch::new("export-path-link");
+        let dir = &s.0;
         let target = dir.join("profile");
         std::fs::write(&target, "export PATH=x").unwrap();
         std::os::unix::fs::symlink(&target, dir.join("report.html")).unwrap();
@@ -116,15 +115,12 @@ mod tests {
         }
         assert!(checked_export_path(&dir.join("new.html"), "html", "output_path").is_ok());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "export PATH=x");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn export_path_refusals_explain_why_and_how_to_fix() {
-        let dir =
-            std::env::temp_dir().join(format!("mdopener-export-path-err-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let s = Scratch::new("export-path-err");
+        let dir = &s.0;
 
         let rel = checked_export_path(std::path::Path::new("rel.html"), "html", "output_path")
             .unwrap_err();
@@ -146,7 +142,5 @@ mod tests {
             is_dir.contains("is a directory") && is_dir.contains("export.html"),
             "{is_dir}"
         );
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

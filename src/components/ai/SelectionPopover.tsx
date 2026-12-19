@@ -34,7 +34,7 @@ const POPOVER_ACTIONS: ActionId[] = ["explain", "rewrite", "summarize", "transla
  * language picker, so Translate runs into the default language, and its
  * button says which: it used to read only "Translate" and answer in Spanish.
  */
-export function popoverLabels(action: AIAction): {
+function popoverLabels(action: AIAction): {
   label: string;
   shortLabel: string;
 } {

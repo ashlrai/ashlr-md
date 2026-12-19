@@ -25,7 +25,7 @@
 //!   2. Open the "Default apps" Settings page (`ms-settings:defaultapps`) so
 //!      the user can confirm the choice with a single click.
 //!
-//! `is_default_md_handler` reads
+//! `default_handler_status` reads
 //!   `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.md\UserChoice`
 //! → `ProgId` and compares it against `WINDOWS_PROG_ID`.
 //!
@@ -44,8 +44,9 @@
 //! # Dev-mode note
 //!
 //! When running under `cargo tauri dev` the app is *not* bundled — on macOS
-//! `bundle_url()` returns `Err`, so `is_default_md_handler` returns `false`
-//! and `set_default_md_handler` returns a friendly error.  This is intentional.
+//! `bundle_url()` returns `Err`, so `default_handler_status` returns `unknown`
+//! (`dev-unbundled`) and `set_default_md_handler` returns a friendly error.
+//! This is intentional.
 
 // ---------------------------------------------------------------------------
 // Imports — platform-gated to avoid unused-import warnings on other targets.
@@ -306,13 +307,6 @@ pub fn default_handler_status(app: AppHandle) -> DefaultHandlerStatus {
     status_impl(app)
 }
 
-/// Legacy boolean command, retained for back-compat.  `true` only when the
-/// status is definitively `Default`.
-#[tauri::command]
-pub fn is_default_md_handler(app: AppHandle) -> bool {
-    status_impl(app).state == "default"
-}
-
 // --- macOS implementation ---
 
 #[cfg(target_os = "macos")]
@@ -434,8 +428,8 @@ fn helper_missing_error() -> String {
         .to_string()
 }
 
-/// The error when the helper cannot even be run.
-#[cfg(any(target_os = "macos", test))]
+/// The error when the helper cannot even be run (only the macOS path runs it).
+#[cfg(target_os = "macos")]
 fn helper_exec_error(bin: &std::path::Path, e: &std::io::Error) -> String {
     format!(
         "Could not run mdopener-setdefault ({}): {e}. Reinstall Ashlr MD, then \

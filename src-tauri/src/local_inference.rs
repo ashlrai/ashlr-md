@@ -248,14 +248,35 @@ pub async fn send_chat_gated(
         .json(body)
         .send()
         .await
-        .map_err(|e| format!("Local model request failed: {}", e.without_url()))?;
+        .map_err(|e| {
+            format!(
+                "Local model request failed: {}. Check that the server is running at the \
+                 localInference.baseUrl in ~/.ashlr/config.json, then send the message again.",
+                e.without_url()
+            )
+        })?;
     if !resp.status().is_success() {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         let body = crate::redact::error_body(&text, &crate::redact::url_secrets(base));
-        return Err(format!("Local model error {status}: {body}"));
+        return Err(local_http_error(status, &body));
     }
     Ok(resp)
+}
+
+/// The next step for a failed `/chat/completions` status. The raw body
+/// alone ("Local model error 404: {...}") named nothing to do; each status
+/// now appends the fix. The `Local model error {status}:` prefix stays so
+/// the frontend's error mapper still recognises it.
+fn local_http_error(status: reqwest::StatusCode, body: &str) -> String {
+    let fix = match status.as_u16() {
+        404 => "the server has no such model; check `models.coder` in ~/.ashlr/config.json, then send again".to_string(),
+        400 => "the server refused the request (often a prompt over the model's limit); select less text, then send again".to_string(),
+        401 | 403 => "the server refused the request; check its access settings, then send again".to_string(),
+        500..=599 => "the server failed; check it (or run `mdopener-mcp doctor`), then send again".to_string(),
+        _ => "check that the server is running (run `mdopener-mcp doctor`), then send again".to_string(),
+    };
+    format!("Local model error {status}: {body}. {fix}")
 }
 
 #[cfg(test)]
@@ -310,6 +331,29 @@ mod tests {
         );
         let u = validate_local_base_url("https://gpu.example.com/v1", true).unwrap();
         assert!(!u.loopback);
+    }
+
+    /// A failed `/chat/completions` status used to reach the user as the
+    /// raw body alone ("Local model error 404: {...}"): each status now
+    /// appends the fix, keeping the "Local model error NNN:" prefix the
+    /// frontend matches on.
+    #[test]
+    fn http_status_errors_keep_their_prefix_and_name_the_fix() {
+        let missing = local_http_error(reqwest::StatusCode::NOT_FOUND, "{}");
+        assert!(missing.starts_with("Local model error 404"), "{missing}");
+        assert!(missing.contains("models.coder"), "{missing}");
+
+        let refused = local_http_error(reqwest::StatusCode::BAD_REQUEST, "{}");
+        assert!(refused.contains("select less text"), "{refused}");
+
+        let denied = local_http_error(reqwest::StatusCode::FORBIDDEN, "{}");
+        assert!(denied.contains("access settings"), "{denied}");
+
+        let down = local_http_error(reqwest::StatusCode::BAD_GATEWAY, "{}");
+        assert!(down.contains("mdopener-mcp doctor"), "{down}");
+
+        let odd = local_http_error(reqwest::StatusCode::IM_A_TEAPOT, "{}");
+        assert!(odd.contains("mdopener-mcp doctor"), "{odd}");
     }
 
     #[test]

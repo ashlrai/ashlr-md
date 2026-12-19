@@ -6,12 +6,14 @@ mod agent_setup;
 mod ai;
 mod base_urls;
 mod cli_install;
+mod cli_output;
 mod close_guard;
 mod deep_link;
 mod default_handler;
 mod doc_read;
 mod document;
 mod embed;
+mod expand_home;
 mod export;
 mod export_path;
 mod file_handler;
@@ -25,8 +27,10 @@ mod local_inference_gate;
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub use local_inference::{anthropic_client_builder, client_builder as local_client_builder};
+mod markdown_ext;
 mod markdown_lines;
 mod mdopener_dir;
+mod os_hint;
 mod private_fs;
 mod redact;
 mod review_store;
@@ -85,6 +89,12 @@ impl PendingFiles {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A crash says one plain line, not "thread 'main' panicked at src/...:N"
+    // (and, from a terminal launch, possibly a backtrace the user did not ask
+    // for). `--debug` or RUST_BACKTRACE=1 keeps the full report: the same
+    // contract mdopen and mdopener-mcp install before doing anything else.
+    let args: Vec<String> = std::env::args().collect();
+    cli_output::install_quiet_panic_hook(cli_output::has_debug_flag(&args));
     tauri::Builder::default()
         // Must be the first plugin. A second launch (file manager open,
         // `xdg-open mdopener://…`) forwards its argv here and exits instead of
@@ -149,7 +159,6 @@ pub fn run() {
             ipc::mcp_stream_edit_preview,
             ipc::mcp_stream_edit_apply_result,
             ipc::set_review_verdict,
-            ipc::mcp_persist_session,
             cli_install::install_cli,
             run::run_shell,
             ai::anthropic_env_key_status,
@@ -163,7 +172,6 @@ pub fn run() {
             embed::embed_index,
             embed::embed_search,
             embed::embed_status,
-            default_handler::is_default_md_handler,
             default_handler::default_handler_status,
             default_handler::set_default_md_handler,
             default_handler::open_default_apps_help,

@@ -44,6 +44,10 @@ use mdopener_mcp::{
 };
 use serde_json::Value;
 
+// The `~` expansion `mdopener_dir` delegates to (shared with the app).
+#[path = "../../../src/expand_home.rs"]
+#[allow(dead_code)]
+mod expand_home;
 // The `~/.mdopener` layout, shared with the app crate and lib.rs (which
 // includes the same file for the session tools). This binary only asks for
 // the root and the ipc-port path.
@@ -249,6 +253,10 @@ fn main() {
 /// read whole into memory, however long it grew.
 const MAX_REQUEST_LINE_BYTES: usize = 4 * MAX_DOCUMENT_BYTES as usize;
 
+/// The request every protocol error points at: a client (or a person piping
+/// by hand) that got the framing wrong sees one line that works.
+const EXAMPLE_REQUEST: &str = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+
 /// A line buffer up to this size is reused for the next request; a larger
 /// one is dropped after the line is answered so one big request does not
 /// stay allocated for the life of the session.
@@ -285,7 +293,10 @@ fn serve_bounded(
             Ok(Line::TooLong) => Some(to_line(&Response::err(
                 Value::Null,
                 -32600,
-                format!("Invalid Request: the message is longer than {limit} bytes"),
+                format!(
+                    "Invalid Request: the message is longer than {limit} bytes. Split the \
+                     work into smaller requests, each on its own line."
+                ),
             ))),
             Ok(Line::Read) => match std::str::from_utf8(&buf) {
                 Ok(line) if line.trim().is_empty() => continue,
@@ -293,7 +304,10 @@ fn serve_bounded(
                 Err(e) => Some(to_line(&Response::err(
                     Value::Null,
                     -32700,
-                    format!("Parse error: the message is not valid UTF-8 ({e})"),
+                    format!(
+                        "Parse error: the message is not valid UTF-8 ({e}). Encode the \
+                         request as UTF-8 and send it again."
+                    ),
                 ))),
             },
         };
@@ -399,7 +413,10 @@ fn handle_line(line: &str, ipc: &dyn IpcClient) -> Option<String> {
             return Some(to_line(&Response::err(
                 Value::Null,
                 -32700,
-                format!("Parse error: {e}"),
+                format!(
+                    "Parse error: {e}. Send each JSON-RPC 2.0 message as one line of JSON \
+                     with no line breaks inside it, e.g. {EXAMPLE_REQUEST}"
+                ),
             )))
         }
     };
@@ -407,27 +424,59 @@ fn handle_line(line: &str, ipc: &dyn IpcClient) -> Option<String> {
         Value::Array(items) if items.is_empty() => Some(to_line(&Response::err(
             Value::Null,
             -32600,
-            "Invalid Request: empty batch",
+            "Invalid Request: empty batch. Put at least one request in the array, or send a \
+             single request object.",
         ))),
         Value::Array(items) => {
-            let replies: Vec<Response> = items
+            let replies: Vec<String> = items
                 .into_iter()
                 .filter_map(|m| handle_message(m, ipc))
+                .map(|r| r.serialize())
                 .collect();
-            (!replies.is_empty()).then(|| serde_json::to_string(&replies).unwrap_or_default())
+            (!replies.is_empty()).then(|| format!("[{}]", replies.join(",")))
         }
-        single => handle_message(single, ipc).map(|r| to_line(&r)),
+        single => handle_message(single, ipc).map(|r| r.serialize()),
+    }
+}
+
+/// A reply to write back: a normal [`Response`] serialized through serde, or
+/// a pre-serialized line for a reply whose body never changes (`tools/list`:
+/// its large result used to be deep-cloned and re-serialized on every call).
+enum Reply {
+    Rpc(Response),
+    Raw(String),
+}
+
+impl Reply {
+    /// The reply as one JSON-RPC line — the same text serde produced before.
+    fn serialize(&self) -> String {
+        match self {
+            Reply::Rpc(r) => to_line(r),
+            Reply::Raw(s) => s.clone(),
+        }
     }
 }
 
 /// Answer one JSON-RPC message. A well-formed message without an `id` is a
 /// notification and gets no reply; a malformed one gets `-32600` carrying its
 /// `id` when it has one, so the client waiting on that id is not left hanging.
-fn handle_message(message: Value, ipc: &dyn IpcClient) -> Option<Response> {
+fn handle_message(message: Value, ipc: &dyn IpcClient) -> Option<Reply> {
     if let Some(invalid) = invalid_envelope(&message) {
-        return Some(invalid);
+        return Some(Reply::Rpc(invalid));
     }
     let id = message.get("id").cloned();
+    // tools/list's answer never changes: a pre-serialized reply keeps the
+    // call from cloning and re-serializing the whole registry every time.
+    // (A `tools/list` notification has no id and falls through to the typed
+    // parse, which answers nothing; so does a message without `jsonrpc`,
+    // which the parse refuses.)
+    if let Some(id) = id.as_ref() {
+        if message.get("jsonrpc").is_some()
+            && message.get("method").and_then(Value::as_str) == Some("tools/list")
+        {
+            return Some(Reply::Raw(mdopener_mcp::tools_list_reply(id)));
+        }
+    }
     match serde_json::from_value::<Request>(message) {
         Ok(req) => {
             let is_notification = id.is_none();
@@ -435,14 +484,17 @@ fn handle_message(message: Value, ipc: &dyn IpcClient) -> Option<Response> {
             if is_notification {
                 None
             } else {
-                response
+                response.map(Reply::Rpc)
             }
         }
-        Err(e) => Some(Response::err(
+        Err(e) => Some(Reply::Rpc(Response::err(
             id.unwrap_or(Value::Null),
             -32600,
-            format!("Invalid Request: {e}"),
-        )),
+            format!(
+                "Invalid Request: {e}. A request needs `\"jsonrpc\":\"2.0\"`, an `id` and a \
+                 string `method`, e.g. {EXAMPLE_REQUEST}"
+            ),
+        ))),
     }
 }
 
@@ -477,6 +529,39 @@ mod tests {
             .collect()
     }
 
+    /// "Parse error: expected value at line 1 column 2", "Invalid Request:
+    /// empty batch" and "Invalid Request: missing field `method`" said what
+    /// was wrong but not what a working message looks like; someone piping
+    /// JSON by hand (pretty-printed, so split across lines) had no way on.
+    #[test]
+    fn a_malformed_message_is_answered_with_what_to_send_instead() {
+        let got = replies(b"{not json\n[]\n{\"jsonrpc\":\"2.0\",\"id\":5}\n");
+        assert_eq!(got.len(), 3, "{got:?}");
+        let message = |i: usize| got[i]["error"]["message"].as_str().unwrap().to_string();
+        let example = r#"e.g. {"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+
+        assert_eq!(got[0]["error"]["code"], -32700);
+        assert!(message(0).starts_with("Parse error: "), "{}", message(0));
+        assert!(message(0).contains("one line of JSON"), "{}", message(0));
+        assert!(message(0).ends_with(example), "{}", message(0));
+
+        assert_eq!(got[1]["error"]["code"], -32600);
+        assert_eq!(
+            message(1),
+            "Invalid Request: empty batch. Put at least one request in the array, or send a \
+             single request object."
+        );
+
+        assert_eq!(got[2]["error"]["code"], -32600);
+        assert_eq!(got[2]["id"], 5);
+        assert!(
+            message(2).starts_with("Invalid Request: missing field `method`"),
+            "{}",
+            message(2)
+        );
+        assert!(message(2).ends_with(example), "{}", message(2));
+    }
+
     #[test]
     fn a_line_that_is_not_utf8_gets_a_parse_error_and_the_session_goes_on() {
         let mut input = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n".to_vec();
@@ -490,6 +575,10 @@ mod tests {
         assert_eq!(got[1]["error"]["code"], -32700);
         let msg = got[1]["error"]["message"].as_str().unwrap();
         assert!(msg.contains("not valid UTF-8"), "{msg}");
+        assert!(
+            msg.ends_with("Encode the request as UTF-8 and send it again."),
+            "{msg}"
+        );
         // The request after the bad line is still answered (it has no
         // trailing newline: the last line of a closed stdin).
         assert_eq!(got[2]["id"], 3);
@@ -523,6 +612,10 @@ mod tests {
         assert_eq!(got[1]["error"]["code"], -32600);
         let msg = got[1]["error"]["message"].as_str().unwrap();
         assert!(msg.contains(&format!("longer than {limit} bytes")), "{msg}");
+        assert!(
+            msg.ends_with("Split the work into smaller requests, each on its own line."),
+            "{msg}"
+        );
         assert_eq!(got[2]["id"], 3);
         assert_eq!(got[2]["result"], serde_json::json!({}));
         assert_eq!(got[3]["error"]["code"], -32600);

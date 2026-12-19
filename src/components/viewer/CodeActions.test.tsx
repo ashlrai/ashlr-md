@@ -8,6 +8,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useToastStore } from "../../store/toastStore";
 import { CodeActions } from "./CodeActions";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -53,11 +54,19 @@ describe("Copy", () => {
     expect(button("copy-btn")?.textContent).toBe("Copy");
   });
 
-  it("does not claim a copy the clipboard refused", async () => {
+  it("does not claim a copy the clipboard refused, and says why", async () => {
+    // A refused copy used to do nothing at all: no tick, and no word why.
+    useToastStore.setState({ toasts: [] });
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
     await mount("ts");
     await click("copy-btn");
     expect(button("copy-btn")?.textContent).toBe("Copy");
+    expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
+      [
+        "error",
+        "Couldn't copy to the clipboard: denied. Click the window to focus it, then copy again.",
+      ],
+    ]);
   });
 });
 

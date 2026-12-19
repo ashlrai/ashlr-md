@@ -210,7 +210,7 @@ export function linkOpenError(path: string, error: string): string {
   return `Could not open the link to ${name}: ${readErrorReason(path, error)}`;
 }
 
-export type ImageSource =
+type ImageSource =
   /** Shown as written (a web image). */
   | { kind: "remote"; src: string }
   /** A local image, read through Rust (`read_image_data_url`). */
