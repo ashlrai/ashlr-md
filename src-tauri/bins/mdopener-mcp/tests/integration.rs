@@ -1479,7 +1479,10 @@ fn edit_document_empty_find_is_refused_without_the_app() {
         .as_ref()
         .expect("an empty find must be a param error");
     assert_eq!(err.code, -32602);
-    assert_eq!(err.message, "`find` must not be empty");
+    assert!(
+        err.message.starts_with("`find` must not be empty: pass "),
+        "{}", err.message
+    );
     assert!(ipc.calls().is_empty(), "nothing is sent to the app");
 }
 
@@ -1900,7 +1903,10 @@ fn get_user_annotations_empty_path_is_refused_without_the_app() {
     let resp = tool_get_annotations(id(1), &json!({ "path": "" }), &ipc);
     let err = resp.error.as_ref().expect("an empty path is a param error");
     assert_eq!(err.code, -32602);
-    assert_eq!(err.message, "`path` must not be empty");
+    assert!(
+        err.message.starts_with("`path` must not be empty: pass "),
+        "{}", err.message
+    );
     assert!(ipc.calls().is_empty(), "nothing is sent to the app");
 }
 
@@ -8329,13 +8335,13 @@ fn edit_canvas_refuses_empty_ops_before_reading_or_writing() {
     std::fs::write(&board, original).unwrap();
     let before = std::fs::metadata(&board).unwrap().modified().unwrap();
     let args = json!({ "path": board.to_string_lossy(), "ops": [], "save": true });
-    assert_eq!(
-        param_error(&call_tool("edit_canvas", args.clone())),
-        "`ops` must not be empty"
+    assert!(
+        param_error(&call_tool("edit_canvas", args.clone())).starts_with("`ops` must not be empty: pass "),
+        "{}", param_error(&call_tool("edit_canvas", args.clone()))
     );
-    assert_eq!(
-        param_error(&mdopener_mcp::tool_edit_canvas(id(1), &args)),
-        "`ops` must not be empty"
+    assert!(
+        param_error(&mdopener_mcp::tool_edit_canvas(id(1), &args)).starts_with("`ops` must not be empty: pass "),
+        "{}", param_error(&mdopener_mcp::tool_edit_canvas(id(1), &args))
     );
     assert_eq!(std::fs::read_to_string(&board).unwrap(), original);
     assert_eq!(
@@ -8348,7 +8354,10 @@ fn edit_canvas_refuses_empty_ops_before_reading_or_writing() {
         id(2),
         &json!({ "path": missing.to_string_lossy(), "ops": [] }),
     );
-    assert_eq!(param_error(&resp), "`ops` must not be empty");
+    assert!(
+        param_error(&resp).starts_with("`ops` must not be empty: pass "),
+        "{}", param_error(&resp)
+    );
 }
 
 /// A missing canvas answered "Failed to read missing.canvas: No such file or
@@ -8972,7 +8981,10 @@ fn stream_edit_apply_refuses_an_empty_edit_id() {
     let msg = param_error(&call("stream_edit_apply", args.clone(), &ipc));
     assert!(msg.contains("`edit_id`"), "{msg}");
     let msg = param_error(&tool_stream_edit_apply(id(1), &args, &ipc));
-    assert_eq!(msg, "`edit_id` must not be empty");
+    assert!(
+        msg.starts_with("`edit_id` must not be empty: pass "),
+        "{}", msg
+    );
     assert!(ipc.calls().is_empty(), "{:?}", ipc.calls());
     let schema = tool_registry()
         .iter()
@@ -14906,7 +14918,10 @@ fn well_formed_arguments_still_reach_the_tool() {
         &ipc,
     )
     .unwrap();
-    assert_eq!(param_error(&resp), "`path_a` is required");
+    assert!(
+        param_error(&resp).starts_with("`path_a` is required"),
+        "{}", param_error(&resp)
+    );
 }
 
 #[test]
@@ -15028,7 +15043,7 @@ fn every_tool_schema_matches_what_the_argument_check_enforces() {
                     Some(v) => args.insert(req.to_string(), v),
                 };
                 let msg = refused_before_the_tool(name, Value::Object(args));
-                assert_eq!(msg, format!("`{req}` is required"), "{name}");
+                assert!(msg.starts_with(&format!("`{req}` is required by `{name}`: add it to `arguments`, e.g. ")), "{name}: {msg}");
             }
         }
         if let Some(alternatives) = schema["anyOf"].as_array() {
@@ -15165,11 +15180,14 @@ fn edit_canvas_without_ops_is_refused_before_reading_the_file() {
     // It used to read (and parse) the canvas first, so a missing file hid the
     // missing `ops`.
     let msg = refused_before_the_tool("edit_canvas", json!({ "path": "/nonexistent/x.canvas" }));
-    assert_eq!(msg, "`ops` is required");
+    assert!(
+        msg.starts_with("`ops` is required"),
+        "{}", msg
+    );
     let msg = refused_before_the_tool("request_review", json!({ "blocking": false }));
-    assert_eq!(
-        msg,
-        "`request_review` needs one of `path`, `content` or `review_id`"
+    assert!(
+        msg.starts_with("`request_review` needs one of `path`, `content` or `review_id`: add one"),
+        "{msg}"
     );
 }
 
@@ -16209,9 +16227,8 @@ fn required_strings_refused_when_empty_declare_min_length() {
         ),
     ];
     for (k, resp) in direct {
-        assert_eq!(
-            param_error(&resp),
-            format!("`{k}` must not be empty"),
+        assert!(
+            param_error(&resp).starts_with(&format!("`{k}` must not be empty: pass ")),
             "{resp:?}"
         );
     }
@@ -16285,9 +16302,9 @@ fn blank_path_arguments_are_refused_like_empty_ones() {
             ),
         ];
         for (tool, field, args) in calls {
-            assert_eq!(
-                param_error(&call_tool(tool, args)),
-                format!("`{field}` must not be empty"),
+            assert!(
+                param_error(&call_tool(tool, args))
+                    .starts_with(&format!("`{field}` must not be empty: pass ")),
                 "{tool}.{field} = {blank:?}"
             );
         }
@@ -16533,7 +16550,10 @@ fn request_review_refuses_whitespace_only_content() {
             &json!({ "content": blank, "blocking": false }),
             &ipc,
         );
-        assert_eq!(param_error(&resp), "`content` must not be empty");
+        assert!(
+        param_error(&resp).starts_with("`content` must not be empty: pass "),
+        "{}", param_error(&resp)
+    );
         assert!(ipc.calls().is_empty(), "{:?}", ipc.calls());
     }
 }
@@ -17780,9 +17800,15 @@ fn stream_edit_apply_refuses_a_blank_edit_id() {
     for blank in [" ", "\t\n"] {
         let args = json!({ "edit_id": blank, "find": "a", "replace": "b" });
         let msg = param_error(&call("stream_edit_apply", args.clone(), &ipc));
-        assert_eq!(msg, "`edit_id` must not be empty");
+        assert!(
+        msg.starts_with("`edit_id` must not be empty: pass "),
+        "{}", msg
+    );
         let msg = param_error(&tool_stream_edit_apply(id(1), &args, &ipc));
-        assert_eq!(msg, "`edit_id` must not be empty");
+        assert!(
+        msg.starts_with("`edit_id` must not be empty: pass "),
+        "{}", msg
+    );
     }
     assert!(ipc.calls().is_empty(), "{:?}", ipc.calls());
 }
