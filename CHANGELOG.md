@@ -61,6 +61,7 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ### Changed
 
+- Raw HTML embedded in a document is stitched into the rendered tree by the platform's own HTML parser instead of a bundled parse5, cutting about 165 kB (50 kB gzipped) from the startup script and dropping a pass that re-parsed every element on every render.
 - Typing in the read view no longer rescans the whole document to update the kind badge and review summary. Those scans read only block structure and signal lines, which a word-level edit cannot move, so the incremental renderer's diff now decides whether to keep the previous result; on a 10,000-line document the per-edit render median drops by about half. The kind detector also ran once each for the badge, the status bar and the activation banner; one result now serves all three.
 - Opening a file, resolving a wikilink, scanning a folder for notes, reading an image and the API key store no longer freeze the window while they run. These commands ran on the main thread, so a big vault or a slow keychain stalled typing and scrolling; they now run on the async runtime. Saves stay serialized.
 - The app starts with less to load: KaTeX (about 267 KB of the 1.22 MB startup script, and 29 KB of the startup stylesheet) now loads the first time a document holds math instead of at every launch. A math document opened first shows its TeX source for a moment, then the rendered math; exports wait for it.
