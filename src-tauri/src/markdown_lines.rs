@@ -72,7 +72,7 @@ pub enum LineKind {
 /// indented code after it cannot interrupt, as micromark reads it; a `---`
 /// line there is a thematic break. It used to end the paragraph as an
 /// underline, so a `</u>` after it opened an HTML block.
-// mdopener-mcp uses it; the app includes this file only for its tasks.
+// Only this file's tests call it; the crates use the readers below.
 #[allow(dead_code)]
 pub fn markdown_lines(content: &str) -> impl Iterator<Item = (LineKind, &str)> {
     scan(content).map(|l| (l.kind, l.line))
