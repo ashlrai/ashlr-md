@@ -37,6 +37,10 @@ const ELEMENT_MARK = "\uE000";
 const RAW_MARK = "\uE001";
 const ELEMENT_MARK_RE = /^\uE000(\d+)$/;
 const RAW_MARK_RE = /^\uE001(\d+)$/;
+// A marker serialized inside a raw-text or RCDATA element (`<style>`,
+// `<script>`, `<textarea>`, `<title>`) is not parsed as a comment: it comes
+// back as literal character data in that element's text and must be removed.
+const LEAKED_MARK_RE = /<!--[\uE000\uE001]\d+-->/g;
 
 // Elements that take no closing tag (and never have children).
 const VOID_ELEMENTS = new Set([
@@ -365,6 +369,9 @@ function restoreChildren(
       continue;
     }
     if (node.type === "text") {
+      const value = node.value.replace(LEAKED_MARK_RE, "");
+      if (value === "") continue;
+      node.value = value;
       out.push(node);
       // Real character data between a marker and its element means the
       // parser moved the marker; whitespace between them is harmless.

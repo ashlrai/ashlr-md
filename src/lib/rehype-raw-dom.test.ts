@@ -34,6 +34,18 @@ function text(tree: Root | Element): string {
 }
 
 describe("rehypeRawDom", () => {
+  it("keeps marker comments out of split raw-text elements", () => {
+    // `<style>` content is raw text, so a marker serialized inside it is not
+    // parsed as a comment and must not leak into the element's text.
+    for (const tag of ["style", "textarea", "title"]) {
+      const tree = rawFixed(`# a <${tag}>x</${tag}> b\n`);
+      const [element] = elements(tree, tag);
+      expect(element).toBeDefined();
+      expect(text(element)).toBe("x");
+      expect(text(tree)).toBe("a x b");
+    }
+  });
+
   it("stitches split inline tags with the text between them", () => {
     const tree = rawFixed("a <em>b</em> c\n");
     const [em] = elements(tree, "em");
