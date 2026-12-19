@@ -2385,6 +2385,34 @@ describe("undescribed image surrounded by Unicode prose", () => {
     expect(lintDocument(fixed, { rules })).toEqual([]);
   });
 
+  it.each(["\n", "\r\n"])(
+    "adds the placeholder beside Unicode prose without changing the prose or source (%j)",
+    (newline) => {
+      const before = "前文 👩🏽‍💻 cafe\u0301 — Résumé: مرحبا 🌍 ";
+      const after = " — 後文 ßeta ありがとう";
+      const source = 'images/売上📈.png?year=2026#詳細 "Résumé"';
+      const image = `![](${source})`;
+      const doc = `${before}${image}${after}${newline}`;
+      const expected = `${before}![TODO: describe image](${source})${after}${newline}`;
+      const rules = [ruleMissingAltText];
+      const violations = lintDocument(doc, { rules });
+
+      expect(violations.map(({ ruleId }) => ruleId)).toEqual(["missing-alt-text"]);
+      expect(doc.slice(0, doc.indexOf(image))).toBe(before);
+      expect(doc.slice(doc.indexOf(image) + image.length, -newline.length)).toBe(after);
+      expect(applyFix(doc, violations[0])).toBe(expected);
+      const fixed = applyAllFixes(doc, violations);
+      expect(fixed).toBe(expected);
+      expect(fixed.slice(0, fixed.indexOf("![TODO: describe image]("))).toBe(before);
+      expect(fixed.slice(fixed.indexOf(`(${source})`) + `(${source})`.length, -newline.length)).toBe(
+        after,
+      );
+      expect(fixed).toContain(`(${source})`);
+      expect(lintDocument(fixed, { rules })).toEqual([]);
+      expect(applyAllFixes(fixed, lintDocument(fixed, { rules }))).toBe(fixed);
+    },
+  );
+
   it("preserves composed and decomposed Hangul around an empty-alt image with mixed line endings", () => {
     const composed = "한글";
     const decomposed = "\u1112\u1161\u11ab\u1100\u1173\u11af";
