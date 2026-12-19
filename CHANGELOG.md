@@ -16,6 +16,7 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ### Fixed
 
+- A file the window refuses to read because it is not a regular file, or because a link or another file took its place after the check, now says what to do (open a Markdown file, not a folder, pipe or device; open it again, or run `ls -l` on the path). A save that cannot check the file on disk, or that finds it read-only, says it did not overwrite anything and points to Save again or Save As (and to `chmod u+w`, or Read-only in the file's Properties on Windows). `mdopen` gives the same next step when it refuses a path that is not a regular file. The agent-facing refusal text is unchanged. ([#2522](https://github.com/ashlrai/ashlr-md/pull/2522))
 - The verified release assembler recognizes the split `Linux full suite (JS)` and `Linux full suite (Rust)` jobs and the current macOS Clippy step in its full CI provenance checks. Historical native QA still accepts the old combined Linux job for older releases. ([#2445](https://github.com/ashlrai/ashlr-md/pull/2445))
 
 ### Tests
