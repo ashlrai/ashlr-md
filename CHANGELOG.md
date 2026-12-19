@@ -14,6 +14,10 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ## [Unreleased]
 
+### Fixed
+
+- A Markdown file whose raw HTML contains a comment shaped like the Read view's internal markers can no longer stop the file from rendering. Such a comment could make an element its own descendant, and the render failed with a stack overflow. The markers now carry a value that changes on every render, and each original element is restored at most once.
+
 ## [0.7.10] - 2026-12-19
 
 v0.7.9 was tagged and built but never published as a GitHub Release, so this release carries the [0.7.9](#079---2026-12-19) and [0.7.8](#078---2026-12-17) changes listed below.
