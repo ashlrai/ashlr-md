@@ -15,9 +15,17 @@ All notable changes to the **Open in Ashlr MD** VS Code extension.
 - `npm test` compiles the extension and runs tests for its pure helpers
   (`src/links.ts`: `isOpenableInAshlr`, `buildDeepLink`, `handoffRefusal`) and
   for the `mdopen` fallback (`src/cli.ts`: `openViaCli`, `cliFailureMessage`)
-  with Node's built-in `node:test`; there were none.
+  with Node's built-in `node:test`; there were none. The two commands in
+  `src/extension.ts` are tested too, against a stand-in for the `vscode`
+  module.
 
 ### Fixed
+
+- A file whose path contains `&` or `#` (`Q&A.md`, `C# notes.md`, a folder
+  named `R&D`) opens. VS Code re-encoded the deep link and left those
+  characters bare, so Ashlr MD received a path cut short at the `&` or `#`
+  and opened nothing, and the `mdopen` fallback did not run because the link
+  had been handed to the system.
 
 - When `mdopen` ran but could not open the file, the error passes on what it
   printed (or its exit status) instead of saying to install Ashlr MD. When

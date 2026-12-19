@@ -12,7 +12,7 @@
     "dev": "ray develop",
     "build": "ray build",
     "typecheck": "tsc --noEmit",
-    "test": "bun test src/deeplink.test.ts"
+    "test": "bun test src"
   },
   "dependencies": { "@raycast/api": "^1.103.0", "react": "^19.0.0" },
   "devDependencies": { "@types/node": "^22.0.0", "@types/react": "^19.0.0", "typescript": "~5.8.3" }
