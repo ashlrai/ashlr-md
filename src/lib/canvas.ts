@@ -378,24 +378,6 @@ export function fitTransform(
 }
 
 // ---------------------------------------------------------------------------
-// CanvasEditOp — discriminated union of all mutations
-// ---------------------------------------------------------------------------
-
-export type CanvasEditOp =
-  | { type: "move_node"; id: string; x: number; y: number }
-  | { type: "resize_node"; id: string; width: number; height: number }
-  | { type: "edit_text"; id: string; text: string }
-  | { type: "edit_link"; id: string; url: string }
-  | { type: "edit_group_label"; id: string; label: string }
-  | { type: "set_node_color"; id: string; color: CanvasColor | undefined }
-  | { type: "add_node"; node: CanvasNode }
-  | { type: "delete_node"; id: string }
-  | { type: "add_edge"; edge: CanvasEdge }
-  | { type: "delete_edge"; id: string }
-  | { type: "edit_edge_label"; id: string; label: string | undefined }
-  | { type: "reorder_edges"; ids: string[] };
-
-// ---------------------------------------------------------------------------
 // nodeAnchor
 // ---------------------------------------------------------------------------
 

@@ -14,7 +14,6 @@ import { uniqueId } from "../lib/uniqueId";
 export interface MemoryItem {
   id: string;
   text: string;
-  createdAt: number;
   /** Where it came from — typed by the user, or suggested by the AI. */
   source: "user" | "ai";
 }
@@ -45,10 +44,7 @@ export const useMemoryStore = create<MemoryState>()(
           s.items.some((i) => i.text === t)
             ? s
             : {
-                items: [
-                  ...s.items,
-                  { id: makeId(), text: t, createdAt: Date.now(), source },
-                ],
+                items: [...s.items, { id: makeId(), text: t, source }],
               },
         );
       },
