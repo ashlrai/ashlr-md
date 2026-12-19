@@ -49,6 +49,64 @@ fn sidecar_parse_error(e: impl std::fmt::Display, trimmed: &str) -> String {
     )
 }
 
+/// The way on when the on-device model cannot answer and retrying will not
+/// help: every other provider in the sidebar still works.
+#[cfg(any(test, target_os = "macos"))]
+const OTHER_PROVIDER: &str = "pick another AI provider in the AI sidebar";
+
+/// The model's state lock is poisoned. The bare "poisoned lock: another task
+/// failed inside" named neither the model nor the fix: only a restart clears
+/// a poisoned lock.
+#[cfg(any(test, target_os = "macos"))]
+fn state_lock_error() -> String {
+    format!(
+        "The on-device model stopped: an earlier request crashed while using it. \
+         Restart Ashlr MD, or {OTHER_PROVIDER}."
+    )
+}
+
+/// The helper binary is not beside the app. This used to tell everyone to
+/// run a build script that only exists in a source checkout.
+#[cfg(any(test, target_os = "macos"))]
+fn helper_missing() -> String {
+    format!(
+        "The on-device model's helper (mdopener-afm) is missing from this copy of Ashlr MD. \
+         Reinstall Ashlr MD (in a source checkout, run \
+         `bash src-tauri/bins/mdopener-afm/build.sh`), or {OTHER_PROVIDER}."
+    )
+}
+
+/// The helper started without the `pipe` ("stdin", "stdout") the app talks
+/// to it through; "sidecar has no stdin" said nothing to do next.
+#[cfg(any(test, target_os = "macos"))]
+fn helper_pipe_missing(pipe: &str) -> String {
+    format!(
+        "Could not connect to the on-device model's helper process (it started without \
+         {pipe}). Restart Ashlr MD, or {OTHER_PROVIDER}."
+    )
+}
+
+/// The helper said the model is unavailable and gave no reason (it gives one
+/// for every case it knows). The usual cause is Apple Intelligence being off.
+#[cfg(any(test, target_os = "macos"))]
+fn unavailable_without_reason() -> String {
+    format!(
+        "Apple Foundation Models are unavailable on this Mac. Check that Apple Intelligence \
+         is on in System Settings > Apple Intelligence & Siri, then restart Ashlr MD, or \
+         {OTHER_PROVIDER}."
+    )
+}
+
+/// The request could not be written as JSON; the bare serde text named
+/// neither what was being sent nor what to do.
+#[cfg(any(test, target_os = "macos"))]
+fn request_encode_error(e: impl std::fmt::Display) -> String {
+    format!(
+        "Could not encode the request for the on-device model: {e}. Send the request \
+         again, or {OTHER_PROVIDER}."
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Re-use the DeltaPayload / DonePayload / ErrorPayload types from ai.rs.
 // They are not pub there, so we redefine the identical shapes here.
@@ -228,7 +286,7 @@ mod macos {
     /// Returns `Ok(model_name)` if available, `Err(reason)` if not.
     pub(super) fn ensure_sidecar(app: &AppHandle) -> Result<String, String> {
         let state = app.state::<AfmState>();
-        let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+        let mut guard = state.0.lock().map_err(|_| super::state_lock_error())?;
 
         match &*guard {
             Some(AfmStateInner::Available(proc)) => return Ok(proc.model_name.clone()),
@@ -237,11 +295,7 @@ mod macos {
         }
 
         // First call — spawn the sidecar.
-        let bin = find_sidecar_binary(app).ok_or_else(|| {
-            "mdopener-afm binary not found \
-             (run src-tauri/bins/mdopener-afm/build.sh first)"
-                .to_string()
-        })?;
+        let bin = find_sidecar_binary(app).ok_or_else(super::helper_missing)?;
 
         let mut child = Command::new(&bin)
             .stdin(Stdio::piped())
@@ -256,8 +310,14 @@ mod macos {
                 )
             })?;
 
-        let stdin = child.stdin.take().ok_or("sidecar has no stdin")?;
-        let stdout_raw = child.stdout.take().ok_or("sidecar has no stdout")?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| super::helper_pipe_missing("stdin"))?;
+        let stdout_raw = child
+            .stdout
+            .take()
+            .ok_or_else(|| super::helper_pipe_missing("stdout"))?;
         let mut stdout = BufReader::new(stdout_raw);
 
         // Read the mandatory init line.
@@ -278,7 +338,7 @@ mod macos {
         if !init.available {
             let reason = init
                 .reason
-                .unwrap_or_else(|| "Apple Foundation Models unavailable".to_string());
+                .unwrap_or_else(super::unavailable_without_reason);
             *guard = Some(AfmStateInner::Unavailable(reason.clone()));
             // Kill the sidecar (it may have already exited, but be tidy).
             let _ = child.wait();
@@ -312,7 +372,7 @@ mod macos {
         ensure_sidecar(&app)?;
 
         let state = app.state::<AfmState>();
-        let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+        let mut guard = state.0.lock().map_err(|_| super::state_lock_error())?;
 
         let proc = match &mut *guard {
             Some(AfmStateInner::Available(p)) => p,
@@ -328,7 +388,7 @@ mod macos {
             messages: &messages,
             stream: true,
         };
-        let mut req_line = serde_json::to_string(&req).map_err(|e| e.to_string())?;
+        let mut req_line = serde_json::to_string(&req).map_err(super::request_encode_error)?;
         req_line.push('\n');
 
         proc.stdin
@@ -493,6 +553,75 @@ mod tests {
         assert!(w.contains("another AI provider"), "{w}");
         assert!(!w.contains("sidecar"), "{w}");
         assert!(sidecar_io_error("read from", "x").contains("read from the on-device"));
+    }
+
+    /// Each of these was a bare internal phrase ("poisoned lock: another
+    /// task failed inside", "sidecar has no stdin", "mdopener-afm binary not
+    /// found (run ... build.sh first)") shown in the AI sidebar. Each now
+    /// names the on-device model, says what to do, and offers the way on
+    /// that always works: another provider.
+    #[test]
+    fn a_helper_that_cannot_start_names_the_fix_and_another_provider() {
+        let lock = super::state_lock_error();
+        assert!(lock.starts_with("The on-device model stopped"), "{lock}");
+        assert!(lock.contains("Restart Ashlr MD"), "{lock}");
+        assert!(!lock.contains("poisoned"), "{lock}");
+
+        let missing = super::helper_missing();
+        assert!(missing.contains("mdopener-afm) is missing"), "{missing}");
+        assert!(missing.contains("Reinstall Ashlr MD"), "{missing}");
+        assert!(
+            missing
+                .contains("in a source checkout, run `bash src-tauri/bins/mdopener-afm/build.sh`"),
+            "{missing}"
+        );
+
+        let pipe = super::helper_pipe_missing("stdin");
+        assert!(pipe.contains("started without stdin"), "{pipe}");
+        assert!(pipe.contains("Restart Ashlr MD"), "{pipe}");
+
+        let off = super::unavailable_without_reason();
+        assert!(
+            off.contains("System Settings > Apple Intelligence & Siri"),
+            "{off}"
+        );
+
+        let encode = super::request_encode_error("key must be a string");
+        assert!(encode.contains("key must be a string"), "{encode}");
+        assert!(encode.contains("Send the request again"), "{encode}");
+
+        for said in [lock, missing, pipe, off, encode] {
+            assert!(
+                said.ends_with("or pick another AI provider in the AI sidebar."),
+                "{said}"
+            );
+            assert!(!said.contains("sidecar"), "{said}");
+        }
+    }
+
+    /// The Swift helper's reasons are shown as they are, so each must end on
+    /// a next step too. "FoundationModels requires macOS 26.0 or later" had
+    /// none.
+    #[test]
+    fn every_reason_the_helper_gives_for_being_unavailable_has_a_next_step() {
+        let swift = include_str!("../bins/mdopener-afm/Sources/mdopener-afm/main.swift");
+        let reasons: Vec<&str> = swift
+            .lines()
+            .map(str::trim)
+            .filter_map(|l| {
+                l.strip_prefix("exitUnavailable(reason: \"")
+                    .or_else(|| l.strip_prefix("msg = \""))
+            })
+            .collect();
+        assert_eq!(reasons.len(), 6, "{reasons:?}");
+        for reason in reasons {
+            assert!(
+                reason.contains("pick another AI provider in the AI sidebar")
+                    || reason.contains("then restart the app"),
+                "{reason}"
+            );
+        }
+        assert!(swift.contains("need macOS 26.0 or later; update macOS in System Settings"));
     }
 
     /// A helper answer that is not JSON used to be "Failed to parse sidecar

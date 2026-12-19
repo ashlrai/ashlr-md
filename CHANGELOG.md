@@ -18,6 +18,7 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 - A file the window refuses to read because it is not a regular file, or because a link or another file took its place after the check, now says what to do (open a Markdown file, not a folder, pipe or device; open it again, or run `ls -l` on the path). A save that cannot check the file on disk, or that finds it read-only, says it did not overwrite anything and points to Save again or Save As (and to `chmod u+w`, or Read-only in the file's Properties on Windows). `mdopen` gives the same next step when it refuses a path that is not a regular file. The agent-facing refusal text is unchanged. ([#2522](https://github.com/ashlrai/ashlr-md/pull/2522))
 - The verified release assembler recognizes the split `Linux full suite (JS)` and `Linux full suite (Rust)` jobs and the current macOS Clippy step in its full CI provenance checks. Historical native QA still accepts the old combined Linux job for older releases. ([#2445](https://github.com/ashlrai/ashlr-md/pull/2445))
+- The MCP server's protocol errors (unparseable JSON, an empty batch, a request missing `method`, a message that is too long or not UTF-8) now say what to send instead, with a one-line example request. The on-device model's startup failures in the AI sidebar (a missing helper, a crashed earlier request, Apple Intelligence off, macOS older than 26) now name the fix and offer another AI provider, in place of internal phrases such as "poisoned lock" and "sidecar has no stdin".
 
 ### Tests
 
