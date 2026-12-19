@@ -151,7 +151,7 @@ export async function loadKatexFonts(): Promise<void> {
     const fonts = new Map<string, string>();
     await Promise.all(
       Object.entries(KATEX_FONT_FILES).map(async ([path, load]) => {
-        fonts.set(path.slice(path.lastIndexOf("/") + 1), await load());
+        fonts.set(baseName(path), await load());
       }),
     );
     katexFonts = fonts;
@@ -743,32 +743,25 @@ export async function exportPdf(_title: string): Promise<void> {
     iframe.onload = () => {
       // Frame creation and document.close() can each fire load. Print once.
       iframe.onload = null;
-      try {
-        // Wait one tick for the frame to lay out, then for its fonts.
-        setTimeout(async () => {
-          await framesFontsLoaded(iframe.contentDocument);
-          try {
-            iframe.contentWindow?.print();
-            toast.success("Opened print dialog");
-            // Clean up after a short delay so the print dialog has time to
-            // open before we remove the iframe.
-            setTimeout(() => {
-              iframe.remove();
-              resolve();
-            }, 1000);
-          } catch (e) {
+      // Wait one tick for the frame to lay out, then for its fonts.
+      setTimeout(async () => {
+        await framesFontsLoaded(iframe.contentDocument);
+        try {
+          iframe.contentWindow?.print();
+          toast.success("Opened print dialog");
+          // Clean up after a short delay so the print dialog has time to
+          // open before we remove the iframe.
+          setTimeout(() => {
             iframe.remove();
-            reject(
-              `Could not open the PDF print dialog: ${errorText(e)}. Retry from Read view, or export as HTML and print from your browser.`,
-            );
-          }
-        }, 150);
-      } catch (e) {
-        iframe.remove();
-        reject(
-          `Could not prepare the PDF print dialog: ${errorText(e)}. Retry from Read view, or export as HTML and print from your browser.`,
-        );
-      }
+            resolve();
+          }, 1000);
+        } catch (e) {
+          iframe.remove();
+          reject(
+            `Could not open the PDF print dialog: ${errorText(e)}. Retry from Read view, or export as HTML and print from your browser.`,
+          );
+        }
+      }, 150);
     };
 
     iframe.onerror = () => {

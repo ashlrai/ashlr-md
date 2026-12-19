@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  clipboardError,
   commandError,
   errorText,
   launchOpenError,
@@ -265,5 +266,24 @@ describe("errorText: more of the OS's failures", () => {
     ).toContain("too long");
     const odd = "Could not save C:\\a.md: Weird (os error 9999)";
     expect(errorText(odd)).toBe(odd);
+  });
+});
+
+// A refused copy says why and what to do next.
+describe("clipboardError", () => {
+  it("tells the user to focus the window when copying was not allowed", () => {
+    expect(clipboardError(new Error("NotAllowedError: write not allowed"))).toBe(
+      "Couldn't copy to the clipboard: NotAllowedError: write not allowed. Click the window to focus it, then copy again.",
+    );
+    expect(clipboardError(new Error("Permission denied"))).toContain(
+      "Click the window to focus it, then copy again.",
+    );
+  });
+
+  it("tells the user to copy the text themselves for any other failure", () => {
+    expect(clipboardError(new Error("clipboard is busy"))).toBe(
+      "Couldn't copy to the clipboard: clipboard is busy. Select the text and copy it yourself.",
+    );
+    expect(clipboardError("wat")).toContain("Select the text and copy it yourself.");
   });
 });

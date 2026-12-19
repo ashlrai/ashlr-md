@@ -391,3 +391,36 @@ describe("inLineBreaksOf", () => {
     });
   });
 });
+
+describe("parseDiffHunks: context between changes", () => {
+  it("keeps unchanged lines between two edits on both sides of the hunk", () => {
+    const raw = `--- a/f.txt
++++ b/f.txt
+@@ -1,5 +1,5 @@
+ top
+-one
++ONE
+ middle
+-two
++TWO
+ bottom
+`;
+    const [hunk] = parseDiffHunks(raw);
+    expect(hunk.find).toBe("top\none\nmiddle\ntwo\nbottom");
+    expect(hunk.replace).toBe("top\nONE\nmiddle\nTWO\nbottom");
+  });
+
+  it("does the same when a deletion follows the unchanged line", () => {
+    const raw = `--- a/f.txt
++++ b/f.txt
+@@ -1,4 +1,3 @@
++first
+ keep
+-gone
+ end
+`;
+    const [hunk] = parseDiffHunks(raw);
+    expect(hunk.find).toBe("keep\ngone\nend");
+    expect(hunk.replace).toBe("first\nkeep\nend");
+  });
+});

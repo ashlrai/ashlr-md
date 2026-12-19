@@ -16,8 +16,7 @@
  * PUSH (frontend → Rust):
  *   Subscribes to documentStore + recentStore (→ `mcp_sync_state`, keeps
  *   `/content` and `/recent` fresh) and activityStore (→ `mcp_sync_vault`, keeps
- *   `/vault` and `/search` fresh). Both debounced 200 ms, and skipped when
- *   what they would send is what was last sent.
+ *   `/vault` and `/search` fresh). Both debounced 200 ms.
  *
  * PULL (Rust → frontend):
  *   Listens for Tauri events emitted by the IPC server (or deep-link handler)
@@ -69,29 +68,26 @@ export function useMcpBridge(): void {
 
   useEffect(() => {
     // ── 1. Subscribe to store changes and push to Rust (debounced 200 ms) ──
-    // The stores change for many reasons the mirrors do not hold (a save's
-    // dirty flag and disk version, the view mode, the unseen badge), and each
-    // push copies the whole document across IPC and parses it on the main
-    // thread. Only the frontend writes the mirrors, so what was last pushed
-    // is what Rust holds: a push of the same values is skipped. A failed push
-    // forgets it, so the next change sends everything again.
-    let sentDoc: { path: string | null; content: string; recents: unknown } | null =
-      null;
+    // The Rust mirror is written only by this push, so a push that would
+    // repeat the last one is skipped. Every documentStore change (view mode,
+    // dirty flag, tabs) used to re-send the whole document.
+    let sent: { path: string | null; content: string; recents: unknown } | null = null;
     const syncNow = () => {
       const { path, content } = useDocumentStore.getState();
       const recents = useRecentStore.getState().recents;
-      const doc = { path: path ?? null, content, recents };
       if (
-        sentDoc !== null &&
-        sentDoc.path === doc.path &&
-        sentDoc.content === doc.content &&
-        sentDoc.recents === doc.recents
+        sent &&
+        sent.path === (path ?? null) &&
+        sent.content === content &&
+        sent.recents === recents
       ) {
         return;
       }
-      sentDoc = doc;
-      void invoke("mcp_sync_state", doc).catch((e) => {
-        if (sentDoc === doc) sentDoc = null;
+      const push = { path: path ?? null, content, recents };
+      sent = push;
+      void invoke("mcp_sync_state", push).catch((e) => {
+        // Not delivered: let the next change try again.
+        if (sent === push) sent = null;
         console.warn("[mcp bridge] mcp_sync_state failed:", e);
       });
     };
@@ -101,6 +97,8 @@ export function useMcpBridge(): void {
       syncTimer.current = setTimeout(syncNow, 200);
     };
 
+    // The same for the folder list: the activity store also changes for the
+    // unseen badge and the last error, which the vault mirror does not hold.
     let sentVault: unknown[] | null = null;
     const syncVaultNow = () => {
       const { watchedDir, files, truncated, scanCut, depthCut } =

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
@@ -116,6 +116,7 @@ test('ci-local.sh covers every blocking fast CI step, runs scrub.pl, and rejects
     'scripts/test-apt-https-sources.py',
     'scripts/test-prefetch-tauri-bundler-tools.py',
     'scripts/ci/apt-budget.test.py',
+    'scripts/test-connect-cursor.py',
     'bun run test:unit',
     'scripts/package-scripts.test.mjs',
     'bun run check:doc-links',
@@ -340,4 +341,140 @@ test('setup.sh and install.ps1 smoke and validation errors include actionable co
   const installPs1 = readFileSync(join(root, 'scripts/install.ps1'), 'utf8');
   assert.match(installPs1, /ASHLR_GITHUB_REPO.*Remove-Item Env:ASHLR_GITHUB_REPO/);
   assert.match(installPs1, /Refusing a non-HTTPS download URL.*releases\/latest/);
+});
+
+// Runs install.sh's "Symlink mdopen and mdopener-mcp" step (step 6) alone, with
+// the logging helpers stubbed, against a scratch HOME.
+function runLinkStep({ home, cliBinDir, mdopenName = 'mdopen', mcpName = 'mdopener-mcp' }) {
+  const source = readFileSync(join(root, 'scripts/install.sh'), 'utf8');
+  const step = source.slice(source.indexOf('install_cli_to() {'), source.indexOf('# ── 7.'));
+  const targets = join(home, 'built');
+  mkdirSync(targets, { recursive: true });
+  for (const name of [mdopenName, mcpName]) writeFileSync(join(targets, name), '');
+  const result = spawnSync(
+    '/bin/bash',
+    [
+      '--noprofile',
+      '--norc',
+      '-c',
+      `set -euo pipefail
+success() { printf 'OK %s\\n' "$*"; }
+warn() { printf 'WARN %s\\n' "$*"; }
+MDOPEN_BIN="${targets}/${mdopenName}"
+MCP_BIN="${targets}/${mcpName}"
+CLI_BIN_DIR="${cliBinDir}"
+${step}`,
+    ],
+    { env: { PATH: '/usr/bin:/bin', HOME: home }, encoding: 'utf8' },
+  );
+  return { ...result, targets };
+}
+
+test('install.sh links mdopen and mdopener-mcp into the CLI directory', (t) => {
+  const home = tmpDir('ashlr-link-', t);
+  const cliBinDir = join(home, 'bin');
+  const r = runLinkStep({ home, cliBinDir });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readlinkSync(join(cliBinDir, 'mdopen')), join(r.targets, 'mdopen'));
+  assert.equal(readlinkSync(join(cliBinDir, 'mdopener-mcp')), join(r.targets, 'mdopener-mcp'));
+  assert.doesNotMatch(r.stdout, /WARN/);
+});
+
+test('install.sh falls back to ~/.local/bin when the CLI directory is not writable', (t) => {
+  const home = tmpDir('ashlr-link-', t);
+  const locked = join(home, 'locked');
+  mkdirSync(locked);
+  chmodSync(locked, 0o555);
+  if (process.getuid?.() === 0) return t.skip('root ignores directory modes');
+  const r = runLinkStep({ home, cliBinDir: locked });
+  assert.equal(r.status, 0, r.stderr);
+  const fallback = join(home, '.local', 'bin');
+  assert.equal(readlinkSync(join(fallback, 'mdopen')), join(r.targets, 'mdopen'));
+  assert.equal(readlinkSync(join(fallback, 'mdopener-mcp')), join(r.targets, 'mdopener-mcp'));
+  assert.deepEqual(readdirSync(locked), []);
+  assert.match(r.stdout, /WARN .*not writable/);
+  assert.match(r.stdout, /WARN Add .*\.local\/bin to your PATH/);
+});
+
+test('install.sh finishes with manual copy commands when no directory takes the links', (t) => {
+  const home = tmpDir('ashlr-link-', t);
+  // A file where ~/.local must be makes the fallback fail too.
+  writeFileSync(join(home, '.local'), '');
+  const blocked = join(home, 'blocked');
+  writeFileSync(blocked, '');
+  const r = runLinkStep({ home, cliBinDir: blocked });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Could not install mdopen or mdopener-mcp/);
+  assert.match(r.stdout, /sudo cp .*mdopen \/usr\/local\/bin\/mdopen/);
+  assert.match(r.stdout, /sudo cp .*mdopener-mcp \/usr\/local\/bin\/mdopener-mcp/);
+});
+
+test('install.sh also links the extensionless names for Windows .exe builds', (t) => {
+  const home = tmpDir('ashlr-link-', t);
+  const cliBinDir = join(home, 'bin');
+  const r = runLinkStep({ home, cliBinDir, mdopenName: 'mdopen.exe', mcpName: 'mdopener-mcp.exe' });
+  assert.equal(r.status, 0, r.stderr);
+  for (const name of ['mdopen', 'mdopener-mcp']) {
+    assert.equal(readlinkSync(join(cliBinDir, `${name}.exe`)), join(r.targets, `${name}.exe`));
+    assert.equal(readlinkSync(join(cliBinDir, name)), join(r.targets, `${name}.exe`));
+  }
+});
+
+// build-sidecars.sh run from a scratch checkout: `cargo` and `uname` are stubs
+// and each Swift sidecar's build.sh succeeds or fails as asked.
+function runBuildSidecars(t, { os, cargoOk = true, afmOk = true, setdefaultOk = true }) {
+  const dir = tmpDir('ashlr-sidecars-', t);
+  const bin = join(dir, 'bin');
+  mkdirSync(join(dir, 'scripts'), { recursive: true });
+  mkdirSync(bin);
+  writeFileSync(
+    join(dir, 'scripts/build-sidecars.sh'),
+    readFileSync(join(root, 'scripts/build-sidecars.sh')),
+  );
+  for (const [name, ok] of [['mdopener-afm', afmOk], ['mdopener-setdefault', setdefaultOk]]) {
+    mkdirSync(join(dir, 'src-tauri/bins', name), { recursive: true });
+    writeFileSync(join(dir, 'src-tauri/bins', name, 'build.sh'), `echo "ran ${name}"\nexit ${ok ? 0 : 1}\n`);
+  }
+  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "cargo $*"\nexit ${cargoOk ? 0 : 1}\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'uname'), `#!/bin/sh\necho ${os}\n`, { mode: 0o755 });
+  return spawnSync('/bin/bash', ['--noprofile', '--norc', join(dir, 'scripts/build-sidecars.sh')], {
+    env: { PATH: `${bin}:/usr/bin:/bin` },
+    encoding: 'utf8',
+  });
+}
+
+test('build-sidecars.sh builds both Rust sidecars and, on macOS, both Swift ones', (t) => {
+  const r = runBuildSidecars(t, { os: 'Darwin' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /cargo build --release --manifest-path .*Cargo\.toml -p mdopen -p mdopener-mcp/);
+  assert.match(r.stdout, /mdopener-afm built/);
+  assert.match(r.stdout, /mdopener-setdefault built/);
+});
+
+test('build-sidecars.sh keeps going when the macOS 26 Swift sidecar cannot build', (t) => {
+  const r = runBuildSidecars(t, { os: 'Darwin', afmOk: false });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /mdopener-afm did NOT build/);
+  assert.match(r.stdout, /ran mdopener-setdefault/);
+  assert.match(r.stdout, /mdopener-setdefault built/);
+});
+
+test('build-sidecars.sh reports a setdefault failure but still succeeds', (t) => {
+  const r = runBuildSidecars(t, { os: 'Darwin', setdefaultOk: false });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /mdopener-afm built/);
+  assert.match(r.stdout, /mdopener-setdefault did NOT build/);
+});
+
+test('build-sidecars.sh skips Swift off macOS', (t) => {
+  const r = runBuildSidecars(t, { os: 'Linux' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /ran mdopener-/);
+  assert.match(r.stdout, /skipping Swift sidecars/);
+});
+
+test('build-sidecars.sh fails when a Rust sidecar does not build', (t) => {
+  const r = runBuildSidecars(t, { os: 'Darwin', cargoOk: false });
+  assert.notEqual(r.status, 0);
+  assert.doesNotMatch(r.stdout, /ran mdopener-/);
 });
