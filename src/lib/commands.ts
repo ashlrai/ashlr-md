@@ -223,7 +223,9 @@ export function getCommands(): Command[] {
         } catch (e) {
           // The backend's own message already asks "is it installed?" and
           // names what failed; errorText translates any OS reason inside it.
-          toast.error(failureText(e, "Check that Obsidian is installed, then try again."));
+          toast.error(
+            failureText(e, "Check that Obsidian is installed, then try again."),
+          );
           console.warn("[open in obsidian]", e);
         }
       },

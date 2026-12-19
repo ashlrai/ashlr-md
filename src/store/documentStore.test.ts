@@ -404,7 +404,9 @@ describe("documentStore", () => {
     readReturnsByPath();
     const read = invokeMock.getMockImplementation();
     invokeMock.mockImplementation((cmd: string, args?: { path?: string }) =>
-      cmd === "write_markdown_file" ? Promise.reject("encoder crashed") : read?.(cmd, args),
+      cmd === "write_markdown_file"
+        ? Promise.reject("encoder crashed")
+        : read?.(cmd, args),
     );
     await useDocumentStore.getState().openPath("/w/a.md");
     useDocumentStore.getState().setContent("# changed\n");
