@@ -116,6 +116,7 @@ test('ci-local.sh covers every blocking fast CI step, runs scrub.pl, and rejects
     'scripts/test-apt-https-sources.py',
     'scripts/test-prefetch-tauri-bundler-tools.py',
     'scripts/ci/apt-budget.test.py',
+    'scripts/test-connect-cursor.py',
     'bun run test:unit',
     'scripts/package-scripts.test.mjs',
     'bun run check:doc-links',
