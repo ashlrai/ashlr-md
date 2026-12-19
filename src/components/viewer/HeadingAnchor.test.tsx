@@ -23,6 +23,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { useDocumentStore } from "../../store/documentStore";
+import { useToastStore } from "../../store/toastStore";
 import { Renderer } from "./Renderer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -106,10 +107,14 @@ describe("a heading's copy-link button", () => {
     expect(button.title).toBe("Copy link to this heading");
   });
 
-  it("shows no tick when the clipboard refuses", async () => {
-    write.mockRejectedValue(new Error("denied"));
+  it("shows no tick when the clipboard refuses, and says why", async () => {
+    useToastStore.setState({ toasts: [] });
+    write.mockRejectedValue(new Error("clipboard is busy"));
     const [button] = await anchors("/a.md", "# Title\n");
     await act(async () => button.click());
     expect(button.textContent).toBe("#");
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual([
+      "Couldn't copy to the clipboard: clipboard is busy. Select the text and copy it yourself.",
+    ]);
   });
 });
