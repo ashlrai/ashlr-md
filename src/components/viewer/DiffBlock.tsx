@@ -277,7 +277,9 @@ function DiffHunkActions({
         nextSeq(),
       );
       if (!op) {
-        toast.error("Undo failed: could not locate the applied text in the document.");
+        toast.error(
+          "Undo failed: the text this hunk added is no longer in the document, so it may already be undone or edited. Undo it by hand, or reload the diff.",
+        );
         return;
       }
       const ok = store.applyOp(op);

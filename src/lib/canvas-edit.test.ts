@@ -68,6 +68,34 @@ describe("lossless canvas editing", () => {
     expect(() => editCanvas(source, edit)).toThrow();
   });
   it.each([
+    [
+      { type: "move_node", id: "a", x: Number.NaN, y: 2 },
+      /not a finite number.*Drag the node again/,
+    ],
+    [
+      { type: "resize_node", id: "a", width: 0, height: 1 },
+      /not a positive, finite number.*Resize/,
+    ],
+    [
+      { type: "edit_text", id: "future", text: "x" },
+      /id "future".*its own "id" and reload/,
+    ],
+    [
+      { type: "edit_text", id: "missing", text: "x" },
+      /id "missing".*its own "id" and reload/,
+    ],
+  ] satisfies [CanvasEdit, RegExp][])("says what to do next for %j", (edit, said) => {
+    expect(() => editCanvas(source, edit)).toThrow(said);
+  });
+  it("says only text nodes are editable for a link node", () => {
+    const link = JSON.stringify({
+      nodes: [{ ...node, id: "l", type: "link", url: "https://example.com" }],
+    });
+    expect(() => editCanvas(link, { type: "edit_text", id: "l", text: "x" })).toThrow(
+      /only text nodes.*Edit the \.canvas file/,
+    );
+  });
+  it.each([
     "{",
     "null",
     "[]",
