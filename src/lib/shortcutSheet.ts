@@ -7,13 +7,13 @@
 
 import { COMMAND_GROUPS, type Command } from "./commands";
 
-export interface ShortcutRow {
+interface ShortcutRow {
   title: string;
   /** Registry shortcut strings ("mod+shift+l"); format with formatShortcut. */
   keys: string[];
 }
 
-export interface ShortcutGroup {
+interface ShortcutGroup {
   group: string;
   rows: ShortcutRow[];
 }

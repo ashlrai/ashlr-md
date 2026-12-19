@@ -36,7 +36,7 @@ Load the extension from a clone of this repository with [Bun](https://bun.sh):
 cd integrations/raycast
 bun install
 bun run dev        # ray develop: loads the extension into Raycast
-bun run test       # the path and deep-link helpers in src/deeplink.ts
+bun run test       # src/deeplink.ts (paths, deep link) and src/spotlight.ts (the list)
 bun run typecheck  # tsc --noEmit
 bun run build      # ray build: validates and builds the extension
 ```
@@ -58,9 +58,9 @@ after changing it (they are also listed in
   paths and paths with `.` or `..` segments are dropped before listing.
 - The list is read once when the command opens. Reopen the command to refresh
   it.
-- If Spotlight fails, takes longer than 10 seconds, or returns more than 4 MiB
-  of paths, the command shows "Could not read Spotlight results". An empty
-  index shows "No Markdown files found".
+- If Spotlight fails or takes longer than 10 seconds, the command shows
+  "Could not read Spotlight results". An empty index shows "No Markdown files
+  found".
 
 ## Part of Ashlr
 

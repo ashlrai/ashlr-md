@@ -21,7 +21,6 @@ export type ThemeId = "paper" | "sepia" | "midnight";
 export type PasteImageTarget = "doc-relative" | "downloads";
 
 // Re-export so consumers can import from the store without touching lib.
-export type { ExportTemplate };
 export { NO_TEMPLATE_ID };
 
 export const THEMES: { id: ThemeId; label: string }[] = [

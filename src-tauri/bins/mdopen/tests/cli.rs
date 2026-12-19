@@ -108,28 +108,12 @@ fn no_arguments_is_a_usage_error() {
     assert!(String::from_utf8(out.stderr).unwrap().contains("USAGE:"));
 }
 
-/// A fresh scratch directory, removed on drop.
-struct Scratch(std::path::PathBuf);
-
-impl Scratch {
-    fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("mdopen-cli-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Scratch(dir)
-    }
-    fn sub(&self, name: &str) -> std::path::PathBuf {
-        let p = self.0.join(name);
-        std::fs::create_dir_all(&p).unwrap();
-        p
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+// The shared scratch-directory helper (one implementation lives in
+// src-tauri/src and is included by path, as the binaries share their files).
+#[path = "../../../src/test_stub.rs"]
+#[allow(dead_code)]
+mod test_stub;
+use test_stub::Scratch;
 
 /// `mdopen` with an isolated HOME and TMPDIR, and a PATH holding no URL
 /// launcher (a headless box), so no real app or launcher is ever reached.

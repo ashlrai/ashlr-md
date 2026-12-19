@@ -15,8 +15,12 @@ import sys
 import traceback
 from collections.abc import Callable
 from pathlib import Path
+from typing import Optional
 
-Which = Callable[[str], str | None]
+# Optional, not `str | None`: this alias is evaluated at import time, and the
+# `|` form needs Python 3.10. macOS ships Python 3.9 as /usr/bin/python3, the
+# interpreter the documented `python3 scripts/connect-cursor.py` often finds.
+Which = Callable[[str], Optional[str]]
 
 HELP = """Usage: python3 scripts/connect-cursor.py [--debug] [--help]
 

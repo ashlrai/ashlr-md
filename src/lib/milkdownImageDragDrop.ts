@@ -34,7 +34,7 @@ const MD_IMAGE_RE = /!\[([^\]]*)\]\(([^)]+)\)/g;
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
-export interface ImageRef {
+interface ImageRef {
   /** The full matched token, e.g. `![[image.png]]` or `![](assets/img.png)`. */
   token: string;
   /** Character offset where the token starts in the source string. */

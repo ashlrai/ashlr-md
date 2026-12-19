@@ -212,7 +212,7 @@ export function getAction(id: ActionId): AIAction {
 // These accept the full document content instead of a selection.
 // ---------------------------------------------------------------------------
 
-export interface DocAction {
+interface DocAction {
   id: string;
   label: string;
   icon: string;

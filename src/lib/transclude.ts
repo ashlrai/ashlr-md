@@ -64,16 +64,7 @@ export function extractSection(content: string, fragment: string): string {
 }
 
 /** File extensions Obsidian renders as inline images in an `![[…]]` embed. */
-export const IMAGE_EXTENSIONS = [
-  "png",
-  "jpg",
-  "jpeg",
-  "gif",
-  "svg",
-  "webp",
-  "bmp",
-  "avif",
-];
+const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "avif"];
 
 /** True if `file` names an image we should embed as an `<img>`. */
 export function isImageTarget(file: string): boolean {
@@ -87,7 +78,7 @@ export function isImageTarget(file: string): boolean {
  * TEXT_EXTENSIONS in src-tauri/src/document.rs). An embed shows their text
  * as written, not read as Markdown.
  */
-export const PLAIN_TEXT_EXTENSIONS = ["txt", "text", "csv", "tsv"];
+const PLAIN_TEXT_EXTENSIONS = ["txt", "text", "csv", "tsv"];
 
 /** True if `file` names a plain-text attachment ({@link PLAIN_TEXT_EXTENSIONS}). */
 export function isPlainTextTarget(file: string): boolean {

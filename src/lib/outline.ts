@@ -155,27 +155,16 @@ type InlineNode =
   | { t: "bracket"; image: boolean; inactive: boolean; balanced: boolean; at: number }
   | { t: "group"; kind: "emphasis" | "link" | "image"; children: InlineNode[] };
 
-/** micromark's character class: 1 whitespace, 2 punctuation, 0 other. */
+/**
+ * micromark's character class: 1 whitespace, 2 punctuation, 0 other. `ch`
+ * is one UTF-16 code unit, as micromark classifies them: half of a
+ * surrogate pair is neither, so an emoji beside a `_` run is a letter to it
+ * (`😀_a_` is not emphasis on the page). It was read as a whole code point,
+ * a symbol, so the Outline's slug for such a heading matched no heading.
+ */
 function charClass(ch: string | undefined): 0 | 1 | 2 {
   if (ch === undefined || /\s/u.test(ch)) return 1;
   return /\p{P}|\p{S}/u.test(ch) ? 2 : 0;
-}
-
-/** The code point of `text` that ends at `i` (exclusive), or undefined. */
-function charBefore(text: string, i: number): string | undefined {
-  if (i <= 0) return undefined;
-  const lo = text.charCodeAt(i - 1);
-  if (lo >= 0xdc00 && lo <= 0xdfff && i >= 2) {
-    const hi = text.charCodeAt(i - 2);
-    if (hi >= 0xd800 && hi <= 0xdbff) return text.slice(i - 2, i);
-  }
-  return text[i - 1];
-}
-
-/** The code point of `text` that starts at `i`, or undefined. */
-function charAt(text: string, i: number): string | undefined {
-  const c = text.codePointAt(i);
-  return c === undefined ? undefined : String.fromCodePoint(c);
 }
 
 /**
@@ -429,8 +418,9 @@ function inlineNodes(text: string, defs: ReadonlySet<string>): InlineNode[] {
     if (c === "*" || c === "_" || c === "~") {
       let n = 0;
       while (text[i + n] === c) n++;
-      const before = charClass(charBefore(text, i));
-      const afterCh = charAt(text, i + n);
+      const prevCh = text[i - 1];
+      const before = charClass(prevCh);
+      const afterCh = text[i + n];
       const after = charClass(afterCh);
       if (c === "~") {
         if (n > 2) {
@@ -447,7 +437,6 @@ function inlineNodes(text: string, defs: ReadonlySet<string>): InlineNode[] {
         }
       } else {
         if (!order.includes("*")) order.push("*");
-        const prevCh = charBefore(text, i);
         const marker = (ch: string | undefined) =>
           ch === "*" || ch === "_" || ch === "~";
         const open = !after || (after === 2 && before !== 0) || marker(afterCh);
@@ -597,7 +586,7 @@ function textPlugins(value: string, inLink: boolean): string {
 }
 
 /** A code span or inline math in a block's inline text ({@link inlineSpans}). */
-export interface InlineSpan {
+interface InlineSpan {
   kind: "code" | "math";
   /** Offset of its opening run. */
   start: number;
@@ -621,7 +610,7 @@ export interface InlineSpan {
  * opens first holds the other's character as content (`` `$` `` is code,
  * `` $`$ `` math). The rule of mdopener-mcp's `inline_spans`.
  */
-export function inlineSpans(text: string, math = true): InlineSpan[] {
+function inlineSpans(text: string, math = true): InlineSpan[] {
   const out: InlineSpan[] = [];
   // Link texts open (`[` or `![`) and not yet closed.
   let brackets = 0;

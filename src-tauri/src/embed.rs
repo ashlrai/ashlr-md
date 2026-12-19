@@ -18,7 +18,7 @@ use std::sync::Mutex;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
-use crate::document::is_markdown;
+use crate::markdown_ext::is_markdown;
 use crate::local_inference;
 
 // ---------------------------------------------------------------------------

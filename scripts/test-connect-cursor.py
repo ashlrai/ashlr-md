@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import stat
 import tempfile
@@ -167,6 +168,18 @@ class ConnectCursorTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("unknown argument `--bogus`", stderr.getvalue())
         self.assertIn("--help", stderr.getvalue())
+
+
+    def test_module_level_code_runs_on_python_3_9(self):
+        # macOS ships Python 3.9 as /usr/bin/python3. `from __future__ import
+        # annotations` defers annotations only, so a `X | None` union in a
+        # module-level assignment raises TypeError on import there.
+        source = (ROOT / "scripts" / "connect-cursor.py").read_text(encoding="utf-8")
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.Assign):
+                for sub in ast.walk(node.value):
+                    if isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.BitOr):
+                        self.fail(f"line {sub.lineno}: use Optional/Union, not `|`")
 
 
 if __name__ == "__main__":

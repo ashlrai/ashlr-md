@@ -240,7 +240,7 @@ export function parseClaim(spec) {
 }
 
 /** Ordered items a regex captures: group 1 of each match, else whole match. */
-export function regexItems(text, re) {
+function regexItems(text, re) {
   const out = [];
   for (const m of text.matchAll(re)) out.push(m[1] ?? m[0]);
   return out;
@@ -252,14 +252,14 @@ function insideRoot(root, abs) {
 }
 
 /** Repo-root-relative claim path → absolute, or null when it escapes root. */
-export function claimPath(root, p) {
+function claimPath(root, p) {
   if (!p || /\s/.test(p) || p.startsWith('~') || p.startsWith('/') || /^[a-zA-Z][\w+.-]*:/.test(p)) return null;
   const abs = resolve(root, p);
   return insideRoot(root, abs) ? abs : null;
 }
 
 /** Does `name` have a definition in `src`? Language-agnostic patterns. */
-export function symbolDefined(src, name, file = '') {
+function symbolDefined(src, name, file = '') {
   if (MARKDOWN.test(file)) return headingSlugs(src).has(name);
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const kw = new RegExp(`\\b(?:fn|def|function|class|struct|enum|trait|interface|type|const|static|let|var|mod|impl|async)\\s+${esc}\\b`);
@@ -273,13 +273,13 @@ export function symbolDefined(src, name, file = '') {
 // ── Inferred path claims ─────────────────────────────────────────────────────
 
 /** Inline code spans of a prose line: `` `…` `` runs, comments removed. */
-export function inlineSpans(text) {
+function inlineSpans(text) {
   const prose = text.replace(/<!--[\s\S]*?-->/g, '');
   return [...prose.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
 }
 
 /** Tokens of a code text: quoted strings stay atomic, then bare words. */
-export function* codeTokens(text) {
+function* codeTokens(text) {
   const re = /"([^"\n]+)"|'([^'\n]+)'|([^\s"'`()<>{}\[\]|;,]+)/g;
   for (const m of text.matchAll(re)) yield m[1] ?? m[2] ?? m[3];
 }
@@ -521,7 +521,7 @@ export function watchedFiles(root = ROOT) {
 // ── Regeneration blocks ──────────────────────────────────────────────────────
 
 /** Blocks that must appear exactly once in their file. */
-export const REQUIRED_BLOCKS = {
+const REQUIRED_BLOCKS = {
   'docs/README.md': 'docs-index',
   'docs/AGENTS.md': 'mcp-events',
 };

@@ -79,32 +79,10 @@ mod tests {
     use std::fs;
 
     /// Empty scratch directory with synthetic, never-executed fixture files.
-    struct Fixture(PathBuf);
+    use crate::test_stub::Scratch;
 
-    impl Fixture {
-        fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("md-path-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).unwrap();
-            Fixture(dir)
-        }
-
-        fn file(&self, relative: &str) -> PathBuf {
-            let path = self.0.join(relative);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(&path, "synthetic fixture; never executed").unwrap();
-            path
-        }
-
-        fn dir(&self, relative: &str) -> PathBuf {
-            self.0.join(relative)
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+    fn file(s: &Scratch, relative: &str) -> PathBuf {
+        s.file(relative, "synthetic fixture; never executed")
     }
 
     fn exists(path: &Path) -> bool {
@@ -131,18 +109,18 @@ mod tests {
     #[test]
     fn windows_npm_shim_is_found_by_pathext() {
         // npm installs `claude.cmd` / `codex.cmd`; there is no bare `claude`.
-        let fx = Fixture::new("npm-shim");
-        let shim = fx.file("npm/codex.cmd");
-        fx.file("npm/codex"); // npm's POSIX shim, unlaunchable on Windows
+        let fx = Scratch::new("npm-shim");
+        let shim = file(&fx, "npm/codex.cmd");
+        file(&fx, "npm/codex"); // npm's POSIX shim, unlaunchable on Windows
         let found = find_in("codex", [fx.dir("npm")], &windows_extensions(None), exists);
         assert_eq!(found, Some(shim));
     }
 
     #[test]
     fn windows_native_exe_beats_a_later_directory_and_earlier_dir_wins() {
-        let fx = Fixture::new("order");
-        let native = fx.file("first/claude.exe");
-        fx.file("second/claude.cmd");
+        let fx = Scratch::new("order");
+        let native = file(&fx, "first/claude.exe");
+        file(&fx, "second/claude.cmd");
         let windows = windows_extensions(None);
         assert_eq!(
             find_in(
@@ -154,8 +132,8 @@ mod tests {
             Some(native)
         );
         // Within one directory, PATHEXT order decides.
-        let both = fx.file("both/claude.cmd");
-        fx.file("both/claude.exe");
+        let both = file(&fx, "both/claude.cmd");
+        file(&fx, "both/claude.exe");
         assert_eq!(
             find_in(
                 "claude",
@@ -169,8 +147,8 @@ mod tests {
 
     #[test]
     fn missing_tool_empty_and_relative_entries_return_none() {
-        let fx = Fixture::new("missing");
-        fx.file("cwd/claude");
+        let fx = Scratch::new("missing");
+        file(&fx, "cwd/claude");
         let unix = exts(&[""]);
         assert_eq!(find_in("claude", [fx.dir("empty")], &unix, exists), None);
         assert_eq!(
@@ -186,8 +164,8 @@ mod tests {
 
     #[test]
     fn names_with_separators_are_not_searched() {
-        let fx = Fixture::new("names");
-        fx.file("bin/claude");
+        let fx = Scratch::new("names");
+        file(&fx, "bin/claude");
         let unix = exts(&[""]);
         assert_eq!(find_in("", [fx.dir("bin")], &unix, exists), None);
         assert_eq!(
@@ -200,9 +178,9 @@ mod tests {
     #[test]
     fn unix_requires_an_execute_bit() {
         use std::os::unix::fs::PermissionsExt;
-        let fx = Fixture::new("unix");
-        let plain = fx.file("a/claude");
-        let runnable = fx.file("b/claude");
+        let fx = Scratch::new("unix");
+        let plain = file(&fx, "a/claude");
+        let runnable = file(&fx, "b/claude");
         fs::set_permissions(&plain, fs::Permissions::from_mode(0o644)).unwrap();
         fs::set_permissions(&runnable, fs::Permissions::from_mode(0o755)).unwrap();
         // Permission bits only; the fixture is never executed.

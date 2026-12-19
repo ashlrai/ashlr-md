@@ -170,29 +170,7 @@ mod tests {
 
     /// A scratch folder removed on drop (no tempfile dependency, so the
     /// mdopener-mcp include and the app build the same way).
-    struct Scratch(PathBuf);
-    impl Scratch {
-        fn new() -> Self {
-            use std::sync::atomic::{AtomicU32, Ordering};
-            static N: AtomicU32 = AtomicU32::new(0);
-            let p = std::env::temp_dir().join(format!(
-                "mdopener-reviews-{}-{}",
-                std::process::id(),
-                N.fetch_add(1, Ordering::Relaxed)
-            ));
-            let _ = std::fs::remove_dir_all(&p);
-            std::fs::create_dir_all(&p).unwrap();
-            Scratch(p)
-        }
-        fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::test_stub::Scratch;
 
     fn doc(dir: &Path, text: &str) -> String {
         let p = dir.join("plan.md");
@@ -215,9 +193,9 @@ mod tests {
 
     #[test]
     fn save_then_load_round_trips_flags() {
-        let home = Scratch::new();
-        let dir = home.path().join("reviews");
-        let p = doc(home.path(), "# Plan\n");
+        let home = Scratch::new("reviews");
+        let dir = home.0.as_path().join("reviews");
+        let p = doc(home.0.as_path(), "# Plan\n");
         let mut r = SavedReview::new(
             &p,
             "r1",
@@ -241,9 +219,9 @@ mod tests {
     #[test]
     fn files_are_owner_only() {
         use std::os::unix::fs::PermissionsExt;
-        let home = Scratch::new();
-        let dir = home.path().join("reviews");
-        let p = doc(home.path(), "x");
+        let home = Scratch::new("reviews");
+        let dir = home.0.as_path().join("reviews");
+        let p = doc(home.0.as_path(), "x");
         save(&dir, &rec(&p, "r1", "approved", 1, 2)).unwrap();
         let mode = |q: &Path| std::fs::metadata(q).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&dir), 0o700);
@@ -252,9 +230,9 @@ mod tests {
 
     #[test]
     fn newest_review_wins() {
-        let home = Scratch::new();
-        let dir = home.path().join("reviews");
-        let p = doc(home.path(), "x");
+        let home = Scratch::new("reviews");
+        let dir = home.0.as_path().join("reviews");
+        let p = doc(home.0.as_path(), "x");
         assert!(save(&dir, &rec(&p, "new", "approved", 100, 150)).unwrap());
         // An older review superseded later must not replace the newer verdict.
         assert!(!save(&dir, &rec(&p, "old", "superseded", 50, 200)).unwrap());
@@ -265,10 +243,10 @@ mod tests {
 
     #[test]
     fn corrupt_oversized_or_foreign_files_are_ignored() {
-        let home = Scratch::new();
-        let dir = home.path().join("reviews");
+        let home = Scratch::new("reviews");
+        let dir = home.0.as_path().join("reviews");
         std::fs::create_dir_all(&dir).unwrap();
-        let p = doc(home.path(), "x");
+        let p = doc(home.0.as_path(), "x");
         let f = review_file(&dir, &p);
         std::fs::write(&f, "{ not json").unwrap();
         assert!(load(&dir, &p).is_none());
@@ -291,9 +269,9 @@ mod tests {
 
     #[test]
     fn oversized_review_is_refused() {
-        let home = Scratch::new();
-        let dir = home.path().join("reviews");
-        let p = doc(home.path(), "x");
+        let home = Scratch::new("reviews");
+        let dir = home.0.as_path().join("reviews");
+        let p = doc(home.0.as_path(), "x");
         let mut r = rec(&p, "r", "approved", 1, 2);
         r.comments = Some("c".repeat(MAX_REVIEW_FILE_BYTES as usize));
         let err = save(&dir, &r).unwrap_err();
@@ -305,8 +283,8 @@ mod tests {
 
     #[test]
     fn an_edited_or_unreadable_file_is_stale() {
-        let home = Scratch::new();
-        let p = doc(home.path(), "v1");
+        let home = Scratch::new("reviews");
+        let p = doc(home.0.as_path(), "v1");
         let r = rec(&p, "r", "approved", 1, 2);
         assert!(is_current(&r));
         std::fs::write(&p, "v2").unwrap();

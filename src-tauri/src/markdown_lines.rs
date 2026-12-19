@@ -72,7 +72,7 @@ pub enum LineKind {
 /// indented code after it cannot interrupt, as micromark reads it; a `---`
 /// line there is a thematic break. It used to end the paragraph as an
 /// underline, so a `</u>` after it opened an HTML block.
-// mdopener-mcp uses it; the app includes this file only for its tasks.
+// Only this file's tests call it; the crates use the readers below.
 #[allow(dead_code)]
 pub fn markdown_lines(content: &str) -> impl Iterator<Item = (LineKind, &str)> {
     scan(content).map(|l| (l.kind, l.line))
@@ -1192,6 +1192,10 @@ fn past_columns(line: &str, columns: usize) -> Cow<'_, str> {
 mod tests {
     use super::*;
 
+    fn kinds(content: &str) -> Vec<LineKind> {
+        markdown_lines(content).map(|(k, _)| k).collect()
+    }
+
     /// The scan split lines at `\n` only, so an old Mac file (lone `\r`
     /// breaks) was one text line: its fence, code and front matter were not
     /// seen, while the editor and outline.ts read many lines.
@@ -1217,6 +1221,410 @@ mod tests {
             assert_eq!(front_matter_len(&doc), 3, "{br:?}");
             let lines: Vec<_> = markdown_lines(&doc).map(|(_, l)| l).collect();
             assert_eq!(lines[5], "# not", "{br:?}");
+        }
+    }
+
+    /// Front matter is a `---` at column 0 of the first line, closed by a
+    /// `---` or `...` at column 0, as remark-frontmatter reads it. An
+    /// indented or unclosed `---`, or one not on the first line, is text
+    /// (a thematic break or a setext underline), not front matter.
+    #[test]
+    fn front_matter_is_only_a_leading_delimited_block() {
+        for (doc, len) in [
+            ("---\nx: 1\n---\nbody", 3),
+            ("---\nx: 1\n...\nbody", 3),
+            ("---\nx: 1\n---", 3),
+            ("---  \nx\t\n---\nbody", 3), // trailing space/tab on a delimiter
+            ("---\n---\nbody", 2),        // an empty block still closes
+            ("\u{FEFF}---\nx\n---\nb", 3), // a byte order mark is not its line
+            // Not front matter: unclosed, indented or not leading.
+            ("---\nx: 1", 0),
+            ("---", 0),
+            ("  ---\nx\n---", 0),
+            ("body\n---\nx\n---", 0),
+            ("", 0),
+            ("x", 0),
+        ] {
+            assert_eq!(front_matter_len(doc), len, "{doc:?}");
+            let expect: Vec<LineKind> = (0..crate::line_breaks::lines(doc).count())
+                .map(|i| {
+                    if i < len {
+                        LineKind::FrontMatter
+                    } else {
+                        LineKind::Text
+                    }
+                })
+                .collect();
+            assert_eq!(kinds(doc), expect, "{doc:?}");
+        }
+    }
+
+    /// A fence is at most three spaces, then three or more backticks or
+    /// tildes, closed by a fence of the same character at least as long;
+    /// `$$` opens a math block, which reads as fenced code.
+    #[test]
+    fn a_fence_opens_and_closes_by_commonmarks_rule() {
+        for (doc, expect) in [
+            ("```\nx\n```", "FCF"),
+            ("```rust\nx\n```", "FCF"),
+            ("~~~\nx\n~~~", "FCF"),
+            ("~~~ `info`\nx\n~~~", "FCF"), // a tilde info string may hold a backtick
+            ("```\nx\n````", "FCF"),       // a longer fence closes
+            ("````\n```\n````", "FCF"),    // a shorter one is code
+            ("```\nx\n~~~\n```", "FCCF"),  // the other character is code
+            ("```\nx", "FC"),              // left open, it runs to the end
+            ("$$\nx\n$$", "FCF"),          // a math block
+            ("  ```\nx\n  ```", "FCF"),    // three spaces of indent
+        ] {
+            let expect: Vec<LineKind> = expect
+                .chars()
+                .map(|c| match c {
+                    'F' => LineKind::Fence,
+                    'C' => LineKind::Code,
+                    'T' => LineKind::Text,
+                    _ => unreachable!(),
+                })
+                .collect();
+            assert_eq!(kinds(doc), expect, "{doc:?}");
+        }
+        // None of these opens a fence.
+        for doc in [
+            "``` `x`\ny", // a backtick fence's info string has no backtick
+            "    ```\nx", // four spaces is indented code, not a fence
+            "$$x$$\ny",   // inline math is not a block
+            "$\nx",       // one $ is text
+            "```\n",      // just an opener
+        ] {
+            let expect = match doc {
+                "``` `x`\ny" | "    ```\nx" | "$$x$$\ny" | "$\nx" => {
+                    vec![LineKind::Text, LineKind::Text]
+                }
+                _ => vec![LineKind::Fence],
+            };
+            assert_eq!(kinds(doc), expect, "{doc:?}");
+        }
+    }
+
+    /// A fence sits in blockquotes and list items: its code is the lines
+    /// that stay in them, and a line that leaves one ends the block.
+    #[test]
+    fn a_fence_in_containers_holds_the_lines_that_stay_in_them() {
+        use LineKind as K;
+        for (doc, expect) in [
+            (
+                "> ```\n> x\n> ```\n> after",
+                &[K::Fence, K::Code, K::Fence, K::Text][..],
+            ),
+            // A `>` line with nothing after it stays in the quote.
+            (
+                "> ```\n>\n> x\n> ```",
+                &[K::Fence, K::Code, K::Code, K::Fence][..],
+            ),
+            // A line without the `>` leaves the quote and ends the block.
+            ("> ```\nx", &[K::Fence, K::Text][..]),
+            ("- ```\n  x\n  ```", &[K::Fence, K::Code, K::Fence][..]),
+            ("- ```\n  x\ny", &[K::Fence, K::Code, K::Text][..]),
+            (
+                "- - ```\n    x\n    ```",
+                &[K::Fence, K::Code, K::Fence][..],
+            ),
+            (
+                "- > ```\n  > x\n  > ```",
+                &[K::Fence, K::Code, K::Fence][..],
+            ),
+        ] {
+            assert_eq!(kinds(doc), expect, "{doc:?}");
+        }
+    }
+
+    /// An HTML block is `Html` to its end marker (on its first line too)
+    /// or, for a block tag or a lone tag, to a blank line.
+    #[test]
+    fn html_blocks_run_to_their_marker_or_a_blank_line() {
+        use LineKind as K;
+        for (doc, expect) in [
+            // A block tag's block ends at a blank line, not at its close tag.
+            (
+                "<div>\n# not a heading\n</div>\npara",
+                &[K::Html, K::Html, K::Html, K::Html][..],
+            ),
+            ("<div>\nx\n\ny", &[K::Html, K::Html, K::Text, K::Text][..]),
+            ("<!-- c -->\nx", &[K::Html, K::Text][..]),
+            ("<!-- a\nb -->\nx", &[K::Html, K::Html, K::Text][..]),
+            (
+                "<script>\nlet x = 1;\n</script>\ny",
+                &[K::Html, K::Html, K::Html, K::Text][..],
+            ),
+            ("<?php\nx\n?>\ny", &[K::Html, K::Html, K::Html, K::Text][..]),
+            ("<!DOCTYPE html>\nx", &[K::Html, K::Text][..]),
+            (
+                "<![CDATA[\nx\n]]>\ny",
+                &[K::Html, K::Html, K::Html, K::Text][..],
+            ),
+            ("<u>\nx", &[K::Html, K::Html][..]), // a lone tag ends at a blank line
+            ("para\n<u>\nx", &[K::Text, K::Text, K::Text][..]), // but cannot interrupt one
+        ] {
+            assert_eq!(kinds(doc), expect, "{doc:?}");
+        }
+    }
+
+    /// A lone tag on a lazy continuation line opens an HTML block held by
+    /// the paragraph's containers; a line that leaves them ends it.
+    #[test]
+    fn a_lone_tag_on_a_lazy_line_opens_a_contained_html_block() {
+        use LineKind as K;
+        assert_eq!(kinds("> a\n<u>\nx"), [K::Text, K::Html, K::Text]);
+        assert_eq!(
+            kinds("> a\n<u>\n> x\n\ny"),
+            [K::Text, K::Html, K::Html, K::Text, K::Text]
+        );
+    }
+
+    /// To `markdown_lines` an indented line is text; `with_indented_code`
+    /// marks the indented code block lines, as the renderer reads them: no
+    /// indented code interrupts a paragraph, and the blanks between its
+    /// lines stay text.
+    #[test]
+    fn indented_code_is_marked_only_by_with_indented_code() {
+        use LineKind as K;
+        for (doc, expect) in [
+            ("    code", &[K::IndentedCode][..]),
+            ("\tx", &[K::IndentedCode][..]), // a tab reaches the next multiple of four
+            (
+                "    a\n\n    b",
+                &[K::IndentedCode, K::Text, K::IndentedCode][..],
+            ),
+            ("a\n\n    b", &[K::Text, K::Text, K::IndentedCode][..]),
+            ("para\n    not code", &[K::Text, K::Text][..]), // a paragraph goes on
+            ("- a\n\n    text", &[K::Text, K::Text, K::Text][..]), // inside the item's column
+            (
+                "- a\n\n      code",
+                &[K::Text, K::Text, K::IndentedCode][..],
+            ), // four past it
+            (">     code", &[K::IndentedCode][..]),          // four past the quote marker
+            ("    ```", &[K::IndentedCode][..]),             // not a fence either
+        ] {
+            let got: Vec<_> = with_indented_code(doc).map(|(k, _)| k).collect();
+            assert_eq!(got, expect, "{doc:?}");
+            // `markdown_lines` itself reports every one of them `Text`.
+            assert_eq!(kinds(doc), vec![K::Text; expect.len()], "{doc:?}");
+        }
+    }
+
+    /// `line_code` is the code of a `Code` line past its containers and the
+    /// fence's indent, the HTML of an `Html` line past its containers, and
+    /// the code of an indented code line; `None` on every other line.
+    #[test]
+    fn line_code_yields_the_code_past_containers_and_fence_indent() {
+        for (doc, expect) in [
+            (
+                "```\nlet x = 1;\n```",
+                &[None, Some("let x = 1;"), None][..],
+            ),
+            ("  ```\n    code\n  ```", &[None, Some("  code"), None][..]),
+            ("> ```\n>   code\n> ```", &[None, Some("  code"), None][..]),
+            ("- ```\n  x\n  ```", &[None, Some("x"), None][..]),
+            ("<div>\nx</div>", &[Some("<div>"), Some("x</div>")][..]),
+            ("    ind", &[Some("ind")][..]),
+            ("- a\n\n      ind", &[None, None, Some("ind")][..]),
+            ("a\nb", &[None, None][..]),
+        ] {
+            let got: Vec<_> = line_code(doc)
+                .map(|c| c.as_deref().map(|s| s.to_string()))
+                .collect();
+            let got: Vec<Option<&str>> = got.iter().map(|o| o.as_deref()).collect();
+            assert_eq!(got, expect, "{doc:?}");
+        }
+    }
+
+    /// `line_text` is the text of a `Text` line past its blockquote
+    /// markers, list markers and item indentation, and whether the line
+    /// opens a list item holding it; `None` on any other line.
+    #[test]
+    fn line_text_yields_text_past_containers_and_marks_items() {
+        for (doc, expect) in [
+            ("hello", &[Some(("hello", false))][..]),
+            ("> q", &[Some(("q", false))][..]),
+            ("> > deep", &[Some(("deep", false))][..]),
+            ("- a", &[Some(("a", true))][..]),
+            ("> - a", &[Some(("a", true))][..]),
+            ("1. a", &[Some(("a", true))][..]),
+            ("- a\n  b", &[Some(("a", true)), Some(("b", false))][..]),
+            ("- a\nb", &[Some(("a", true)), Some(("b", false))][..]), // lazy
+            ("- -\n    a", &[Some(("", true)), Some(("a", false))][..]),
+            ("```\nx\n```", &[None, None, None][..]),
+            (
+                "---\nx\n---\nb",
+                &[None, None, None, Some(("b", false))][..],
+            ),
+            ("<div>\nx", &[None, None][..]),
+            ("    code", &[Some(("    code", false))][..]),
+        ] {
+            let got: Vec<_> = line_text(doc)
+                .map(|t| t.map(|(c, i)| (c.into_owned(), i)))
+                .collect();
+            let got: Vec<Option<(&str, bool)>> = got
+                .iter()
+                .map(|o| o.as_ref().map(|(s, i)| (s.as_str(), *i)))
+                .collect();
+            assert_eq!(got, expect, "{doc:?}");
+        }
+    }
+
+    /// `item_starts` is where a GFM task checkbox can be: the first content
+    /// of a list item, whether the line lazily goes on with a paragraph, a
+    /// setext underline, a footnote label and containment.
+    #[test]
+    fn item_starts_marks_first_content_lazy_lines_underlines_and_footnotes() {
+        type Item = (Option<String>, bool, bool, Option<String>, bool);
+        fn collect(doc: &str) -> Vec<Item> {
+            item_starts(doc)
+                .map(|s| {
+                    (
+                        s.text.map(|t| t.into_owned()),
+                        s.continues,
+                        s.underline,
+                        s.footnote,
+                        s.contained,
+                    )
+                })
+                .collect()
+        }
+        // (text, continues, underline, footnote, contained)
+        assert_eq!(
+            collect("- a"),
+            [(Some("a".into()), false, false, None, true)]
+        );
+        assert_eq!(collect("a"), [(None, false, false, None, false)]);
+        // An item opened by a bare marker has its first content on the next
+        // line at its content column.
+        assert_eq!(
+            collect("-\n  a"),
+            [
+                (None, false, false, None, true),
+                (Some("a".into()), false, false, None, true),
+            ]
+        );
+        // A marker followed by a space has no first content after it.
+        assert_eq!(
+            collect("- \n  a"),
+            [
+                (None, false, false, None, true),
+                (None, false, false, None, true),
+            ]
+        );
+        // A lazy line goes on with the paragraph before it.
+        assert_eq!(
+            collect("- a\nb"),
+            [
+                (Some("a".into()), false, false, None, true),
+                (None, true, false, None, false),
+            ]
+        );
+        // A setext underline is marked on its own line.
+        assert_eq!(
+            collect("Title\n==="),
+            [
+                (None, false, false, None, false),
+                (None, false, true, None, false),
+            ]
+        );
+        // Link reference definitions leave no paragraph to underline.
+        assert_eq!(
+            collect("[a]: /u\n==="),
+            [
+                (None, false, false, None, false),
+                (None, false, false, None, false),
+            ]
+        );
+        // A footnote definition yields its label and is a container.
+        assert_eq!(
+            collect("[^n]: x"),
+            [(None, false, false, Some("n".into()), true)]
+        );
+        assert_eq!(
+            collect("> - a"),
+            [(Some("a".into()), false, false, None, true)]
+        );
+    }
+
+    /// `document_headings` is the ATX headings of uncontained text lines —
+    /// a document's title and `export_metadata`'s headings — empty ones
+    /// included. Quoted, listed, fenced and setext headings are not in it.
+    #[test]
+    fn document_headings_are_uncontained_atx_headings_only() {
+        fn headings(doc: &str) -> Vec<(usize, &str)> {
+            document_headings(doc).collect()
+        }
+        assert_eq!(
+            headings("# A\n## B\n> # C\n- # D\n```\n# E\n```\n# F"),
+            [(1, "A"), (2, "B"), (1, "F")]
+        );
+        assert_eq!(headings("# "), [(1, "")]);
+        // A heading indented into an open item's content column is in the
+        // item, not the document.
+        assert_eq!(headings("- x\n\n  # Sub"), []);
+        // Setext is a heading but not ATX.
+        assert_eq!(headings("Title\n==="), []);
+        // Front matter is not text.
+        assert_eq!(headings("---\nt: 1\n---\n# A"), [(1, "A")]);
+        // A heading inside an HTML block is HTML.
+        assert_eq!(headings("<div>\n# A\n</div>"), []);
+    }
+
+    /// `atx_heading` is the one ATX rule: at most three spaces, one to six
+    /// `#`s, then a space, a tab or the end of the line; the text is
+    /// trimmed and loses a closing run of `#`s that follows a space.
+    #[test]
+    fn atx_heading_reads_commonmarks_rule() {
+        for (line, expect) in [
+            ("# A", Some((1, "A"))),
+            ("###### deep", Some((6, "deep"))),
+            ("  ## h", Some((2, "h"))),
+            ("#\th", Some((1, "h"))),
+            ("#", Some((1, ""))),
+            ("## ##", Some((2, ""))),
+            ("# Title ##", Some((1, "Title"))),
+            ("# Title #", Some((1, "Title"))),
+            ("# C#", Some((1, "C#"))),
+            ("# Title#", Some((1, "Title#"))),
+            ("####### x", None),
+            ("#tag", None),
+            ("#!/bin/sh", None),
+            ("    # h", None),
+            ("- # h", None),
+            ("x # h", None),
+        ] {
+            assert_eq!(atx_heading(line), expect, "{line:?}");
+        }
+    }
+
+    /// A link reference definition is `[label]:` then a destination on the
+    /// line or the next, then an optional title that may go on over lines —
+    /// and nothing else.
+    #[test]
+    fn link_reference_definitions_span_their_title() {
+        for (text, following, expect) in [
+            ("[a]: /u", &[][..], Some(("a", 1))),
+            ("[a]: /u \"t\"", &[][..], Some(("a", 1))),
+            ("[a]: /u 't'", &[][..], Some(("a", 1))),
+            ("[a]: /u (t)", &[][..], Some(("a", 1))),
+            ("[a]: <u r l>", &[][..], Some(("a", 1))),
+            ("[a]:", &["/u"][..], Some(("a", 2))),
+            ("[a]:", &["/u", "x"][..], Some(("a", 2))),
+            ("[a]: /u", &["\"t\""][..], Some(("a", 2))),
+            ("[a]: /u \"t1", &["t2\""][..], Some(("a", 2))),
+            ("[a b]: /u", &[][..], Some(("a b", 1))),
+            ("[a\\]b]: /u", &[][..], Some(("a\\]b", 1))),
+            // Not definitions.
+            ("[a]: /u extra", &[][..], None),
+            ("[]: /u", &[][..], None),
+            ("x [a]: /u", &[][..], None),
+            ("    [a]: /u", &[][..], None),
+            ("[a]:", &[][..], None),
+            ("[a]: /u \"t", &["", "t\""][..], None), // no blank in a title
+        ] {
+            assert_eq!(reference_definition(text, following), expect, "{text:?}");
         }
     }
 }

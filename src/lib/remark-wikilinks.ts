@@ -17,7 +17,7 @@
 import type { Data, Parent, PhrasingContent } from "mdast";
 import { splitTextOnMatches } from "./remark-split-text";
 
-export type WikilinkProperties = {
+type WikilinkProperties = {
   className: string[];
   dataWikitarget: string;
   dataWikialias: string;
@@ -32,7 +32,7 @@ export interface WikilinkNode extends Parent {
   children: PhrasingContent[];
 }
 
-export type WikiembedProperties = {
+type WikiembedProperties = {
   className: string[];
   dataEmbedTarget: string;
   dataEmbedSize?: string;

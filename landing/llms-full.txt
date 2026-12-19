@@ -12,7 +12,7 @@ People use the window to read, edit, and export. Agents use the CLI and the MCP 
 
 ## Install
 
-macOS or Linux, from a checkout. Needs git, curl, Rust (Cargo), and Bun; the script stops and names the first one missing. This builds the CLI and the MCP server and skips the desktop app.
+macOS or Linux, from a checkout. Needs git, curl, and Rust with Cargo, plus the Xcode Command Line Tools on macOS. This builds the CLI and the MCP server and skips the desktop app. Bun is required only for a full macOS app build.
 
 ```bash
 SKIP_APP_BUILD=1 bash scripts/install.sh
@@ -61,6 +61,8 @@ mdopener-mcp --export-tool-schema
 
 `--json` may come before or after the flag, and `-V` and `-h` work too. Check `kind` and `schema_version`, and allow extra fields in version 1.
 
+Pass `--debug` with any command to include full stack traces on internal errors (hidden by default).
+
 `doctor` and `setup --local` exit 0 whatever they find, so read the JSON, not the exit code. Fields: https://github.com/ashlrai/ashlr-md/blob/main/docs/local-ai.md#json-output
 
 `mdopener-mcp doctor --apply` without `--fix` exits 2 and writes nothing. Repair rules: https://github.com/ashlrai/ashlr-md/blob/main/docs/doctor-fix.md
@@ -95,6 +97,7 @@ echo '# Hello' | mdopen -
 | `-` | read Markdown from stdin (up to 16 MiB) and open it from a temp file |
 | `--` | end of flags, for a file whose name starts with a dash |
 | `--hook` | Claude Code PostToolUse hook; reads the hook JSON on stdin |
+| `--debug` | Include full stack traces on internal errors |
 | `--help`, `-h` / `--version`, `-V` | help or version |
 
 `mdopen` exits 0 when the running app accepted the file, or when the app was not running and the `mdopener://` URL was handed to the OS launcher (if the launcher is still running after 10 s, it prints a note and the open is not confirmed). It exits 1 on bad usage, a missing, directory or non-Markdown path (`.md`, `.markdown`, `.mdown`, `.mkd`, `.mdx`, no dotfiles), empty stdin for `-`, a failed launcher, or when the running app refused the file or did not answer within 6 s; stderr says which. `mdopen --hook` exits 0 and prints nothing (another argument with it is bad usage, exit 1); it opens only the Markdown file that a successful Write, Edit or MultiEdit names. Preferences, AI agents (MCP), Auto-open agent Markdown adds that hook to `~/.claude/settings.json`. Rules: https://github.com/ashlrai/ashlr-md/blob/main/docs/AGENTS.md#auto-open-hook
@@ -117,7 +120,7 @@ mdopener://open?path=/absolute/path/to/file.md&mode=edit
 1. `open_file` starts the app. `path` is required. `mode` is `read` or `edit`.
 2. `get_current_content` returns the open document. Error when none is open.
 3. `list_recent` lists recent files. The app must already be running.
-4. `request_review` blocks for a human verdict. Pass `path` or `content`, or a `review_id` to keep waiting.
+4. `request_review` waits for a human verdict by default. Pass `path` or `content`, or a `review_id` to keep waiting on a pending review after the default 50-second wait.
 5. `get_user_annotations` reads the latest verdict and task checkboxes. Works from disk when the app is closed.
 6. `edit_document` replaces one exact `find` with `replace`. `save` defaults to false.
 7. `search_vault` searches the watched folder and recents. When the app is closed, `vault` names a directory to search on disk instead.
@@ -126,7 +129,7 @@ mdopener://open?path=/absolute/path/to/file.md&mode=edit
 10. `get_conversation_context` reads a saved chat session. No app required.
 11. `save_conversation_message` appends one message to that session. No app required.
 12. `diff_documents` diffs two Markdown files on disk. No app required.
-13. `stream_edit` previews a find/replace as a diff.
+13. `stream_edit` previews a find/replace as a diff, or applies a unique match without saving with `preview: false`.
 14. `stream_edit_apply` applies a preview.
 15. `export_text` returns plain text with Markdown syntax stripped. With `path` it reads that file from disk, no app required.
 16. `export_metadata` returns headings, front matter, and wikilinks. With `path` it reads that file from disk, no app required.

@@ -17,7 +17,7 @@
 import type { Data, Parent, PhrasingContent } from "mdast";
 import { splitTextOnMatches } from "./remark-split-text";
 
-export type HighlightProperties = {
+type HighlightProperties = {
   className: string[];
 };
 

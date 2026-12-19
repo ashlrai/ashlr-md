@@ -62,7 +62,7 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
 };
 
 /** A single parsed finding. */
-export interface Finding {
+interface Finding {
   /** Canonical severity of the finding. */
   severity: Severity;
   /** Short title / lead text following the severity marker (may be empty). */
@@ -96,7 +96,7 @@ export interface ReviewSummary {
  * review. Two is enough to distinguish a real findings list from prose that
  * happens to use a severity word once, while still catching short reviews.
  */
-export const MIN_FINDINGS = 2;
+const MIN_FINDINGS = 2;
 
 /** Map of recognised severity words (lower-case) → canonical severity. */
 const SEVERITY_WORDS: Record<string, Severity> = {

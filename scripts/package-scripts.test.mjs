@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { delimiter, resolve } from 'node:path';
 import { test } from 'node:test';
-import { REPO_ROOT } from './test-kit.mjs';
+import { fixture, REPO_ROOT } from './test-kit.mjs';
 
 const root = REPO_ROOT;
 
@@ -42,4 +43,35 @@ test('every scripts/ file referenced by package.json exists', () => {
     }
   });
   assert.deepEqual(missing, [], `Missing script files:\n${missing.map(({ name, path }) => `  ${name}: ${path}`).join('\n')}`);
+});
+
+test('typecheck caches results and detects type errors after a source change', (t) => {
+  const { scripts } = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
+  const dir = fixture({
+    'package.json': JSON.stringify({ scripts: { typecheck: scripts.typecheck } }),
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: { strict: true, types: [], lib: ['ES2022'], skipLibCheck: true },
+      include: ['index.ts'],
+    }),
+    'index.ts': 'export const value: string = "ok";\n',
+  }, 'md-typecheck-', t);
+  const env = { ...process.env, PATH: `${resolve(root, 'node_modules/.bin')}${delimiter}${process.env.PATH}` };
+  const run = () => spawnSync('bun', ['run', 'typecheck'], { cwd: dir, env, encoding: 'utf8' });
+
+  const cold = run();
+  assert.equal(cold.status, 0, cold.stdout + cold.stderr);
+  assert.ok(statSync(resolve(dir, 'node_modules/.cache/tsc.tsbuildinfo')).isFile());
+
+  writeFileSync(resolve(dir, 'index.ts'), 'export const value: string = 42;\n');
+  const invalid = run();
+  assert.ok(invalid.status > 0, invalid.stdout + invalid.stderr);
+  assert.match(invalid.stdout + invalid.stderr, /TS2322/);
+
+  const cachedInvalid = run();
+  assert.ok(cachedInvalid.status > 0, cachedInvalid.stdout + cachedInvalid.stderr);
+  assert.match(cachedInvalid.stdout + cachedInvalid.stderr, /TS2322/);
+
+  writeFileSync(resolve(dir, 'index.ts'), 'export const value: string = "fixed";\n');
+  const repaired = run();
+  assert.equal(repaired.status, 0, repaired.stdout + repaired.stderr);
 });

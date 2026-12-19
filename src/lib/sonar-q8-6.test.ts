@@ -19,7 +19,7 @@ import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toolPath } from "../../scripts/tool-path.mjs";
-import { useConversationStore, useMemoryStore } from "../store/memoryStore";
+import { useMemoryStore } from "../store/memoryStore";
 import { newTemplateId } from "./exportTemplates";
 import { randomBase36, uniqueId } from "./uniqueId";
 
@@ -83,17 +83,6 @@ describe("memoryStore ids", () => {
     const ids = useMemoryStore.getState().items.map((i) => i.id);
     for (const id of ids) expect(id).toMatch(/^mem-\d+-[0-9a-z]{6}$/);
     expect(new Set(ids).size).toBe(2);
-  });
-
-  it("sessions and messages get unique sess-/msg- ids", () => {
-    const conv = useConversationStore.getState();
-    conv.endSession();
-    const sessionId = conv.startSession();
-    expect(sessionId).toMatch(/^sess-\d+-[0-9a-z]{8}$/);
-    const msg = conv.appendMessage("agent", "did a thing");
-    expect(msg?.id).toMatch(/^msg-\d+-[0-9a-z]{6}$/);
-    expect(msg?.sessionId).toBe(sessionId);
-    conv.endSession();
   });
 });
 

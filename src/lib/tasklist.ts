@@ -14,7 +14,7 @@
 import { markdownLines } from "./outline";
 
 /** A task checkbox on a line, from {@link taskMarks}. */
-export interface TaskMark {
+interface TaskMark {
   /** Whether the checkbox is checked (`[x]` or `[X]`). */
   checked: boolean;
   /** The text after the checkbox on its line, trimmed. */
