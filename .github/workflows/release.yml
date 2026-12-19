@@ -291,6 +291,15 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ matrix.rust-target }}-cargo-
 
+      # The cache above restores src-tauri/target, including bundle/ from the
+      # build that saved it. Left in place, older versions' installers and
+      # updater payloads are uploaded beside this build's, and assembly refuses
+      # the leg (v0.7.9: "expected exactly one windows-x86_64 updater asset,
+      # found 3"). Only compiled dependencies should come from the cache.
+      - name: Drop bundles restored from the build cache
+        shell: bash
+        run: rm -rf src-tauri/target/release/bundle src-tauri/target/*/release/bundle
+
       # ---- Linux system dependencies (Tauri 2 prerequisites) ---------------
       # Package list from https://v2.tauri.app/start/prerequisites/
 
