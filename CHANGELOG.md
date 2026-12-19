@@ -20,6 +20,10 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 - The verified release assembler recognizes the split `Linux full suite (JS)` and `Linux full suite (Rust)` jobs and the current macOS Clippy step in its full CI provenance checks. Historical native QA still accepts the old combined Linux job for older releases. ([#2445](https://github.com/ashlrai/ashlr-md/pull/2445))
 - The MCP server's protocol errors (unparseable JSON, an empty batch, a request missing `method`, a message that is too long or not UTF-8) now say what to send instead, with a one-line example request. The on-device model's startup failures in the AI sidebar (a missing helper, a crashed earlier request, Apple Intelligence off, macOS older than 26) now name the fix and offer another AI provider, in place of internal phrases such as "poisoned lock" and "sidecar has no stdin".
 
+### Changed
+
+- The window copies the open document to the agent server only when the document, its path or the recent files list changed. A save, the file watcher's echo of that save, a view mode or split change used to send the whole document again, and opening the activity drawer resent the folder list: in a typing and saving session on a 139 kB note, about a fifth of the pushes and bytes remain (101 pushes and 15.7 MB down to 21 and 3.2 MB).
+
 ### Tests
 
 - Extend mdlint autofix regressions for backslash hard breaks on CRLF lines, identical link syntax inside inline math, UTF-8 BOM preservation across repeated fixes, first-line images beside fenced examples, and image syntax quoted in descriptive alt text. ([#2441](https://github.com/ashlrai/ashlr-md/pull/2441), [#2442](https://github.com/ashlrai/ashlr-md/pull/2442), [#2443](https://github.com/ashlrai/ashlr-md/pull/2443), [#2444](https://github.com/ashlrai/ashlr-md/pull/2444), [#2446](https://github.com/ashlrai/ashlr-md/pull/2446))

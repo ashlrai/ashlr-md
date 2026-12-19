@@ -16,7 +16,8 @@
  * PUSH (frontend → Rust):
  *   Subscribes to documentStore + recentStore (→ `mcp_sync_state`, keeps
  *   `/content` and `/recent` fresh) and activityStore (→ `mcp_sync_vault`, keeps
- *   `/vault` and `/search` fresh). Both debounced 200 ms.
+ *   `/vault` and `/search` fresh). Both debounced 200 ms, and skipped when
+ *   what they would send is what was last sent.
  *
  * PULL (Rust → frontend):
  *   Listens for Tauri events emitted by the IPC server (or deep-link handler)
@@ -68,14 +69,29 @@ export function useMcpBridge(): void {
 
   useEffect(() => {
     // ── 1. Subscribe to store changes and push to Rust (debounced 200 ms) ──
+    // The stores change for many reasons the mirrors do not hold (a save's
+    // dirty flag and disk version, the view mode, the unseen badge), and each
+    // push copies the whole document across IPC and parses it on the main
+    // thread. Only the frontend writes the mirrors, so what was last pushed
+    // is what Rust holds: a push of the same values is skipped. A failed push
+    // forgets it, so the next change sends everything again.
+    let sentDoc: { path: string | null; content: string; recents: unknown } | null =
+      null;
     const syncNow = () => {
       const { path, content } = useDocumentStore.getState();
       const recents = useRecentStore.getState().recents;
-      void invoke("mcp_sync_state", {
-        path: path ?? null,
-        content,
-        recents,
-      }).catch((e) => {
+      const doc = { path: path ?? null, content, recents };
+      if (
+        sentDoc !== null &&
+        sentDoc.path === doc.path &&
+        sentDoc.content === doc.content &&
+        sentDoc.recents === doc.recents
+      ) {
+        return;
+      }
+      sentDoc = doc;
+      void invoke("mcp_sync_state", doc).catch((e) => {
+        if (sentDoc === doc) sentDoc = null;
         console.warn("[mcp bridge] mcp_sync_state failed:", e);
       });
     };
@@ -85,9 +101,13 @@ export function useMcpBridge(): void {
       syncTimer.current = setTimeout(syncNow, 200);
     };
 
+    let sentVault: unknown[] | null = null;
     const syncVaultNow = () => {
       const { watchedDir, files, truncated, scanCut, depthCut } =
         useActivityStore.getState();
+      const vault = [watchedDir ?? null, files, truncated, scanCut, depthCut === true];
+      if (sentVault?.every((v, i) => v === vault[i])) return;
+      sentVault = vault;
       void invoke("mcp_sync_vault", {
         watchedDir: watchedDir ?? null,
         files: files.map((f) => ({ path: f.path, name: f.name, dir: f.dir })),
@@ -100,6 +120,7 @@ export function useMcpBridge(): void {
         // agents can tell "too deep" from "too large".
         depthCut: depthCut === true,
       }).catch((e) => {
+        if (sentVault === vault) sentVault = null;
         console.warn("[mcp bridge] mcp_sync_vault failed:", e);
       });
     };
