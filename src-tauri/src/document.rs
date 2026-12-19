@@ -1,5 +1,6 @@
 //! Document file I/O: reading and (atomically) writing Markdown files.
 
+use crate::markdown_ext::{is_markdown, MD_EXTENSIONS};
 use serde::Serialize;
 use std::path::Path;
 
@@ -113,7 +114,12 @@ fn check_unchanged(target: &Path, expected: &str, shown: &str) -> Result<(), Str
         _ => {}
     }
     let now = crate::doc_read::read_document_following(target, crate::doc_read::MAX_DOCUMENT_BYTES)
-        .map_err(|e| format!("Could not save {shown}: could not check the file on disk ({e})"))?;
+        .map_err(|e| {
+            format!(
+                "Could not save {shown}: could not check the file on disk ({e}), so it was not \
+                 overwritten. Save again, or use Save As to keep this text elsewhere."
+            )
+        })?;
     if content_version(&now) != expected {
         return Err(format!(
             "Could not save {shown}: it changed on disk since it was last read, so it was \
@@ -132,7 +138,7 @@ fn check_unchanged(target: &Path, expected: &str, shown: &str) -> Result<(), Str
 pub fn read_markdown_file(path: String) -> Result<MarkdownFile, String> {
     let p = Path::new(&path);
     let content = crate::doc_read::read_document_following(p, crate::doc_read::MAX_DOCUMENT_BYTES)
-        .map_err(|e| format!("Could not read {path}: {e}"))?;
+        .map_err(|e| format!("Could not read {path}: {}", crate::doc_read::with_read_fix(&e)))?;
     let size = content.len() as u64;
     let file_name = p
         .file_name()
@@ -205,7 +211,7 @@ fn refuse_existing(target: &Path, shown: &str) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(format!(
             "Could not save {shown}: could not check whether a file is there again ({e}), so \
-             nothing was written"
+             nothing was written. Save again, or use Save As to keep this text elsewhere."
         )),
         Ok(_) => match crate::doc_read::read_document_following(
             target,
@@ -231,7 +237,10 @@ fn link_target(path: &Path) -> std::io::Result<std::path::PathBuf> {
         Ok(meta) if meta.file_type().is_symlink() => std::fs::canonicalize(path).map_err(|e| {
             std::io::Error::new(
                 e.kind(),
-                format!("it is a symbolic link to a file that cannot be found ({e})"),
+                format!(
+                    "it is a symbolic link to a file that cannot be found ({e}). Fix the link or \
+                     remove it, then save again"
+                ),
             )
         }),
         _ => Ok(path.to_path_buf()),
@@ -255,7 +264,11 @@ fn write_document(path: &str, content: String) -> Result<(), String> {
 /// DOCX or EPUB saved as `.obsidian/app.json` replaced the vault's settings.
 pub(crate) fn refuse_protected_write(path: &str) -> Result<(), String> {
     if path_targets_obsidian_dir(path) {
-        return Err("Refusing to write inside an Obsidian .obsidian/ config folder.".into());
+        return Err(
+            "Refusing to write inside an Obsidian .obsidian/ config folder. Obsidian owns it; \
+             save somewhere outside .obsidian/."
+                .into(),
+        );
     }
     Ok(())
 }
@@ -296,7 +309,8 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if keep.as_ref().is_some_and(std::fs::Permissions::readonly) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
-            "it is read-only (make it writable to save it)",
+            "it is read-only. Make it writable (in a terminal: `chmod u+w` and the file's path; on \
+             Windows, clear Read-only in its Properties), then save again",
         ));
     }
     let (tmp, mut file) = create_temp_sibling(path)?;
@@ -366,7 +380,8 @@ pub(crate) fn create_temp_sibling(
     }
     Err(std::io::Error::new(
         std::io::ErrorKind::AlreadyExists,
-        "could not create a temporary file next to it",
+        "could not create a temporary file next to it. Delete the leftover \
+         *.mdopener.tmp files beside it, then save again",
     ))
 }
 
@@ -384,7 +399,6 @@ pub fn filter_existing(paths: Vec<String>) -> Vec<String> {
 // Vault detection + wikilink resolution ([[target]] / ![[target]])
 // ---------------------------------------------------------------------------
 
-pub(crate) const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
 /// Cap the vault scan depth so resolution stays fast on big trees.
 const WIKILINK_MAX_DEPTH: usize = 12;
 /// Stop collecting candidates once we have this many — a safety valve on huge vaults.
@@ -591,14 +605,6 @@ fn canonical_string(p: &Path) -> Option<String> {
         .map(|c| c.to_string_lossy().into_owned())
 }
 
-/// Whether `path` has a Markdown extension ([`MD_EXTENSIONS`]), any case.
-pub(crate) fn is_markdown(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .map(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-        .unwrap_or(false)
-}
-
 /// Recursively collect files matching `wanted` (full file name when `full_name`,
 /// else Markdown-file stem), case-insensitively. Skips hidden dirs + build dirs.
 fn collect_matches(
@@ -714,8 +720,9 @@ pub fn read_image_data_url(path: String) -> Result<String, String> {
     // length of 0, so passed the size check) was read until memory ran out.
     // A file that grows past the cap while read is refused too.
     let bytes = crate::doc_read::read_bytes_following(p, MAX_IMAGE_BYTES)
-        .map_err(|e| format!("Cannot read {path}: {e}"))?
-        .ok_or("Image too large to embed (>25 MiB).")?;
+        .map_err(|e| format!("Cannot read {path}: {e}. Check that it exists and is a readable file, then try again"))?
+        .ok_or("Image too large to embed (>25 MiB). Shrink it below 25 MiB, or link it by path \
+             instead of embedding it.")?;
     Ok(format!("data:{mime};base64,{}", base64_encode(&bytes)))
 }
 
@@ -763,31 +770,36 @@ pub fn apply_file_patch(
     replace: String,
 ) -> Result<String, String> {
     if find.is_empty() {
-        return Err("`find` must not be empty.".into());
+        return Err(
+            "`find` must not be empty: copy the exact text to replace from the file, then \
+             apply again."
+                .into(),
+        );
     }
     let base = std::fs::canonicalize(&base_dir)
-        .map_err(|e| format!("Cannot resolve the document's folder: {e}"))?;
+        .map_err(|e| format!("Cannot resolve the document's folder: {e}. Check that it still exists, then apply again"))?;
 
     // Resolve the target relative to the doc's dir. `Path::join` lets an absolute
     // `target` replace `base` — which the confinement check below then rejects.
     let joined = base.join(&target);
     let parent = joined
         .parent()
-        .ok_or("The patch target has no parent directory.")?;
+        .ok_or("The patch target has no parent directory: the diff's target line must name a file inside the document's folder.")?;
     let canon_parent = std::fs::canonicalize(parent)
-        .map_err(|e| format!("Cannot resolve the patch target's folder: {e}"))?;
+        .map_err(|e| format!("Cannot resolve the patch target's folder: {e}. The folder the diff names does not exist; fix the target line, then apply again"))?;
 
     // Confinement: the (symlink-resolved) target dir must stay under base_dir.
     if !canon_parent.starts_with(&base) {
         return Err(
-            "Refusing to patch a file outside the document's own folder (the diff names a path that escapes it)."
+            "Refusing to patch a file outside the document's own folder (the diff names a path that escapes it). \
+             Fix the target line to name a file inside that folder, then apply again."
                 .into(),
         );
     }
 
     let file_name = joined
         .file_name()
-        .ok_or("The patch target has no file name.")?;
+        .ok_or("The patch target has no file name: the diff's target line must name a file inside the document's folder.")?;
     let resolved = canon_parent.join(file_name);
     // The file itself is judged after resolving symlinks too: a `notes.md`
     // link to `~/.ssh/id_rsa` was read through and its patched text written
@@ -809,21 +821,26 @@ pub fn apply_file_patch(
         .unwrap_or(true);
     if hidden {
         return Err(
-            "Refusing to patch a hidden file or a file in a hidden folder (such as .git/ or .env)."
+            "Refusing to patch a hidden file or a file in a hidden folder (such as .git/ or .env). \
+             Fix the target line to name a file that is not hidden, then apply again."
                 .into(),
         );
     }
     let resolved_str = resolved.to_string_lossy().into_owned();
 
     if path_targets_obsidian_dir(&resolved_str) {
-        return Err("Refusing to patch inside an Obsidian .obsidian/ config folder.".into());
+        return Err(
+            "Refusing to patch inside an Obsidian .obsidian/ config folder. Obsidian owns it; \
+             fix the target line to name a file outside it, then apply again."
+                .into(),
+        );
     }
 
     // A regular file of at most 16 MiB, opened without blocking: a FIFO
     // named by the diff hung the command, and any size was read whole.
     let content =
         crate::doc_read::read_document_following(&resolved, crate::doc_read::MAX_DOCUMENT_BYTES)
-            .map_err(|e| format!("Could not read {resolved_str}: {e}"))?;
+            .map_err(|e| format!("Could not read {resolved_str}: {}. Check that the file still exists and is readable, then apply again", e.trim_end_matches(['.', ' '])))?;
     let new_content = match content.matches(find.as_str()).count() {
         0 => return Err("Patch context not found in the target file. The file changed since the diff was made, or `find` does not match it character for character (whitespace included). Re-read the file and send a `find` copied from its current text.".into()),
         1 => content.replacen(find.as_str(), replace.as_str(), 1),
@@ -837,7 +854,8 @@ pub fn apply_file_patch(
 
 /// Why [`apply_file_patch`] refuses a target that is a link out of the folder.
 const LINKED_OUT_OF_FOLDER: &str =
-    "Refusing to patch a file outside the document's own folder (it is a link that points out of it).";
+    "Refusing to patch a file outside the document's own folder (it is a link that points out of it). \
+     Fix the target line to name a file inside that folder, then apply again.";
 
 /// Image extensions accepted for a pasted-image save (lower-cased, no dot).
 const PASTE_IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg"];
@@ -864,7 +882,7 @@ pub fn save_pasted_image(doc_path: String, bytes: Vec<u8>, ext: String) -> Resul
     let doc = Path::new(&doc_path);
     let base = doc
         .parent()
-        .ok_or("The open document has no parent directory.")?;
+        .ok_or("The open document has no parent directory. Save it inside a folder first, then paste again.")?;
     let (_, name) =
         write_pasted_image_under(base, "the document's own folder", "assets", &bytes, &ext)?;
     // Return the path RELATIVE to the document for insertion (forward slashes so
@@ -934,25 +952,29 @@ fn write_pasted_image_under(
     let ext = ext.trim().trim_start_matches('.').to_ascii_lowercase();
     if !PASTE_IMAGE_EXTS.contains(&ext.as_str()) {
         return Err(format!(
-            "Unsupported image type '{ext}'. Allowed: {}.",
+            "Unsupported image type '{ext}'. Allowed: {}. Convert it to one of these, then paste again.",
             PASTE_IMAGE_EXTS.join(", ")
         ));
     }
 
     // Canonicalize the root first so the `starts_with` checks below compare
     // symlink-resolved paths.
-    let base =
-        std::fs::canonicalize(base).map_err(|e| format!("Cannot resolve {root_label}: {e}"))?;
+    let base = std::fs::canonicalize(base).map_err(|e| {
+        format!("Cannot resolve {root_label}: {e}. Check that it exists, then paste again")
+    })?;
 
     // Ensure the subdir exists, then re-resolve it and confirm it stays under
     // base (a symlinked subdir can't redirect the write elsewhere).
     let sub_dir = base.join(subdir);
     std::fs::create_dir_all(&sub_dir)
-        .map_err(|e| format!("Could not create the {subdir} folder: {e}"))?;
-    let canon_sub = std::fs::canonicalize(&sub_dir)
-        .map_err(|e| format!("Cannot resolve the {subdir} folder: {e}"))?;
+        .map_err(|e| format!("Could not create the {subdir} folder: {e}. Check that {root_label} is writable, then paste again"))?;
+    let canon_sub = std::fs::canonicalize(&sub_dir).map_err(|e| {
+        format!(
+            "Cannot resolve the {subdir} folder: {e}. Check that it is usable, then paste again"
+        )
+    })?;
     if !canon_sub.starts_with(&base) {
-        return Err(format!("Refusing to write outside {root_label}."));
+        return Err(format!("Refusing to write outside {root_label}: the {subdir} folder is a symbolic link pointing elsewhere. Replace it with a real folder, then paste again."));
     }
 
     // Pick a non-colliding `pasted-<n>.<ext>` filename.
@@ -972,15 +994,15 @@ fn write_pasted_image_under(
     // Final confinement re-check on the resolved parent, mirroring apply_file_patch.
     let parent = target
         .parent()
-        .ok_or("The image target has no parent directory.")?;
+        .ok_or("The image target has no parent directory. Paste again.")?;
     let canon_parent = std::fs::canonicalize(parent)
-        .map_err(|e| format!("Cannot resolve the image target's folder: {e}"))?;
+        .map_err(|e| format!("Cannot resolve the image target's folder: {e}. Paste again"))?;
     if !canon_parent.starts_with(&base) {
-        return Err(format!("Refusing to write outside {root_label}."));
+        return Err(format!("Refusing to write outside {root_label}: the {subdir} folder is a symbolic link pointing elsewhere. Replace it with a real folder, then paste again."));
     }
 
     // Atomic write: temp sibling then rename, matching write_markdown_file.
-    write_atomic(&target, bytes).map_err(|e| format!("Could not save the image: {e}"))?;
+    write_atomic(&target, bytes).map_err(|e| format!("Could not save the image: {e}. Check free disk space and permissions, then paste again"))?;
     Ok((target, name))
 }
 
@@ -1388,6 +1410,7 @@ mod tests {
         let err = write_markdown_file(s(&dangling), "x".into(), None, None).unwrap_err();
         assert!(err.contains("symbolic link"), "{err}");
         assert!(err.contains("gone.md"), "{err}");
+        assert!(err.contains("Fix the link or remove it"), "{err}");
         assert!(std::fs::symlink_metadata(&dangling)
             .unwrap()
             .file_type()
@@ -1434,6 +1457,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A failed read or save says what to do next, not only what happened.
+    #[test]
+    fn read_and_save_failures_name_the_next_step() {
+        let root = make_tree();
+        let dir = root.join("folder.md");
+        std::fs::create_dir_all(&dir).unwrap();
+        let err = read_markdown_file(s(&dir)).err().expect("a folder is refused");
+        assert!(err.contains("it is not a regular file. Open a Markdown file"), "{err}");
+        let err = write_markdown_file(s(&dir), "t".into(), Some("v".into()), None).unwrap_err();
+        assert!(err.contains("Save As"), "{err}");
+        assert!(crate::doc_read::with_read_fix(crate::doc_read::CHANGED).contains("`ls -l`"));
+        assert_eq!(crate::doc_read::with_read_fix("boom"), "boom");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A read-only file was replaced by the rename, which needs only the
     /// folder to be writable.
     #[test]
@@ -1446,6 +1484,7 @@ mod tests {
         std::fs::set_permissions(&doc, perms).unwrap();
         let err = write_markdown_file(s(&doc), "new".into(), None, None).unwrap_err();
         assert!(err.contains("read-only"), "{err}");
+        assert!(err.contains("`chmod u+w`"), "{err}");
         assert_eq!(std::fs::read_to_string(&doc).unwrap(), "old");
         let err = crate::export::write_export_file(&s(&doc), b"PK").unwrap_err();
         assert!(err.contains("read-only"), "{err}");
@@ -1472,6 +1511,7 @@ mod tests {
         let target = cfg.join("app.json");
         let err = write_markdown_file(s(&target), "{}".into(), None, None).unwrap_err();
         assert!(err.contains(".obsidian"), "got: {err}");
+        assert!(err.contains("outside .obsidian/"), "got: {err}");
         assert!(!target.exists(), "must not have written the file");
     }
 
@@ -1491,6 +1531,21 @@ mod tests {
         std::fs::write(&img, "x").unwrap();
         let bad = read_image_data_url(s(&img)).unwrap_err();
         assert!(bad.contains(".png") && bad.contains("sips"), "{bad}");
+
+        // An image that is gone names what to check, and one over the cap
+        // names the limit and the alternative.
+        let gone = read_image_data_url(s(&notes.join("gone.png"))).unwrap_err();
+        assert!(gone.contains("readable file"), "{gone}");
+        let huge = notes.join("huge.png");
+        std::fs::File::create(&huge)
+            .unwrap()
+            .set_len(25 * 1024 * 1024 + 1)
+            .unwrap();
+        let big = read_image_data_url(s(&huge)).unwrap_err();
+        assert!(
+            big.contains("25 MiB") && big.contains("Shrink") && big.contains("link it"),
+            "{big}"
+        );
 
         let doc = notes.join("doc.md");
         let empty = save_pasted_image(s(&doc), Vec::new(), "png".into()).unwrap_err();
@@ -1531,6 +1586,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("outside"), "got: {err}");
+        assert!(err.contains("target line"), "got: {err}");
         assert_eq!(
             std::fs::read_to_string(root.join("secret.md")).unwrap(),
             "TOPSECRET"
@@ -1555,6 +1611,7 @@ mod tests {
             let err =
                 apply_file_patch(s(&root), target.into(), find.into(), "x".into()).unwrap_err();
             assert!(err.contains("hidden"), "{target}: {err}");
+            assert!(err.contains("target line"), "{target}: {err}");
         }
         assert_eq!(
             std::fs::read_to_string(root.join(".git").join("config")).unwrap(),
@@ -1575,6 +1632,7 @@ mod tests {
             let err = apply_file_patch(s(&root), "link.md".into(), "BEGIN".into(), "x".into())
                 .unwrap_err();
             assert!(err.contains("outside"), "{err}");
+            assert!(err.contains("target line"), "{err}");
             assert!(std::fs::symlink_metadata(&link)
                 .unwrap()
                 .file_type()
@@ -1603,6 +1661,71 @@ mod tests {
         .unwrap_err();
         // Either "outside" (if /etc resolves) or a resolve error — never a write.
         assert!(!err.is_empty());
+    }
+
+    /// Patch and paste failures used to stop at the cause ("The patch
+    /// target has no file name.", "Refusing to patch inside an Obsidian
+    /// .obsidian/ config folder."); each now names what to fix: the diff's
+    /// target line, or the folder the write is confined to.
+    #[test]
+    fn patch_and_paste_refusals_name_the_fix() {
+        let root = make_tree();
+        let base = root.join("notes");
+        std::fs::write(base.join("doc.md"), "hello").unwrap();
+
+        let err = apply_file_patch(s(&base), "doc.md".into(), "".into(), "x".into()).unwrap_err();
+        assert!(
+            err.contains("`find` must not be empty") && err.contains("exact text"),
+            "{err}"
+        );
+
+        // A `..` target has no file name of its own; `/` has no parent.
+        let err = apply_file_patch(s(&base), "..".into(), "a".into(), "x".into()).unwrap_err();
+        assert!(
+            err.contains("no file name") && err.contains("target line"),
+            "{err}"
+        );
+        // `/` joins over the base and has no parent (Unix; on Windows a
+        // root-relative join keeps the drive, so it is gated).
+        #[cfg(unix)]
+        {
+            let err = apply_file_patch(s(&base), "/".into(), "a".into(), "x".into()).unwrap_err();
+            assert!(
+                err.contains("no parent directory") && err.contains("target line"),
+                "{err}"
+            );
+        }
+
+        let err =
+            apply_file_patch(s(&base), "missing/x.md".into(), "a".into(), "x".into()).unwrap_err();
+        assert!(
+            err.contains("does not exist") && err.contains("target line"),
+            "{err}"
+        );
+
+        let gone = root.join("gone");
+        let err = apply_file_patch(s(&gone), "a.md".into(), "a".into(), "x".into()).unwrap_err();
+        assert!(err.contains("still exists"), "{err}");
+
+        // The document's own folder missing at paste time, and the confinement
+        // root missing under it, both name what to check.
+        let err = save_pasted_image("/".into(), b"x".to_vec(), "png".into()).unwrap_err();
+        assert!(err.contains("Save it inside a folder"), "{err}");
+        let err = write_pasted_image_under(&gone, "the folder", "assets", b"x", "png").unwrap_err();
+        assert!(err.contains("Check that it exists"), "{err}");
+
+        // A diff applied from inside a vault's .obsidian/ folder (the doc's
+        // own folder IS the config folder) hits the Obsidian refusal and its
+        // fix: name a file outside it.
+        let cfg = root.join(".obsidian");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(cfg.join("app.json"), "{}").unwrap();
+        let err = apply_file_patch(s(&cfg), "app.json".into(), "a".into(), "x".into()).unwrap_err();
+        assert!(
+            err.contains(".obsidian") && err.contains("target line"),
+            "{err}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1646,6 +1769,7 @@ mod tests {
         // An executable extension is not on the allowlist → refused, nothing written.
         let err = save_pasted_image(s(&doc), b"MZ".to_vec(), "exe".into()).unwrap_err();
         assert!(err.contains("Unsupported"), "got: {err}");
+        assert!(err.contains("Convert it"), "got: {err}");
         assert!(!root.join("assets").exists());
     }
 
@@ -1674,6 +1798,7 @@ mod tests {
         std::os::unix::fs::symlink(&outside, docdir.join("assets")).unwrap();
         let err = save_pasted_image(s(&doc), b"x".to_vec(), "png".into()).unwrap_err();
         assert!(err.contains("outside"), "got: {err}");
+        assert!(err.contains("symbolic link"), "got: {err}");
     }
 
     #[test]
@@ -1722,6 +1847,7 @@ mod tests {
         let err = write_pasted_image_under(&downloads, "Downloads", "mdopener-paste", b"x", "png")
             .unwrap_err();
         assert!(err.contains("outside Downloads"), "got: {err}");
+        assert!(err.contains("symbolic link"), "got: {err}");
         assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
     }
 

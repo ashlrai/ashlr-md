@@ -83,7 +83,7 @@ const protocols = strArrayConst("SUPPORTED_PROTOCOLS");
 const defaultProtocol = mcpLib.match(
   /pub const DEFAULT_PROTOCOL: &str = "([^"]+)"/,
 )?.[1];
-const mdopenCode = mdopenMain.split("#[cfg(test)]")[0];
+const mdopenCode = mdopenMain.split("#[cfg(test)]\nmod tests")[0];
 const mdopenLongFlags = [...new Set(all(/"(--[a-z]+)"/g, mdopenCode))];
 const mdopenShortFlags = [...new Set(all(/"(-[a-zA-Z])"/g, mdopenCode))];
 const mdopenHelp = mdopenCode.match(/const HELP: &str = "([^"]*)";/)?.[1] ?? "";

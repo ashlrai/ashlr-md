@@ -117,29 +117,10 @@ mod tests {
     use std::fs;
 
     /// Empty scratch directory with synthetic, non-executable fixture files.
-    struct Fixture(PathBuf);
+    use crate::test_stub::Scratch;
 
-    impl Fixture {
-        fn new(name: &str) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("md-sidecar-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).unwrap();
-            Fixture(dir)
-        }
-
-        fn file(&self, relative: &str) -> PathBuf {
-            let path = self.0.join(relative);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(&path, "synthetic fixture; never executable").unwrap();
-            path
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+    fn file(s: &Scratch, relative: &str) -> PathBuf {
+        s.file(relative, "synthetic fixture; never executable")
     }
 
     #[test]
@@ -160,10 +141,10 @@ mod tests {
     #[test]
     fn windows_install_layout_resolves_exe_beside_app() {
         // Windows installs put "./" resources in the install root with the app.
-        let fx = Fixture::new("win-install");
+        let fx = Scratch::new("win-install");
         let install = fx.0.join("Ashlr MD");
-        let mcp = fx.file("Ashlr MD/mdopener-mcp.exe");
-        fx.file("Ashlr MD/md-opener.exe");
+        let mcp = file(&fx, "Ashlr MD/mdopener-mcp.exe");
+        file(&fx, "Ashlr MD/md-opener.exe");
 
         let exe_name = file_name_for("mdopener-mcp", ".exe");
         assert_eq!(
@@ -178,11 +159,11 @@ mod tests {
 
     #[test]
     fn resource_dir_is_searched_when_not_beside_executable() {
-        let fx = Fixture::new("resources");
+        let fx = Scratch::new("resources");
         let exe_dir = fx.0.join("Ashlr MD.app/Contents/MacOS");
         fs::create_dir_all(&exe_dir).unwrap();
         let resources = fx.0.join("Ashlr MD.app/Contents/Resources");
-        let mcp = fx.file("Ashlr MD.app/Contents/Resources/mdopener-mcp");
+        let mcp = file(&fx, "Ashlr MD.app/Contents/Resources/mdopener-mcp");
 
         assert_eq!(
             resolve_file("mdopener-mcp", &exe_dir, Some(&resources)).unwrap(),
@@ -192,9 +173,9 @@ mod tests {
 
     #[test]
     fn executable_dir_wins_over_resource_dir() {
-        let fx = Fixture::new("order");
-        let beside = fx.file("app/mdopener-mcp.exe");
-        fx.file("res/mdopener-mcp.exe");
+        let fx = Scratch::new("order");
+        let beside = file(&fx, "app/mdopener-mcp.exe");
+        file(&fx, "res/mdopener-mcp.exe");
 
         let found = resolve_file(
             "mdopener-mcp.exe",
@@ -207,10 +188,10 @@ mod tests {
 
     #[test]
     fn local_release_build_is_found_from_a_debug_executable() {
-        let fx = Fixture::new("dev");
+        let fx = Scratch::new("dev");
         let exe_dir = fx.0.join("src-tauri/target/debug");
         fs::create_dir_all(&exe_dir).unwrap();
-        let release = fx.file("src-tauri/target/release/mdopener-mcp.exe");
+        let release = file(&fx, "src-tauri/target/release/mdopener-mcp.exe");
 
         assert_eq!(
             resolve_file("mdopener-mcp.exe", &exe_dir, None).unwrap(),
@@ -220,7 +201,7 @@ mod tests {
 
     #[test]
     fn missing_binary_lists_suffixed_candidates() {
-        let fx = Fixture::new("missing");
+        let fx = Scratch::new("missing");
         let err = resolve_file(
             "mdopener-mcp.exe",
             &fx.0.join("app"),

@@ -67,11 +67,27 @@ pub(crate) fn checked_metadata(path: &Path) -> std::io::Result<std::fs::Metadata
 // The refusals both processes word the same, so the window and an agent read
 // the same reason. (Each used to carry its own copy, and they differed by a
 // word: "not a regular file" vs "it is not a regular file".)
-const SWAPPED_FOR_LINK: &str =
+pub(crate) const SWAPPED_FOR_LINK: &str =
     "it is a symbolic link (it was replaced by one after it was checked)";
-const CHANGED: &str = "it changed after it was checked (a link or another file took its place), \
+pub(crate) const CHANGED: &str = "it changed after it was checked (a link or another file took its place), \
                      so it was not read";
-const NOT_REGULAR: &str = "it is not a regular file";
+pub(crate) const NOT_REGULAR: &str = "it is not a regular file";
+
+/// The read failure `said` as the window shows a failed read: the three refusals above say what
+/// happened but not what to do, so they gain the next step (the agent-facing
+/// text stays as it was, since tests and tools match it). Any other error is
+/// shown as it is.
+#[allow(dead_code)] // the app shows it; mdopener-mcp includes this file too
+pub(crate) fn with_read_fix(said: &str) -> String {
+    let fix = match said {
+        NOT_REGULAR => "Open a Markdown file, not a folder, pipe or device",
+        SWAPPED_FOR_LINK | CHANGED => {
+            "Open it again; if it keeps happening, run `ls -l` on its path to see what took its place"
+        }
+        _ => return said.to_string(),
+    };
+    format!("{said}. {fix}")
+}
 
 /// The refusal for a path that is not a regular file (a FIFO, a device, a
 /// socket, a directory): [`NOT_REGULAR`] as `InvalidInput`.
@@ -317,21 +333,7 @@ mod tests {
 
     /// A scratch directory per test, removed on drop (tests run in
     /// parallel).
-    struct Scratch(std::path::PathBuf);
-    impl Scratch {
-        fn new(name: &str) -> Self {
-            let p = std::env::temp_dir()
-                .join(format!("mdopener-docread-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&p);
-            std::fs::create_dir_all(&p).unwrap();
-            Scratch(p)
-        }
-    }
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::test_stub::Scratch;
 
     /// A checked document reads back exactly what was written, byte order
     /// mark included: the Markdown scanners drop it, not the read.

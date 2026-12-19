@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
-import { errorText } from "../../../lib/errorText";
+import { clipboardError, errorText } from "../../../lib/errorText";
+import { toast } from "../../../store/toastStore";
 import { CheckIcon, CopyIcon, SpinnerIcon } from "../icons";
 
 /** Tracks whether the "Copy" button for the MCP command has been clicked. */
@@ -75,8 +76,8 @@ export function McpSection() {
       await navigator.clipboard.writeText(mcpCmd);
       setCopyStatus("copied");
       setTimeout(() => setCopyStatus("idle"), 2000);
-    } catch {
-      // Clipboard unavailable in some sandbox configs — fail silently.
+    } catch (e) {
+      toast.error(clipboardError(e));
     }
   }
 

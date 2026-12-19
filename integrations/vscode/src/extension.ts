@@ -55,9 +55,12 @@ async function openInAshlr(mode?: OpenMode): Promise<void> {
     mode ?? (config.get<boolean>("openInEditMode") ? "edit" : undefined);
   const deepLink = buildDeepLink(absolutePath, openMode);
 
-  // Primary path: the mdopener:// deep link.
+  // Primary path: the mdopener:// deep link, passed as a string. VS Code
+  // opens a string as it is, but re-encodes a `Uri` with `encodeURI`, which
+  // leaves `&` and `#` bare: `Q&A.md` arrived as `path=/…/Q`, and since the
+  // link still "opened", the CLI fallback never ran.
   try {
-    const opened = await vscode.env.openExternal(vscode.Uri.parse(deepLink));
+    const opened = await vscode.env.openExternal(deepLink as unknown as vscode.Uri);
     if (opened) {
       return;
     }

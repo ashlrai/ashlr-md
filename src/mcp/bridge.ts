@@ -39,7 +39,7 @@
  *   - conversation.ts: open, present
  *
  * This file is responsible only for:
- *   1. PUSH sync subscriptions (documentStore → Rust, vault → Rust, session → Rust)
+ *   1. PUSH sync subscriptions (documentStore → Rust, vault → Rust)
  *   2. Wiring all handler Promises into the unlisteners array and cleanup
  */
 
@@ -48,7 +48,6 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import { MAX_FILES, useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
-import { useConversationStore } from "../store/memoryStore";
 import { useRecentStore } from "../store/recentStore";
 // ── Handler modules ───────────────────────────────────────────────────────────
 import { handleOpen, handlePresent } from "./handlers/conversation";
@@ -61,42 +60,34 @@ import {
 import { handleExportPayload } from "./handlers/export";
 import { handleRequestReview } from "./handlers/review";
 
-// ── Session persistence helpers (exported for use in MCP tools / tests) ────────
-
-/**
- * Persist the current session's message log to the Rust layer, which writes it
- * atomically to `~/.mdopener/sessions/{sessionId}.json`.
- *
- * Non-fatal: a failure logs a warning but never throws so the app keeps running.
- */
-export async function persistSession(sessionId: string): Promise<void> {
-  const { messages } = useConversationStore.getState();
-  const sessionMessages = messages.filter((m) => m.sessionId === sessionId);
-  await invoke("mcp_persist_session", {
-    sessionId,
-    messages: sessionMessages,
-  }).catch((e) => {
-    console.warn("[mcp bridge] mcp_persist_session failed:", e);
-  });
-}
-
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
 export function useMcpBridge(): void {
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const vaultTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const sessionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     // ── 1. Subscribe to store changes and push to Rust (debounced 200 ms) ──
+    // The Rust mirror is written only by this push, so a push that would
+    // repeat the last one is skipped. Every documentStore change (view mode,
+    // dirty flag, tabs) used to re-send the whole document.
+    let sent: { path: string | null; content: string; recents: unknown } | null = null;
     const syncNow = () => {
       const { path, content } = useDocumentStore.getState();
       const recents = useRecentStore.getState().recents;
-      void invoke("mcp_sync_state", {
-        path: path ?? null,
-        content,
-        recents,
-      }).catch((e) => {
+      if (
+        sent &&
+        sent.path === (path ?? null) &&
+        sent.content === content &&
+        sent.recents === recents
+      ) {
+        return;
+      }
+      const push = { path: path ?? null, content, recents };
+      sent = push;
+      void invoke("mcp_sync_state", push).catch((e) => {
+        // Not delivered: let the next change try again.
+        if (sent === push) sent = null;
         console.warn("[mcp bridge] mcp_sync_state failed:", e);
       });
     };
@@ -130,35 +121,9 @@ export function useMcpBridge(): void {
       vaultTimer.current = setTimeout(syncVaultNow, 200);
     };
 
-    // The session a pending write belongs to. It is captured when the write is
-    // scheduled, not read when the timer fires: the timer used to re-read
-    // currentSessionId, so a message appended just before endSession() or a
-    // switch to another session was never written to disk.
-    let pendingSessionId: string | null = null;
-    const flushSessionSync = () => {
-      if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
-      sessionTimer.current = null;
-      const sid = pendingSessionId;
-      pendingSessionId = null;
-      if (sid) void persistSession(sid);
-    };
-
-    const scheduleSessionSync = () => {
-      const { currentSessionId } = useConversationStore.getState();
-      // The session ended or changed: write the one that was pending now.
-      if (pendingSessionId !== null && pendingSessionId !== currentSessionId) {
-        flushSessionSync();
-      }
-      if (!currentSessionId) return;
-      if (sessionTimer.current !== null) clearTimeout(sessionTimer.current);
-      pendingSessionId = currentSessionId;
-      sessionTimer.current = setTimeout(flushSessionSync, 500);
-    };
-
     const unsubDoc = useDocumentStore.subscribe(scheduleSync);
     const unsubRecent = useRecentStore.subscribe(scheduleSync);
     const unsubActivity = useActivityStore.subscribe(scheduleVaultSync);
-    const unsubConversation = useConversationStore.subscribe(scheduleSessionSync);
 
     syncNow();
     syncVaultNow();
@@ -199,11 +164,8 @@ export function useMcpBridge(): void {
       unsubDoc();
       unsubRecent();
       unsubActivity();
-      unsubConversation();
       if (syncTimer.current !== null) clearTimeout(syncTimer.current);
       if (vaultTimer.current !== null) clearTimeout(vaultTimer.current);
-      // Write a session log still waiting on its debounce instead of dropping it.
-      flushSessionSync();
       for (const fn of live) fn();
     };
   }, []); // Mount once — stores are singletons, no deps needed.

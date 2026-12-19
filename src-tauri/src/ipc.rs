@@ -41,22 +41,6 @@ use std::sync::mpsc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-// ── Session persistence types ──────────────────────────────────────────────────
-
-/// A single conversation message mirrored from the frontend for disk persistence.
-#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
-pub struct SessionMessage {
-    pub id: String,
-    #[serde(rename = "sessionId")]
-    pub session_id: String,
-    pub role: String,
-    pub content: String,
-    #[serde(rename = "citedDocs", default)]
-    pub cited_docs: Vec<String>,
-    #[serde(rename = "timestampMs")]
-    pub timestamp_ms: u64,
-}
-
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tiny_http::{Method, Request, Response, Server};
@@ -528,250 +512,6 @@ pub fn mcp_stream_edit_apply_result(
     }
 }
 
-// ── Session persistence commands ──────────────────────────────────────────────
-
-// Session files live in `~/.mdopener/sessions/<session_id>.json`, named by
-// `crate::mdopener_dir::session_file_name` — the same injective mapping
-// mdopener-mcp uses (both processes read and write the same files, so the
-// mapping is defined once there, in the file the server shares). Older
-// history under the legacy name (`crate::mdopener_dir::
-// legacy_session_file_name`) is still read.
-
-/// A session file: mdopener-mcp's `{"messages":[…]}`, or the bare array
-/// earlier app builds wrote.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum SessionFile {
-    Log { messages: Vec<SessionMessage> },
-    Bare(Vec<SessionMessage>),
-}
-
-#[derive(Serialize)]
-struct SessionFileOut<'a> {
-    messages: &'a [SessionMessage],
-}
-
-/// Messages per session kept on disk, and the largest session file the app
-/// reads or writes — the values are shared with mdopener-mcp
-/// (`crate::mdopener_dir`), which owns them.
-const MAX_SESSION_MESSAGES: usize = crate::mdopener_dir::MAX_MESSAGES_PER_SESSION;
-const MAX_SESSION_FILE_BYTES: u64 = crate::mdopener_dir::MAX_SESSION_FILE_BYTES;
-
-fn parse_session_file(path: &std::path::Path) -> Result<Vec<SessionMessage>, String> {
-    use std::io::Read as _;
-    let meta = std::fs::metadata(path).ok().filter(|m| m.is_file());
-    let Some(meta) = meta else {
-        return Err(format!(
-            "{} is not a regular file, so it was not read as a session; check the session id, \
-             or move that path aside to start the session afresh.",
-            path.display()
-        ));
-    };
-    let too_large = |len: u64| {
-        format!(
-            "Session file {} is {:.1} MiB, more than the {} MiB a session file may be, so \
-             it was not read; move it aside to start the session afresh.",
-            path.display(),
-            len as f64 / (1024.0 * 1024.0),
-            MAX_SESSION_FILE_BYTES / (1024 * 1024)
-        )
-    };
-    if meta.len() > MAX_SESSION_FILE_BYTES {
-        return Err(too_large(meta.len()));
-    }
-    let mut text = String::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(MAX_SESSION_FILE_BYTES + 1).read_to_string(&mut text))
-        .map_err(|e| {
-            format!(
-                "Cannot read {}: {e}. Check that the file is readable and valid UTF-8 \
-                 (`ls -l` shows its permissions), or move it aside to start the session afresh.",
-                path.display()
-            )
-        })?;
-    // It grew while it was read.
-    if text.len() as u64 > MAX_SESSION_FILE_BYTES {
-        return Err(too_large(text.len() as u64));
-    }
-    match serde_json::from_str::<SessionFile>(&text) {
-        Ok(SessionFile::Log { messages } | SessionFile::Bare(messages)) => Ok(messages),
-        Err(e) => Err(format!(
-            "{} is not a session file: {e}. Move it aside to start the session afresh, or \
-             restore it from a backup.",
-            path.display()
-        )),
-    }
-}
-
-/// `session_id`'s messages on disk, and whether its file also holds another
-/// session's messages (ids that differ only in case share a file on a
-/// case-insensitive file system). With no file of its own yet, the legacy
-/// file is read instead, keeping only this id's messages.
-fn load_own_session(
-    dir: &std::path::Path,
-    session_id: &str,
-) -> Result<(Vec<SessionMessage>, bool), String> {
-    let own = |mut messages: Vec<SessionMessage>| {
-        let before = messages.len();
-        messages.retain(|m| m.session_id == session_id);
-        let foreign = messages.len() != before;
-        (messages, foreign)
-    };
-    let name = crate::mdopener_dir::session_file_name(session_id);
-    let path = dir.join(&name);
-    if path.exists() {
-        return parse_session_file(&path).map(own);
-    }
-    let legacy = crate::mdopener_dir::legacy_session_file_name(session_id);
-    if legacy != name {
-        if let Ok(messages) = parse_session_file(&dir.join(legacy)) {
-            return Ok((own(messages).0, false));
-        }
-    }
-    Ok((vec![], false))
-}
-
-/// The next step shared by every failure to use `~/.mdopener/sessions`
-/// (mdopener-mcp words its own the same way).
-const SESSIONS_DIR_FIX: &str =
-    "Check that ~/.mdopener/sessions is writable and the disk has space (`ls -ld ~/.mdopener/sessions`).";
-
-/// Hold the sessions directory's lock file while reading and rewriting a
-/// session, so the app and mdopener-mcp (which takes the same lock) never
-/// write back a stale copy over each other's appends.
-fn lock_sessions_dir(dir: &std::path::Path) -> Result<std::fs::File, String> {
-    // Owner-only, as mdopener-mcp makes it (shared `create_private_dir`):
-    // session files hold the agent's actions and the human's verdicts. The
-    // window created the directory `0755` and its files `0644`, so persisting
-    // a session from the app undid the server's `0700`/`0600`.
-    crate::private_fs::create_private_dir(dir).map_err(|e| match e {
-        crate::private_fs::PrivateDirError::Create(e) => {
-            format!("Cannot create the sessions folder: {e}. {SESSIONS_DIR_FIX}")
-        }
-        crate::private_fs::PrivateDirError::Permissions(e) => {
-            format!("Cannot make the sessions folder private: {e}. {SESSIONS_DIR_FIX}")
-        }
-    })?;
-    let lock = crate::private_fs::open_lock_file(dir)
-        .map_err(|e| format!("Cannot open the sessions lock: {e}. {SESSIONS_DIR_FIX}"))?;
-    lock.lock()
-        .map_err(|e| format!("Cannot lock the sessions folder: {e}. {SESSIONS_DIR_FIX}"))?;
-    Ok(lock)
-}
-
-/// Merge `messages` into `session_id`'s file in `dir` and return the merged
-/// log. Messages already on disk (some saved by mdopener-mcp, which the
-/// window never sees) are kept; new ones are added by id, in timestamp order,
-/// keeping the newest [`MAX_SESSION_MESSAGES`]. A file that cannot be parsed
-/// or that holds another id's messages is left untouched and is an error.
-fn write_session_file(
-    dir: &std::path::Path,
-    session_id: &str,
-    messages: &[SessionMessage],
-) -> Result<Vec<SessionMessage>, String> {
-    let _lock = lock_sessions_dir(dir)?;
-    let (mut merged, foreign) = load_own_session(dir, session_id)?;
-    let name = crate::mdopener_dir::session_file_name(session_id);
-    if foreign {
-        return Err(format!(
-            "Session file {} also holds another session's messages; not overwriting it.",
-            dir.join(&name).display()
-        ));
-    }
-    let mut seen: std::collections::HashSet<String> = merged.iter().map(|m| m.id.clone()).collect();
-    for m in messages {
-        if m.session_id == session_id && seen.insert(m.id.clone()) {
-            merged.push(cited_once(m));
-        }
-    }
-    merged.sort_by_key(|m| m.timestamp_ms);
-    if merged.len() > MAX_SESSION_MESSAGES {
-        let excess = merged.len() - MAX_SESSION_MESSAGES;
-        merged.drain(..excess);
-    }
-
-    let json = fit_session_json(&mut merged)?;
-    // Write a temp file and rename it over the target, so a reader never sees
-    // a torn file.
-    let target = dir.join(&name);
-    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
-    crate::private_fs::write_private_file(&tmp, json.as_bytes())
-        .map_err(|e| format!("Could not save the conversation: {e}. {SESSIONS_DIR_FIX}"))?;
-    std::fs::rename(&tmp, &target).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("Could not save the conversation: {e}. {SESSIONS_DIR_FIX}")
-    })?;
-    Ok(merged)
-}
-
-/// `m` with each cited path once, in the order first given, as mdopener-mcp
-/// saves a message: a path the window cited twice used to be written twice.
-fn cited_once(m: &SessionMessage) -> SessionMessage {
-    let mut seen = std::collections::HashSet::new();
-    SessionMessage {
-        cited_docs: m
-            .cited_docs
-            .iter()
-            .filter(|d| seen.insert(d.as_str()))
-            .cloned()
-            .collect(),
-        ..m.clone()
-    }
-}
-
-/// Serialise `merged` as a session file, dropping its oldest messages until
-/// it fits in [`MAX_SESSION_FILE_BYTES`] (as mdopener-mcp does), so the file
-/// written is one [`parse_session_file`] will read back. An error when even
-/// the newest message alone is too large.
-fn fit_session_json(merged: &mut Vec<SessionMessage>) -> Result<String, String> {
-    loop {
-        let json = serde_json::to_string_pretty(&SessionFileOut { messages: merged })
-            .map_err(|e| {
-                format!("Could not encode the conversation as JSON: {e}. It was not saved; send the message again.")
-            })?;
-        let len = json.len() as u64;
-        if len <= MAX_SESSION_FILE_BYTES {
-            return Ok(json);
-        }
-        if merged.len() <= 1 {
-            return Err(format!(
-                "The message is too large: the session file would be {:.1} MiB, more than \
-                 the {} MiB a session file may be.",
-                len as f64 / (1024.0 * 1024.0),
-                MAX_SESSION_FILE_BYTES / (1024 * 1024)
-            ));
-        }
-        // Drop about the share that is over, at least one, never the newest.
-        let n = merged.len() as u64;
-        let excess = len - MAX_SESSION_FILE_BYTES;
-        let cut = (excess.saturating_mul(n).div_ceil(len) as usize).clamp(1, merged.len() - 1);
-        merged.drain(..cut);
-    }
-}
-
-/// Called by the frontend to persist a session's message log to
-/// `~/.mdopener/sessions/`, in the file and format mdopener-mcp uses for the
-/// same session (see [`crate::mdopener_dir::session_file_name`]). Messages
-/// the MCP server saved are kept (see [`write_session_file`]), and the write
-/// is atomic. Without a home directory there is nowhere to persist to, and
-/// the call does nothing.
-#[tauri::command]
-pub fn mcp_persist_session(
-    session_id: String,
-    messages: Vec<SessionMessage>,
-) -> Result<(), String> {
-    if session_id.trim().is_empty() {
-        return Err(
-            "`session_id` must not be empty; pass the session id the agent was started with."
-                .into(),
-        );
-    }
-    if let Some(dir) = crate::mdopener_dir::sessions_dir() {
-        write_session_file(&dir, &session_id, &messages)?;
-    }
-    Ok(())
-}
-
 // ── IPC port file helpers ─────────────────────────────────────────────────────
 // The port and token paths are shared `crate::mdopener_dir` functions: the
 // MCP binary reads the same two files the app writes.
@@ -1025,8 +765,9 @@ impl std::fmt::Display for PathRefusal {
         match self {
             Self::NotMarkdown(abs) => write!(
                 f,
-                "Refusing to open '{abs}': agents can open only Markdown documents (.md, \
-                 .markdown, .mdown, .mkd, .mdx) that are not dotfiles."
+                "Refusing to open '{abs}': agents can open only Markdown documents (.{}) \
+                 that are not dotfiles.",
+                crate::markdown_ext::MD_EXTENSIONS.join(", .")
             ),
             Self::Missing(abs) => write!(f, "Cannot open '{abs}': the file does not exist."),
         }
@@ -1044,7 +785,7 @@ pub(crate) fn checked_agent_document(
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| raw.to_string());
     let p = std::path::Path::new(&abs);
-    let markdown = crate::document::is_markdown(p);
+    let markdown = crate::markdown_ext::is_markdown(p);
     let hidden = p
         .file_name()
         .and_then(|n| n.to_str())
@@ -1375,6 +1116,16 @@ fn export_refusal(format: &str, open: Option<&str>) -> Option<String> {
 
 // ── Review handlers ───────────────────────────────────────────────────────────
 
+/// The 400s/409 a review call gets for a missing or taken `reviewId` name
+/// the field and what to pass: the bare "reviewId is required" /
+/// "reviewId already exists" said the rule but not the next step.
+const REVIEW_ID_REQUIRED: &str =
+    "reviewId is required: pass a non-empty `reviewId` in the JSON body";
+const REVIEW_ID_TAKEN: &str =
+    "reviewId already exists: pick a unique `reviewId`, or poll the existing one";
+const REVIEW_ID_QUERY_REQUIRED: &str =
+    "id query param required: pass `?id=<reviewId>` of the review to poll";
+
 fn handle_review_post(mut req: Request, app: &AppHandle) {
     #[derive(Deserialize)]
     struct Body {
@@ -1390,7 +1141,7 @@ fn handle_review_post(mut req: Request, app: &AppHandle) {
         Err((code, e)) => return send_error(req, code, &e),
     };
     if body.review_id.is_empty() {
-        return send_error(req, 400, "reviewId is required");
+        return send_error(req, 400, REVIEW_ID_REQUIRED);
     }
     let timeout_ms = match review_timeout(body.timeout_ms) {
         Ok(t) => t,
@@ -1405,7 +1156,7 @@ fn handle_review_post(mut req: Request, app: &AppHandle) {
         let state = app.state::<ReviewState>();
         let mut map = state.0.lock_recover();
         if map.contains_key(&body.review_id) {
-            return send_error(req, 409, "reviewId already exists");
+            return send_error(req, 409, REVIEW_ID_TAKEN);
         }
         let now = now_ms();
         prune_reviews(&mut map, now);
@@ -1563,7 +1314,7 @@ fn handle_review_result(req: Request, query: &str, app: &AppHandle) {
     };
     let id = id.as_str();
     if id.is_empty() {
-        return send_error(req, 400, "id query param required");
+        return send_error(req, 400, REVIEW_ID_QUERY_REQUIRED);
     }
     // Clone the record out before responding so the mutex isn't held across the
     // blocking socket write in send_json (which would stall set_review_verdict
@@ -1641,14 +1392,11 @@ fn annotation_tasks(
             // The bare "{e}." (an OS's own words) never said what to do
             // about it; a known code gets its fix, a message doc_read made
             // keeps its own wording (raw_os_error is None for it).
-            let why = match crate::os_hint::fix_for_error(
-                &e,
-                cfg!(target_os = "macos"),
-                cfg!(windows),
-            ) {
-                Some(f) => format!("{e}. {f}"),
-                None => format!("{e}."),
-            };
+            let why =
+                match crate::os_hint::fix_for_error(&e, cfg!(target_os = "macos"), cfg!(windows)) {
+                    Some(f) => format!("{e}. {f}"),
+                    None => format!("{e}."),
+                };
             (
                 vec![],
                 Some(format!("The tasks of {} were not read: {why}", doc.path)),
@@ -2565,27 +2313,13 @@ fn read_json_from<T: serde::de::DeserializeOwned>(
 #[cfg(test)]
 mod tests {
     use super::{
-        add_unread, annotation_tasks, app_export_path, parse_tasks,
-        review_timeout, same_path, search_body, searchable_documents, stream_edit_apply_refusal,
-        stream_edit_refusal, InflightEdit, StreamEditApplyOutcome, StreamEditPreviewOutcome,
-        EDIT_SLOTS, EXPORT_SLOTS, MAX_INFLIGHT_EDITS, SEARCH_UNREAD_LISTED,
+        add_unread, annotation_tasks, app_export_path, parse_tasks, review_timeout, same_path,
+        search_body, searchable_documents, stream_edit_apply_refusal, stream_edit_refusal,
+        InflightEdit, StreamEditApplyOutcome, StreamEditPreviewOutcome, EDIT_SLOTS, EXPORT_SLOTS,
+        MAX_INFLIGHT_EDITS, REVIEW_ID_QUERY_REQUIRED, REVIEW_ID_REQUIRED, REVIEW_ID_TAKEN,
+        SEARCH_UNREAD_LISTED,
     };
     use std::sync::atomic::Ordering;
-
-    /// A sessions folder that cannot be used says what failed and the exact
-    /// command to look at it, not the bare OS error.
-    #[test]
-    fn unusable_sessions_dir_names_the_fix() {
-        let tmp = std::env::temp_dir().join(format!("mdo-sess-err-{}", std::process::id()));
-        std::fs::create_dir_all(&tmp).unwrap();
-        // A file where the folder should be.
-        let blocker = tmp.join("sessions");
-        std::fs::write(&blocker, b"x").unwrap();
-        let err = super::lock_sessions_dir(&blocker).unwrap_err();
-        let _ = std::fs::remove_dir_all(&tmp);
-        assert!(err.starts_with("Cannot "), "{err}");
-        assert!(err.contains("`ls -ld ~/.mdopener/sessions`"), "{err}");
-    }
 
     /// A refused stream edit answered `{ ok: false, error }` and dropped the
     /// window's `matchCount`. It is carried beside them; the error is as it was.
@@ -2992,23 +2726,6 @@ mod tests {
         assert!(tasks.is_empty());
         let note = note.expect("a note saying why the tasks were not read");
         assert!(note.contains("more than the 16 MiB"), "{note}");
-    }
-
-    // ── Session files shared with mdopener-mcp ───────────────────────────────
-
-    use super::{
-        fit_session_json, load_own_session, parse_session_file, write_session_file, SessionMessage,
-        MAX_SESSION_FILE_BYTES,
-    };
-    use crate::mdopener_dir::session_file_name;
-
-    /// Read `session_id`'s messages from `dir` (empty when it has none), as
-    /// mdopener-mcp does when it loads a session the window wrote.
-    fn read_session_file(
-        dir: &std::path::Path,
-        session_id: &str,
-    ) -> Result<Vec<SessionMessage>, String> {
-        load_own_session(dir, session_id).map(|(messages, _)| messages)
     }
 
     // ── Paths an agent may open, present or send for review ─────────────────
@@ -3615,6 +3332,18 @@ mod tests {
         assert!(map.contains_key(&format!("d{}", MAX_REVIEWS as u64 + 9)));
     }
 
+    /// The review endpoints' 400s/409 used to stop at the field name
+    /// ("reviewId is required"): each now names what to pass instead.
+    #[test]
+    fn review_field_errors_name_what_to_pass() {
+        assert!(REVIEW_ID_REQUIRED.contains("reviewId is required"));
+        assert!(REVIEW_ID_REQUIRED.contains("non-empty `reviewId`"));
+        assert!(REVIEW_ID_TAKEN.contains("reviewId already exists"));
+        assert!(REVIEW_ID_TAKEN.contains("poll the existing one"));
+        assert!(REVIEW_ID_QUERY_REQUIRED.contains("id query param required"));
+        assert!(REVIEW_ID_QUERY_REQUIRED.contains("?id="));
+    }
+
     /// mdopener-mcp percent-encodes the review id it polls with, so a resumed
     /// `review_id` with a space or `&` must be decoded to find its review.
     #[test]
@@ -3840,43 +3569,7 @@ mod tests {
     }
 
     /// A scratch directory removed on drop (the app crate has no tempfile).
-    struct Scratch(std::path::PathBuf);
-    impl Scratch {
-        fn new(tag: &str) -> Self {
-            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            let n = N.fetch_add(1, Ordering::Relaxed);
-            let p =
-                std::env::temp_dir().join(format!("ipc-sessions-{tag}-{}-{n}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&p);
-            std::fs::create_dir_all(&p).unwrap();
-            Scratch(p)
-        }
-    }
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn msg(id: &str, session: &str, ts: u64) -> SessionMessage {
-        SessionMessage {
-            id: id.into(),
-            session_id: session.into(),
-            role: "agent".into(),
-            content: format!("{id} content"),
-            cited_docs: vec![],
-            timestamp_ms: ts,
-        }
-    }
-
-    fn ids(msgs: &[SessionMessage]) -> Vec<&str> {
-        msgs.iter().map(|m| m.id.as_str()).collect()
-    }
-
-    /// What mdopener-mcp writes for one message (its `SessionLog`).
-    fn mcp_file(messages: &[SessionMessage]) -> String {
-        serde_json::to_string_pretty(&serde_json::json!({ "messages": messages })).unwrap()
-    }
+    use crate::test_stub::Scratch;
 
     /// An unknown route answered the plain text `Not Found`, unlike every
     /// other error, which is a JSON `{"error": ...}` body.
@@ -3997,8 +3690,8 @@ mod tests {
         assert_eq!(listed, found);
     }
 
-    /// Bodies and session files the app refuses say what to send or do next,
-    /// not only what the parser saw.
+    /// Bodies the app refuses say what to send or do next, not only what the
+    /// parser saw.
     #[test]
     fn refusals_say_what_to_do_next() {
         let (status, msg) = super::read_json_from::<serde_json::Value>("{ nope".as_bytes(), 64)
@@ -4019,183 +3712,11 @@ mod tests {
             "{msg}"
         );
 
-        let d = Scratch::new("refusals");
-        let bad = d.0.join("bad.json");
-        std::fs::write(&bad, "not json").unwrap();
-        let err = parse_session_file(&bad).err().unwrap();
-        assert!(
-            err.contains("is not a session file") && err.contains("Move it aside"),
-            "{err}"
-        );
-        let err = parse_session_file(&d.0).err().unwrap();
-        assert!(
-            err.contains("is not a regular file") && err.contains("check the session id"),
-            "{err}"
-        );
-
         let down = super::ipc_start_failed("Could not start the IPC server: in use");
         assert!(
             down.contains("Agents (MCP) and `mdopen` cannot reach Ashlr MD")
                 && down.contains("quit and reopen"),
             "{down}"
-        );
-    }
-
-    /// The app read a session file whole however large it was. Past 16 MiB
-    /// it is now refused before reading, saying how large it is, and a
-    /// write over it is refused rather than replacing it.
-    #[test]
-    fn a_session_file_past_the_cap_is_not_read() {
-        let d = Scratch::new("huge");
-        let path = d.0.join(session_file_name("s1"));
-        std::fs::File::create(&path)
-            .unwrap()
-            .set_len(MAX_SESSION_FILE_BYTES + 1)
-            .unwrap();
-        let err = parse_session_file(&path).err().expect("refused");
-        assert!(err.contains("more than the 16 MiB"), "{err}");
-        let err = read_session_file(&d.0, "s1").err().expect("refused");
-        assert!(err.contains("more than the 16 MiB"), "{err}");
-        let err = write_session_file(&d.0, "s1", &[msg("m1", "s1", 1)])
-            .err()
-            .expect("refused");
-        assert!(err.contains("more than the 16 MiB"), "{err}");
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().len(),
-            MAX_SESSION_FILE_BYTES + 1,
-            "left untouched"
-        );
-    }
-
-    /// A log too large for the cap drops its oldest messages when written,
-    /// so the file the app writes is one it can read back.
-    #[test]
-    fn a_session_written_past_the_cap_keeps_its_newest_messages() {
-        let d = Scratch::new("fit");
-        let big = |id: &str, ts: u64| SessionMessage {
-            content: "x".repeat(6 * 1024 * 1024),
-            ..msg(id, "s1", ts)
-        };
-        let kept =
-            write_session_file(&d.0, "s1", &[big("a", 1), big("b", 2), big("c", 3)]).unwrap();
-        assert_eq!(ids(&kept), ["b", "c"]);
-        let path = d.0.join(session_file_name("s1"));
-        assert!(std::fs::metadata(&path).unwrap().len() <= MAX_SESSION_FILE_BYTES);
-        assert_eq!(ids(&read_session_file(&d.0, "s1").unwrap()), ["b", "c"]);
-        let err = fit_session_json(&mut vec![SessionMessage {
-            content: "x".repeat(17 * 1024 * 1024),
-            ..msg("z", "s1", 9)
-        }])
-        .unwrap_err();
-        assert!(err.contains("too large"), "{err}");
-    }
-
-    /// Persisting from the window used to leave the session file `0644` in a
-    /// `0755` directory (mdopener-mcp makes them `0700`/`0600`), so any local
-    /// user could read the conversation once the app had saved it.
-    #[cfg(unix)]
-    #[test]
-    fn persisted_session_files_are_private() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let d = Scratch::new("private");
-        std::fs::set_permissions(&d.0, std::fs::Permissions::from_mode(0o755)).unwrap();
-        write_session_file(&d.0, "s1", &[msg("m1", "s1", 1)]).unwrap();
-        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&d.0), 0o700, "sessions dir");
-        assert_eq!(mode(&d.0.join("s1.json")), 0o600, "session file");
-    }
-
-    #[test]
-    fn session_ids_that_used_to_collide_get_their_own_files() {
-        let d = Scratch::new("collide");
-        write_session_file(&d.0, "a.b", &[msg("m1", "a.b", 1)]).unwrap();
-        write_session_file(&d.0, "a_b", &[msg("m2", "a_b", 2)]).unwrap();
-        assert_eq!(ids(&read_session_file(&d.0, "a.b").unwrap()), ["m1"]);
-        assert_eq!(ids(&read_session_file(&d.0, "a_b").unwrap()), ["m2"]);
-        // The same names mdopener-mcp uses (`session_file_path`).
-        assert!(d.0.join("a%2Eb.json").is_file());
-        assert!(d.0.join("a_b.json").is_file());
-    }
-
-    #[test]
-    fn reads_the_session_file_mdopener_mcp_wrote() {
-        let d = Scratch::new("read-mcp");
-        std::fs::write(d.0.join("a%2Eb.json"), mcp_file(&[msg("m1", "a.b", 1)])).unwrap();
-        assert_eq!(ids(&read_session_file(&d.0, "a.b").unwrap()), ["m1"]);
-    }
-
-    /// The window's session writer kept a path cited twice in one message
-    /// twice, while mdopener-mcp saves it once. It is now saved once, in the
-    /// order first given.
-    #[test]
-    fn a_path_cited_twice_in_one_message_is_saved_once() {
-        let d = Scratch::new("cited");
-        let cited = |id: &str, ts: u64, docs: &[&str]| SessionMessage {
-            cited_docs: docs.iter().map(|s| s.to_string()).collect(),
-            ..msg(id, "s1", ts)
-        };
-        let docs = ["/b.md", "/a.md", "/b.md", "/a.md", "/c.md"];
-        let kept = write_session_file(&d.0, "s1", &[cited("m1", 1, &docs)]).unwrap();
-        assert_eq!(kept[0].cited_docs, ["/b.md", "/a.md", "/c.md"]);
-        let read = read_session_file(&d.0, "s1").unwrap();
-        assert_eq!(read[0].cited_docs, ["/b.md", "/a.md", "/c.md"]);
-    }
-
-    #[test]
-    fn writes_the_format_mdopener_mcp_reads() {
-        let d = Scratch::new("write-mcp");
-        write_session_file(&d.0, "s1", &[msg("m1", "s1", 1)]).unwrap();
-        let v: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(d.0.join("s1.json")).unwrap()).unwrap();
-        assert_eq!(v["messages"][0]["id"], "m1");
-        assert_eq!(v["messages"][0]["sessionId"], "s1");
-    }
-
-    #[test]
-    fn persisting_keeps_messages_the_mcp_server_appended() {
-        let d = Scratch::new("merge");
-        // The agent saved m1 through mdopener-mcp; the window only knows m2.
-        std::fs::write(d.0.join("s1.json"), mcp_file(&[msg("m1", "s1", 1)])).unwrap();
-        let written = write_session_file(&d.0, "s1", &[msg("m2", "s1", 2)]).unwrap();
-        assert_eq!(ids(&written), ["m1", "m2"]);
-        assert_eq!(ids(&read_session_file(&d.0, "s1").unwrap()), ["m1", "m2"]);
-        // Re-persisting the same messages adds no duplicates.
-        let again = write_session_file(&d.0, "s1", &[msg("m1", "s1", 1), msg("m2", "s1", 2)]);
-        assert_eq!(ids(&again.unwrap()), ["m1", "m2"]);
-    }
-
-    #[test]
-    fn history_under_the_legacy_name_is_read_without_other_ids() {
-        let d = Scratch::new("legacy");
-        // Earlier builds (app: a bare array) wrote both ids to `a_b.json`.
-        let legacy = serde_json::to_string(&[msg("m1", "a.b", 1), msg("m2", "a_b", 2)]).unwrap();
-        std::fs::write(d.0.join("a_b.json"), legacy).unwrap();
-        assert_eq!(ids(&read_session_file(&d.0, "a.b").unwrap()), ["m1"]);
-        assert_eq!(ids(&read_session_file(&d.0, "a_b").unwrap()), ["m2"]);
-        // The next write moves `a.b` to its own file; the legacy file stays.
-        write_session_file(&d.0, "a.b", &[msg("m3", "a.b", 3)]).unwrap();
-        assert_eq!(ids(&read_session_file(&d.0, "a.b").unwrap()), ["m1", "m3"]);
-        assert_eq!(ids(&read_session_file(&d.0, "a_b").unwrap()), ["m2"]);
-    }
-
-    #[test]
-    fn a_file_shared_with_another_id_or_unreadable_is_not_overwritten() {
-        let d = Scratch::new("refuse");
-        // A case-insensitive file system folds `Plan` and `plan` together.
-        let shared = mcp_file(&[msg("m1", "plan", 1)]);
-        std::fs::write(d.0.join("Plan.json"), &shared).unwrap();
-        assert!(read_session_file(&d.0, "Plan").unwrap().is_empty());
-        assert!(write_session_file(&d.0, "Plan", &[msg("m2", "Plan", 2)]).is_err());
-        assert_eq!(
-            std::fs::read_to_string(d.0.join("Plan.json")).unwrap(),
-            shared
-        );
-
-        std::fs::write(d.0.join("s1.json"), "{ torn").unwrap();
-        assert!(write_session_file(&d.0, "s1", &[msg("m2", "s1", 2)]).is_err());
-        assert_eq!(
-            std::fs::read_to_string(d.0.join("s1.json")).unwrap(),
-            "{ torn"
         );
     }
 }

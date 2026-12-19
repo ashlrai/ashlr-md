@@ -84,12 +84,13 @@ The CLI path is configurable via the **`ashlr-md.cliPath`** setting (default
 cd integrations/vscode
 npm install
 npm run compile     # tsc → out/extension.js
-npm test            # compile, then run the helper tests with node:test
+npm test            # compile, then run the tests with node:test
 ```
 
 `npm test` runs `src/*.test.ts` (the pure helpers in `src/links.ts`: which
-files Ashlr MD opens and the deep link; and the `mdopen` fallback in
-`src/cli.ts`) under Node's built-in `node:test`
+files Ashlr MD opens and the deep link; the `mdopen` fallback in
+`src/cli.ts`; and the two commands in `src/extension.ts`, against a stand-in
+for the `vscode` module) under Node's built-in `node:test`
 runner, with no test dependencies; the tests are left out of the `.vsix`.
 
 Or with Bun:

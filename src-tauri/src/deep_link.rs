@@ -673,12 +673,7 @@ mod tests {
     }
 
     /// A scratch directory removed on drop.
-    struct Scratch(std::path::PathBuf);
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::test_stub::Scratch;
 
     fn query(p: &std::path::Path) -> String {
         format!("path={}", urlencoding::encode(&p.to_string_lossy()))
@@ -688,8 +683,7 @@ mod tests {
     /// open whatever path it named, for agents to read through `/content`.
     #[test]
     fn links_open_only_markdown_documents() {
-        let d = Scratch(std::env::temp_dir().join(format!("deep-link-{}", std::process::id())));
-        std::fs::create_dir_all(&d.0).unwrap();
+        let d = Scratch::new("deep-link");
         let md = d.0.join("notes.md");
         std::fs::write(&md, "# hi").unwrap();
         let canon = std::fs::canonicalize(&md).unwrap();

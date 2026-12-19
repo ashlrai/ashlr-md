@@ -65,11 +65,15 @@ function mathText(el: Element): string {
   return (tex?.textContent ?? el.textContent ?? "").trim();
 }
 
-/** A link in Slack's form, `<url|text>`, or `<url>` when the text is the URL. */
+/**
+ * A link in Slack's form, `<url|text>`, or `<url>` when the text is the URL.
+ * `text` is already escaped, so a bare URL with a `&` in it is compared in
+ * that form; it was written twice (`<url|url>`).
+ */
 function link(href: string, text: string): string {
   const url = href.replace(/[<>|]/g, encodeURIComponent);
   const label = text.trim();
-  return label === "" || label === href
+  return label === "" || label === escapeText(href)
     ? `<${url}>`
     : `<${url}|${label.replace(/\|/g, "/")}>`;
 }
@@ -172,8 +176,11 @@ function block(el: Element, depth: number): string[] {
     case "H4":
     case "H5":
     case "H6": {
-      const text = paragraph(inline(el));
-      return text ? [wrap(text.replace(/\*/g, ""), "*")] : [];
+      // Bold inside a bold line would end it early, so its marks go. A
+      // heading left with no text is no block (it was an empty one, which
+      // put a second blank line between its neighbours).
+      const text = paragraph(inline(el)).replace(/\*/g, "").trim();
+      return text ? [`*${text}*`] : [];
     }
     case "HR":
       return ["----"];

@@ -338,9 +338,50 @@ async fn send_ollama_chat_gated(
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         let body = redact::error_body(&text, &redact::url_secrets(base));
-        return Err(format!("Ollama error {status}: {body}"));
+        return Err(ollama_http_error(status, &body));
     }
     Ok(resp)
+}
+
+/// The next step for a failed `/api/chat` status. The raw body alone
+/// ("Ollama error 404: {"error":"model \"x\" not found"}") named nothing to
+/// do; each status now appends the fix. The `Ollama error {status}:` prefix
+/// stays so the frontend's error mapper still recognises it.
+fn ollama_http_error(status: reqwest::StatusCode, body: &str) -> String {
+    let fix = match status.as_u16() {
+        404 => match ollama_missing_model(body) {
+            Some(model) => format!(
+                "the model is not pulled; run `ollama pull {model}`, then send again"
+            ),
+            None => "check that OLLAMA_HOST points at your Ollama (the reply did not name a model)".to_string(),
+        },
+        400 => "the request was refused (often a prompt over the model's context limit); select less text, then send again".to_string(),
+        401 | 403 => "Ollama refused the request; check that OLLAMA_HOST points at your Ollama".to_string(),
+        500..=599 => "Ollama failed to run the model; run `ollama run` on it to see why, or restart it with `ollama serve`".to_string(),
+        _ => "check that Ollama is running (`ollama serve`) and OLLAMA_HOST points at it, then send again".to_string(),
+    };
+    format!("Ollama error {status}: {body}. {fix}")
+}
+
+/// The model Ollama named as missing in `{"error":"model \"NAME\" not
+/// found"}` (the inner quotes arrive backslash-escaped). Only a plausible
+/// model name is echoed into the fix; anything else falls back to the
+/// generic message above.
+fn ollama_missing_model(body: &str) -> Option<String> {
+    // `model \"` is 8 bytes: the word, a space, a backslash, the open quote.
+    let start = body.find("model \\\"")? + 8;
+    let end = body[start..].find("\\\"")? + start;
+    let name = &body[start..end];
+    if !name.is_empty()
+        && name.len() <= 128
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '-'))
+    {
+        Some(name.to_string())
+    } else {
+        None
+    }
 }
 
 /// POST a messages request to Anthropic at `base` with `api_key` and return
@@ -383,9 +424,25 @@ async fn send_anthropic_unless_offline(
         let mut secrets = redact::url_secrets(base);
         secrets.push(api_key.to_string());
         let body = redact::error_body(&text, &secrets);
-        return Err(format!("Anthropic error {status}: {body}"));
+        return Err(anthropic_http_error(status, &body));
     }
     Ok(resp)
+}
+
+/// The next step for a failed `/v1/messages` status. The raw body alone
+/// ("Anthropic error 401: {...}") named nothing to do; each status now
+/// appends the fix. The `Anthropic error {status}:` prefix stays so the
+/// frontend's error mapper still recognises it.
+fn anthropic_http_error(status: reqwest::StatusCode, body: &str) -> String {
+    let fix = match status.as_u16() {
+        401 | 403 => "the API key was rejected; replace it in Settings > AI > Anthropic".to_string(),
+        404 => "the model name was not found; check the model configured for Anthropic in Settings > AI".to_string(),
+        429 => "the key is rate limited; wait a moment, then send again".to_string(),
+        529 => "Anthropic is overloaded; wait a moment, then send again".to_string(),
+        500..=599 => "Anthropic had a server error; wait a moment, then send again".to_string(),
+        _ => "send the message again; if it keeps failing, check the Anthropic settings in Settings > AI".to_string(),
+    };
+    format!("Anthropic error {status}: {body}. {fix}")
 }
 
 /// Remove the first complete line from a streamed response's bytes and
@@ -477,6 +534,13 @@ async fn stream_ollama(
 // localInference (OpenAI-compatible SSE, no key)
 // ---------------------------------------------------------------------------
 
+/// Said when `~/.ashlr/config.json` has no `localInference` block. The
+/// "localInference is not configured" prefix stays for the frontend's error
+/// mapper; the sentence after names the command that writes the block.
+const LOCAL_INFERENCE_UNCONFIGURED: &str =
+    "localInference is not configured in ~/.ashlr/config.json. \
+     Run `mdopener-mcp setup --local` to add it, or pick another provider in the AI sidebar.";
+
 /// Stream from the `localInference` server. The config is re-read and
 /// re-validated here, so an invalid or remote-without-opt-in block never
 /// sends a request. The model comes from the config (default qwen3.8:27b),
@@ -486,8 +550,7 @@ async fn stream_local_inference(
     messages: Vec<Msg>,
     request_id: String,
 ) -> Result<(), String> {
-    let cfg = local_inference::load()?
-        .ok_or_else(|| "localInference is not configured in ~/.ashlr/config.json".to_string())?;
+    let cfg = local_inference::load()?.ok_or_else(|| LOCAL_INFERENCE_UNCONFIGURED.to_string())?;
     let client = local_inference::local_client_for(&cfg.base_url)?;
     let body = serde_json::json!({ "model": cfg.model, "messages": messages, "stream": true });
     let resp = local_inference::send_chat(&client, &cfg.base_url, &body).await?;
@@ -698,8 +761,9 @@ async fn stream_anthropic(
 #[cfg(test)]
 mod tests {
     use super::{
-        anthropic_request_error, anthropic_stream_error, ollama_request_error, stream_read_error,
-        take_line, OLLAMA_UNREACHABLE,
+        anthropic_http_error, anthropic_request_error, anthropic_stream_error, ollama_http_error,
+        ollama_missing_model, ollama_request_error, stream_read_error, take_line,
+        LOCAL_INFERENCE_UNCONFIGURED, OLLAMA_UNREACHABLE,
     };
 
     /// Transport failures used to stop at the bare reqwest text ("error
@@ -739,6 +803,66 @@ mod tests {
         );
         assert!(s.contains("dropped mid-answer"), "{s}");
         assert!(s.contains("send the message again"), "{s}");
+    }
+
+    /// A provider's HTTP status used to reach the user as the raw body
+    /// alone ("Ollama error 404: {"error":"model \"x\" not found"}"):
+    /// each status now appends the fix, and a missing model names the pull
+    /// command, while the "Provider error NNN:" prefix the frontend matches
+    /// on is unchanged.
+    #[test]
+    fn http_status_errors_keep_their_prefix_and_name_the_fix() {
+        let missing = ollama_http_error(
+            reqwest::StatusCode::NOT_FOUND,
+            r#"{"error":"model \"llama3.2\" not found"}"#,
+        );
+        assert!(missing.starts_with("Ollama error 404"), "{missing}");
+        assert!(missing.contains("ollama pull llama3.2"), "{missing}");
+
+        let no_model = ollama_http_error(reqwest::StatusCode::NOT_FOUND, r#"{"error":"weird"}"#);
+        assert!(no_model.contains("OLLAMA_HOST"), "{no_model}");
+
+        let refused = ollama_http_error(reqwest::StatusCode::BAD_REQUEST, "{}");
+        assert!(refused.contains("select less text"), "{refused}");
+
+        let auth = anthropic_http_error(reqwest::StatusCode::UNAUTHORIZED, "{}");
+        assert!(auth.starts_with("Anthropic error 401"), "{auth}");
+        assert!(
+            auth.contains("API key") && auth.contains("Settings"),
+            "{auth}"
+        );
+
+        let limited = anthropic_http_error(reqwest::StatusCode::TOO_MANY_REQUESTS, "{}");
+        assert!(limited.contains("rate limited"), "{limited}");
+
+        let busy = anthropic_http_error(reqwest::StatusCode::from_u16(529).unwrap(), "{}");
+        assert!(busy.contains("overloaded"), "{busy}");
+    }
+
+    /// Only a plausible model name is echoed into the `ollama pull` fix: a
+    /// body without the marker, or a name with markup, gets the generic fix.
+    #[test]
+    fn a_missing_ollama_model_is_named_only_when_plausible() {
+        assert_eq!(
+            ollama_missing_model(r#"{"error":"model \"qwen3:8b\" not found"}"#).as_deref(),
+            Some("qwen3:8b")
+        );
+        assert_eq!(
+            ollama_missing_model(r#"{"error":"no model detected"}"#),
+            None
+        );
+        assert_eq!(ollama_missing_model(r#"model \"<b>x</b>\""#), None);
+        assert_eq!(ollama_missing_model("model \\\""), None);
+    }
+
+    /// An unconfigured `localInference` block used to stop at the file it
+    /// lives in; the message now names the setup command, keeping the
+    /// prefix the frontend matches on.
+    #[test]
+    fn an_unconfigured_local_inference_names_the_setup_command() {
+        assert!(LOCAL_INFERENCE_UNCONFIGURED.starts_with("localInference is not configured"));
+        assert!(LOCAL_INFERENCE_UNCONFIGURED.contains("mdopener-mcp setup --local"));
+        assert!(LOCAL_INFERENCE_UNCONFIGURED.contains("another provider"));
     }
 
     /// An SSE `error` event used to reach the user as raw JSON

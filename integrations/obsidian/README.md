@@ -41,8 +41,8 @@ picks it up instantly via its registered URL scheme.
 
 ## Build
 
-Needs [Bun](https://bun.sh) and Node.js 22.6 or later (the tests run under
-Node with `--experimental-strip-types`).
+Needs [Bun](https://bun.sh) and Node.js 22.15 or later (the tests run under
+Node with `--experimental-strip-types` and `module.registerHooks`).
 
 ```bash
 cd integrations/obsidian
@@ -50,7 +50,7 @@ bun install --frozen-lockfile
 bun run build      # produces main.js (minified, CJS)
 # or for watch/dev mode:
 bun run dev
-bun run test       # the pure helpers in links.ts, under node:test
+bun run test       # links.ts and the plugin in main.ts, under node:test
 bun run typecheck  # tsc --noEmit
 ```
 
@@ -110,6 +110,7 @@ plugin toolchain.  Source entry point: `main.ts`.
 ```
 integrations/obsidian/
 ├── main.ts           ← plugin source
+├── main.test.ts      ← node:test suite for main.ts, with a stand-in for `obsidian`
 ├── links.ts          ← pure helpers and strings (tested by links.test.ts)
 ├── links.test.ts     ← node:test suite for links.ts
 ├── styles.css        ← minimal CSS (Obsidian design tokens)

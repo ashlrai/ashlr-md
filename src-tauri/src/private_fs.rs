@@ -101,6 +101,8 @@ pub fn create_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// `.lock()` while it reads and rewrites a file in `dir`, so the app and
 /// mdopener-mcp — which take the same lock — never write a stale copy over
 /// each other's appends.
+// mdopener-mcp locks the sessions dir it owns; the app never writes sessions.
+#[allow(dead_code)]
 pub fn open_lock_file(dir: &Path) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new()
         .create(true)
@@ -112,23 +114,8 @@ pub fn open_lock_file(dir: &Path) -> std::io::Result<std::fs::File> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
-    struct Scratch(PathBuf);
-    impl Scratch {
-        fn new(name: &str) -> Self {
-            let p = std::env::temp_dir()
-                .join(format!("mdopener-privatefs-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&p);
-            std::fs::create_dir_all(&p).unwrap();
-            Scratch(p)
-        }
-    }
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::test_stub::Scratch;
 
     #[cfg(unix)]
     #[test]

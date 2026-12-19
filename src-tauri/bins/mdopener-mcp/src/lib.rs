@@ -11,8 +11,19 @@ pub mod handshake;
 mod closest;
 #[path = "../../../src/launch.rs"]
 pub mod launch;
+// The `~` expansion mdopener_dir delegates to, and the Markdown extension
+// checks path-taking tools apply (shared with the app and mdopen).
+#[path = "../../../src/expand_home.rs"]
+mod expand_home;
+#[path = "../../../src/markdown_ext.rs"]
+pub mod markdown_ext;
 pub mod local_inference_probe;
 pub mod offline;
+// The test helpers (Scratch, the HTTP stub) the shared files' tests use.
+#[cfg(test)]
+#[path = "../../../src/test_stub.rs"]
+#[allow(dead_code)]
+mod test_stub;
 
 // ── JSON-RPC types ────────────────────────────────────────────────────────────
 
@@ -167,7 +178,15 @@ pub fn dispatch(req: Request, ipc: &dyn IpcClient) -> Option<Response> {
             }
         }
 
-        other => Response::err(id, -32601, format!("Method not found: {other}")),
+        other => Response::err(
+            id,
+            -32601,
+            format!(
+                "Method not found: {other}. This server answers initialize, ping, tools/list, \
+                 tools/call, resources/list, resources/templates/list, resources/read, \
+                 prompts/list and prompts/get; `tools/list` shows what each tool takes."
+            ),
+        ),
     };
     Some(response)
 }
@@ -1686,7 +1705,8 @@ const RETIRED_ARGUMENTS: &[(&str, &str)] = &[("export", "theme")];
 /// - a value outside the declared `enum`, at the top level or in a field of an
 ///   array element (`ops[0].type`), with the allowed values listed.
 ///
-/// - a `required` argument that is missing, as "`name` is required" (the first
+/// - a `required` argument that is missing, as "`name` is required by `tool`: add
+///   it to `arguments`, e.g. {"name": ...}" (the first
 ///   missing one in the schema's `required` order), and a call that gives none
 ///   of the alternatives of the schema's `anyOf` of `required` lists. A tool
 ///   used to check its own required arguments only once it reached them, so
@@ -1770,7 +1790,7 @@ pub fn check_tool_arguments(def: &ToolDef, args: &Value) -> Result<(), String> {
         if let (Some(min), Some(items)) = (prop["minItems"].as_u64(), value.as_array()) {
             if (items.len() as u64) < min {
                 return Err(if min == 1 {
-                    format!("`{key}` must not be empty")
+                    empty_msg(key)
                 } else {
                     format!(
                         "`{key}` must have at least {min} items, got {}",
@@ -1826,7 +1846,18 @@ pub fn check_tool_arguments(def: &ToolDef, args: &Value) -> Result<(), String> {
         .into_iter()
         .find(|n| !present(n))
     {
-        return Err(format!("`{missing}` is required"));
+        let example = match def.input_schema["properties"][missing.as_str()]["type"].as_str() {
+            Some("string") => "\"...\"",
+            Some("boolean") => "true",
+            Some("integer" | "number") => "1",
+            Some("array") => "[]",
+            Some("object") => "{}",
+            _ => "...",
+        };
+        return Err(format!(
+            "`{missing}` is required by `{tool}`: add it to `arguments`, e.g. {{\"{missing}\": {example}}}. \
+             `tools/list` shows every argument of every tool."
+        ));
     }
     if let Some(alternatives) = def.input_schema["anyOf"].as_array() {
         let lists: Vec<Vec<String>> = alternatives.iter().map(required_names).collect();
@@ -1846,10 +1877,27 @@ pub fn check_tool_arguments(def: &ToolDef, args: &Value) -> Result<(), String> {
                 }
                 _ => names.join(""),
             };
-            return Err(format!("`{tool}` needs one of {shown}"));
+            return Err(format!(
+                "`{tool}` needs one of {shown}: add one of them to `arguments`. \
+                 `tools/list` shows what each argument means."
+            ));
         }
     }
     Ok(())
+}
+
+/// "`name` is required" for a tool that checks its own argument (a direct
+/// call skips [`check_tool_arguments`]), with the fix the validator gives.
+fn required_msg(name: &str) -> String {
+    format!(
+        "`{name}` is required: add it to `arguments`, e.g. {{\"{name}\": ...}}. \
+         `tools/list` shows every argument of every tool."
+    )
+}
+
+/// "`name` must not be empty" with what to pass instead.
+fn empty_msg(name: &str) -> String {
+    format!("`{name}` must not be empty: pass a value with some text in it (a list needs at least one item)")
 }
 
 /// Check one element of an array argument whose `items` schema declares
@@ -2105,7 +2153,14 @@ pub fn tool_open_file_with(
 ) -> Response {
     let raw_path = match non_blank_str(args, "path") {
         Ok(Some(p)) => p.to_string(),
-        Ok(None) => return Response::err(id, -32602, "`path` is required"),
+        Ok(None) => {
+            return Response::err(
+                id,
+                -32602,
+                "`path` is required: pass the Markdown file to open, e.g. \
+                 {\"path\": \"/abs/notes.md\"}",
+            )
+        }
         Err(e) => return Response::err(id, -32602, e),
     };
 
@@ -2168,7 +2223,11 @@ pub fn tool_open_file_with(
     // the launcher would exit 0 and the open would be reported though the
     // window cannot open it.
     if !std::path::Path::new(&abs).is_file() {
-        return tool_error(id, format!("Cannot open '{abs}': the file does not exist."));
+        return tool_error(id, format!(
+                "Cannot open '{abs}': the file does not exist. Check the path with \
+                 `ls -l '{abs}'`, or create the file first."
+            ),
+        );
     }
 
     // Fall back: launch / bring to front via the URL scheme, using the host
@@ -2243,7 +2302,14 @@ const NO_DOCUMENT_OPEN: &str = "No document is open in Ashlr MD. Open one first 
 pub fn tool_set_content(id: Value, args: &Value, ipc: &dyn IpcClient) -> Response {
     let content = match args["content"].as_str() {
         Some(c) => c.to_string(),
-        None => return Response::err(id, -32602, "`content` is required"),
+        None => {
+            return Response::err(
+                id,
+                -32602,
+                "`content` is required: pass the full Markdown text to put in the open \
+                 document, e.g. {\"content\": \"# Title\"}",
+            )
+        }
     };
     let save = args["save"].as_bool().unwrap_or(false);
     post_content(id, &content, save, ipc)
@@ -2541,7 +2607,7 @@ pub fn tool_export_with(
                 ),
             )
         }
-        None => return Response::err(id, -32602, "`format` is required"),
+        None => return Response::err(id, -32602, required_msg("format")),
     };
 
     // The app renders exports in its current theme and takes no other, so a
@@ -2842,7 +2908,7 @@ pub fn tool_request_review_with(
         .as_str()
         .is_some_and(|c| c.trim().is_empty())
     {
-        return Response::err(id, -32602, "`content` must not be empty");
+        return Response::err(id, -32602, empty_msg("content"));
     }
     // An empty or blank `review_id` used to be read as absent, so a call
     // that meant to resume (`{ "review_id": "", "content": ... }`) registered
@@ -3119,7 +3185,7 @@ pub fn tool_get_annotations(id: Value, args: &Value, ipc: &dyn IpcClient) -> Res
     // app closed the agent was told to start the app instead.
     let path = match non_blank_str(args, "path") {
         Ok(Some(p)) => p,
-        Ok(None) => return Response::err(id, -32602, "`path` is required"),
+        Ok(None) => return Response::err(id, -32602, required_msg("path")),
         Err(e) => return Response::err(id, -32602, e),
     };
     // request_review stores the canonical path, so look it up the same way.
@@ -3303,12 +3369,12 @@ pub fn tool_edit_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Respo
     // instead of being told what is wrong with its call.
     let find = match args["find"].as_str() {
         Some(f) if !f.is_empty() => f.to_string(),
-        Some(_) => return Response::err(id, -32602, "`find` must not be empty"),
-        None => return Response::err(id, -32602, "`find` is required"),
+        Some(_) => return Response::err(id, -32602, empty_msg("find")),
+        None => return Response::err(id, -32602, required_msg("find")),
     };
     let replace = match args["replace"].as_str() {
         Some(r) => r.to_string(),
-        None => return Response::err(id, -32602, "`replace` is required"),
+        None => return Response::err(id, -32602, required_msg("replace")),
     };
     let save = args["save"].as_bool().unwrap_or(false);
     // An empty `path` used to reach the app, which answered that "" is not
@@ -3342,7 +3408,7 @@ pub fn tool_edit_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Respo
 pub fn tool_replace_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Response {
     let content = match args["content"].as_str() {
         Some(c) => c.to_string(),
-        None => return Response::err(id, -32602, "`content` is required"),
+        None => return Response::err(id, -32602, required_msg("content")),
     };
     let save = args["save"].as_bool().unwrap_or(false);
     post_content(id, &content, save, ipc)
@@ -3362,7 +3428,7 @@ pub fn tool_search_vault(id: Value, args: &Value, ipc: &dyn IpcClient) -> Respon
             )
         }
         Some(q) => q.to_string(),
-        None => return Response::err(id, -32602, "`query` is required"),
+        None => return Response::err(id, -32602, required_msg("query")),
     };
     // A `limit` above SEARCH_MAX_RESULTS used to be clamped in silence while
     // `list_recent` and `get_conversation_context` refused one; it is now
@@ -3719,7 +3785,7 @@ pub fn disk_vault_scan(dir: &std::path::Path) -> DiskVaultScan {
                 .file_name()
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default();
-            !name.starts_with('.') && has_markdown_extension(p)
+            !name.starts_with('.') && markdown_ext::is_markdown(p)
         };
         let real = std::fs::canonicalize(path).ok();
         match &real {
@@ -4013,7 +4079,9 @@ pub fn tool_present_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Re
 /// name too long", while reading it answered an empty session.
 fn session_id_arg(args: &Value) -> Result<String, String> {
     match args["session_id"].as_str() {
-        Some(s) if s.trim().is_empty() => Err("`session_id` must not be blank".to_string()),
+        Some(s) if s.trim().is_empty() => Err("`session_id` must not be blank: pass the id you chose for this conversation, \
+             e.g. \"review-1\"."
+            .to_string()),
         Some(s) if mdopener_dir::session_file_stem(s).len() > MAX_SESSION_FILE_STEM => {
             Err(format!(
                 "`session_id` is too long ({} bytes): it must fit a {MAX_SESSION_FILE_STEM}-byte \
@@ -4023,7 +4091,9 @@ fn session_id_arg(args: &Value) -> Result<String, String> {
             ))
         }
         Some(s) => Ok(s.to_string()),
-        None => Err("`session_id` is required".to_string()),
+        None => Err("`session_id` is required: pass an id you choose for this conversation \
+             (letters, digits, `-`, `_`), e.g. \"review-1\"."
+            .to_string()),
     }
 }
 
@@ -4131,13 +4201,13 @@ pub fn tool_save_conversation_message(id: Value, args: &Value) -> Response {
     // callers.
     let role = match args["role"].as_str() {
         Some(r) => r,
-        None => return Response::err(id, -32602, "`role` is required"),
+        None => return Response::err(id, -32602, required_msg("role")),
     };
 
     let content = match args["content"].as_str() {
         Some(c) if !c.trim().is_empty() => c.to_string(),
-        Some(_) => return Response::err(id, -32602, "`content` must not be empty"),
-        None => return Response::err(id, -32602, "`content` is required"),
+        Some(_) => return Response::err(id, -32602, empty_msg("content")),
+        None => return Response::err(id, -32602, required_msg("content")),
     };
 
     // An empty path used to be stored and come back in `recentDocs`, where
@@ -5480,16 +5550,9 @@ fn read_regular_file(path: impl AsRef<std::path::Path>, limit: u64) -> std::io::
     Ok(text)
 }
 
-/// Markdown extensions a path-taking read tool may open. Mirrors the app's
-/// `MD_EXTENSIONS` (src-tauri/src/document.rs).
-pub const MD_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mdx"];
-
-/// Whether `p`'s extension is one of [`MD_EXTENSIONS`], in any case.
-fn has_markdown_extension(p: &std::path::Path) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| MD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-}
+/// Markdown extensions a path-taking read tool may open — the app's
+/// `MD_EXTENSIONS` (src-tauri/src/markdown_ext.rs, shared by `#[path]`).
+pub use markdown_ext::MD_EXTENSIONS;
 
 /// Resolve a caller-supplied path for a tool that reads a document straight
 /// from disk (no app involved), refusing anything that is not a Markdown
@@ -5545,7 +5608,7 @@ fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocumen
         .and_then(|n| n.to_str())
         .map(|n| n.starts_with('.'))
         .unwrap_or(true);
-    let markdown = has_markdown_extension(p);
+    let markdown = markdown_ext::is_markdown(p);
     // A directory used to be refused as "only Markdown documents ... can be
     // opened", which did not say what was wrong with it or what to pass.
     if p.is_dir() {
@@ -5573,7 +5636,7 @@ fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocumen
         Ok(meta) if meta.is_file() => Some(FileIdentity::of(&meta)),
         Ok(_) => {
             return Err(format!(
-                "Refusing to {verb} `{arg}` '{abs}': it is not a regular file."
+                "Refusing to {verb} `{arg}` '{abs}': it is not a regular file. Pass a Markdown file, not a folder, pipe or device."
             ))
         }
         Err(_) => None,
@@ -6298,7 +6361,7 @@ pub fn whole_number(args: &Value, name: &str) -> Option<u64> {
 /// alone names nothing; never for document or replacement text.
 fn non_blank_str<'a>(args: &'a Value, name: &str) -> Result<Option<&'a str>, String> {
     match args[name].as_str() {
-        Some(s) if s.trim().is_empty() => Err(format!("`{name}` must not be empty")),
+        Some(s) if s.trim().is_empty() => Err(empty_msg(name)),
         s => Ok(s),
     }
 }
@@ -6570,12 +6633,12 @@ pub const DIFF_MAX_CONTEXT_LINES: u64 = 10_000;
 pub fn tool_diff_documents(id: Value, args: &Value) -> Response {
     let raw_a = match non_blank_str(args, "path_a") {
         Ok(Some(p)) => p.to_string(),
-        Ok(None) => return Response::err(id, -32602, "`path_a` is required"),
+        Ok(None) => return Response::err(id, -32602, required_msg("path_a")),
         Err(e) => return Response::err(id, -32602, e),
     };
     let raw_b = match non_blank_str(args, "path_b") {
         Ok(Some(p)) => p.to_string(),
-        Ok(None) => return Response::err(id, -32602, "`path_b` is required"),
+        Ok(None) => return Response::err(id, -32602, required_msg("path_b")),
         Err(e) => return Response::err(id, -32602, e),
     };
     // Clamped: a huge value would overflow the hunk arithmetic.
@@ -6931,7 +6994,7 @@ pub fn tool_edit_canvas(id: Value, args: &Value) -> Response {
     // ── Validate path ────────────────────────────────────────────────────────
     let raw_path = match non_blank_str(args, "path") {
         Ok(Some(p)) => p,
-        Ok(None) => return Response::err(id, -32602, "`path` is required"),
+        Ok(None) => return Response::err(id, -32602, required_msg("path")),
         Err(e) => return Response::err(id, -32602, e),
     };
     if !is_canvas_path(raw_path) {
@@ -6961,7 +7024,7 @@ pub fn tool_edit_canvas(id: Value, args: &Value) -> Response {
         None => return Response::err(id, -32602, "`ops` must be an array"),
     };
     if ops.is_empty() {
-        return Response::err(id, -32602, "`ops` must not be empty");
+        return Response::err(id, -32602, empty_msg("ops"));
     }
     // A field the op does not use (`width` on a move_node) used to be
     // ignored, so the call reported success for a change it never made.
@@ -8070,12 +8133,12 @@ fn open_document_path(ipc: &dyn IpcClient) -> Option<String> {
 pub fn tool_stream_edit(id: Value, args: &Value, ipc: &dyn IpcClient) -> Response {
     let find = match args["find"].as_str() {
         Some(f) if !f.is_empty() => f.to_string(),
-        Some(_) => return Response::err(id, -32602, "`find` must not be empty"),
-        None => return Response::err(id, -32602, "`find` is required"),
+        Some(_) => return Response::err(id, -32602, empty_msg("find")),
+        None => return Response::err(id, -32602, required_msg("find")),
     };
     let replace = match args["replace"].as_str() {
         Some(r) => r.to_string(),
-        None => return Response::err(id, -32602, "`replace` is required"),
+        None => return Response::err(id, -32602, required_msg("replace")),
     };
     let preview = args["preview"].as_bool().unwrap_or(true);
     // A `preview_lines` above STREAM_EDIT_MAX_PREVIEW_LINES used to be read
@@ -8146,18 +8209,18 @@ pub fn tool_stream_edit_apply(id: Value, args: &Value, ipc: &dyn IpcClient) -> R
     // Only whitespace names no preview either.
     let edit_id = match args["edit_id"].as_str() {
         Some(e) if e.trim().is_empty() => {
-            return Response::err(id, -32602, "`edit_id` must not be empty")
+            return Response::err(id, -32602, empty_msg("edit_id"))
         }
         e => e.unwrap_or("").to_string(),
     };
     let find = match args["find"].as_str() {
         Some(f) if !f.is_empty() => f.to_string(),
-        Some(_) => return Response::err(id, -32602, "`find` must not be empty"),
-        None => return Response::err(id, -32602, "`find` is required"),
+        Some(_) => return Response::err(id, -32602, empty_msg("find")),
+        None => return Response::err(id, -32602, required_msg("find")),
     };
     let replace = match args["replace"].as_str() {
         Some(r) => r.to_string(),
-        None => return Response::err(id, -32602, "`replace` is required"),
+        None => return Response::err(id, -32602, required_msg("replace")),
     };
     // The app reads `matchIndex` as a u32, so the schema's maximum is that
     // limit; a direct call past it is refused with the schema's message.
