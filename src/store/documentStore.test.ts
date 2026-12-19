@@ -399,6 +399,21 @@ describe("documentStore", () => {
     }
   });
 
+  it("ends an unrecognised save failure on the next step", async () => {
+    useToastStore.getState().clear();
+    readReturnsByPath();
+    const read = invokeMock.getMockImplementation();
+    invokeMock.mockImplementation((cmd: string, args?: { path?: string }) =>
+      cmd === "write_markdown_file" ? Promise.reject("encoder crashed") : read?.(cmd, args),
+    );
+    await useDocumentStore.getState().openPath("/w/a.md");
+    useDocumentStore.getState().setContent("# changed\n");
+    await useDocumentStore.getState().save();
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual([
+      "Couldn’t save: encoder crashed. Your text is still open here. Retry, or use File > Save As to write it somewhere else.",
+    ]);
+  });
+
   it("watches a recovered tab's file, and takes it when it comes back", async () => {
     // A recovered tab was never watched: the file coming back went unseen.
     invokeMock.mockImplementation((cmd: string) =>

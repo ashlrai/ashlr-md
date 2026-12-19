@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
-import { errorText } from "../lib/errorText";
+import { errorText, failureText } from "../lib/errorText";
 import { apply, type OtOperation } from "../lib/ot";
 import { baseName, withoutVerbatimPrefix } from "../lib/path";
 import { flushPendingEdits } from "../lib/pendingEdits";
@@ -91,6 +91,9 @@ export async function pathNamesFile(key: string, path: string): Promise<boolean>
  * file changed on disk since it was read, or is gone. Either way nothing
  * was written.
  */
+/** What a failed save asks next, when the OS gave no fix of its own. */
+const SAVE_STEP =
+  "Your text is still open here. Retry, or use File > Save As to write it somewhere else.";
 const SAVE_CONFLICT_TAG = "[save-conflict]";
 const SAVE_MISSING_TAG = "[save-missing]";
 
@@ -773,7 +776,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         return now.save(opts);
       }
       set({ error: untagged(error) });
-      toast.error(`Couldn’t save: ${errorText(untagged(error))}`);
+      toast.error(`Couldn’t save: ${failureText(untagged(error), SAVE_STEP)}`);
       return untagged(error);
     }
   },
@@ -892,7 +895,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       toast.success(`Saved as ${fileName}`);
       return null;
     } catch (e) {
-      toast.error(`Couldn’t save: ${errorText(untagged(String(e)))}`);
+      toast.error(`Couldn’t save: ${failureText(untagged(String(e)), SAVE_STEP)}`);
       return untagged(String(e));
     }
   },
