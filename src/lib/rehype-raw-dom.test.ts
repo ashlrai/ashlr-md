@@ -34,6 +34,31 @@ function text(tree: Root | Element): string {
 }
 
 describe("rehypeRawDom", () => {
+  it("keeps the tree acyclic when the document contains marker-shaped comments", () => {
+    // A document comment shaped like an internal marker must not select an
+    // original element: reusing the enclosing blockquote for the nested one
+    // would make it its own descendant.
+    for (const n of [0, 1, 2, 3]) {
+      const tree = rawFixed(
+        `<div>\n\n> <!--\uE000${n}--><blockquote>boom</blockquote>\n\n</div>\n`,
+      );
+      const seen = new Set<unknown>();
+      visit(tree, (node) => {
+        expect(seen.has(node)).toBe(false);
+        seen.add(node);
+      });
+      expect(text(tree)).toContain("boom");
+    }
+  });
+
+  it("restores each original element at most once", () => {
+    const tree = rawFixed(
+      "<div>\n\n> a <!--\uE0001--><blockquote>b</blockquote>\n\n</div>\n",
+    );
+    const quotes = elements(tree, "blockquote");
+    expect(new Set(quotes).size).toBe(quotes.length);
+  });
+
   it("keeps marker comments out of split raw-text elements", () => {
     // `<style>` content is raw text, so a marker serialized inside it is not
     // parsed as a comment and must not leak into the element's text.

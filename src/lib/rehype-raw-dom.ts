@@ -29,18 +29,45 @@ import { fromDom } from "hast-util-from-dom";
 import { find, html } from "property-information";
 import type { Point } from "unist";
 
-// Marker comment bodies inside the serialized stream: `\uE000{n}` before an
-// element, `\uE001{n}` before a raw node. `n` indexes `marked`, which every
-// serialized element and raw node joins — at any depth, so nested originals
-// are restored too.
+// Marker comment bodies inside the serialized stream: `\uE000{nonce}:{n}`
+// before an element, `\uE001{nonce}:{n}` before a raw node. `n` indexes
+// `marked`, which every serialized element and raw node joins — at any
+// depth, so nested originals are restored too. The nonce is fresh for every
+// run of the plugin, so a comment the document itself contains can never
+// name an entry of `marked`: raw HTML passes through the serializer
+// verbatim, and a guessable marker would let a document pick which original
+// element (with its position and properties) a parsed element becomes.
 const ELEMENT_MARK = "\uE000";
 const RAW_MARK = "\uE001";
-const ELEMENT_MARK_RE = /^\uE000(\d+)$/;
-const RAW_MARK_RE = /^\uE001(\d+)$/;
-// A marker serialized inside a raw-text or RCDATA element (`<style>`,
-// `<script>`, `<textarea>`, `<title>`) is not parsed as a comment: it comes
-// back as literal character data in that element's text and must be removed.
-const LEAKED_MARK_RE = /<!--[\uE000\uE001]\d+-->/g;
+
+interface Markers {
+  element(n: number): string;
+  raw(n: number): string;
+  elementRe: RegExp;
+  rawRe: RegExp;
+  // A marker serialized inside a raw-text or RCDATA element (`<style>`,
+  // `<script>`, `<textarea>`, `<title>`) is not parsed as a comment: it
+  // comes back as literal character data in that element's text and must be
+  // removed.
+  leakedRe: RegExp;
+}
+
+function newMarkers(): Markers {
+  const bytes = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(bytes);
+  const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return {
+    element: (n) => `${ELEMENT_MARK}${nonce}:${n}`,
+    raw: (n) => `${RAW_MARK}${nonce}:${n}`,
+    elementRe: new RegExp(`^${ELEMENT_MARK}${nonce}:(\\d+)$`),
+    rawRe: new RegExp(`^${RAW_MARK}${nonce}:(\\d+)$`),
+    leakedRe: new RegExp(`<!--[${ELEMENT_MARK}${RAW_MARK}]${nonce}:\\d+-->`, "g"),
+  };
+}
+
+// Set for the duration of one synchronous plugin run.
+let markers: Markers = newMarkers();
+let restoredOriginals = new WeakSet<Element>();
 
 // Elements that take no closing tag (and never have children).
 const VOID_ELEMENTS = new Set([
@@ -81,10 +108,10 @@ function serializeChildren(children: readonly RootContent[], marked: Marked[]): 
   let out = "";
   for (const child of children) {
     if (child.type === "element") {
-      out += `<!--${ELEMENT_MARK}${marked.push(child) - 1}-->`;
+      out += `<!--${markers.element(marked.push(child) - 1)}-->`;
       out += serializeElement(child, marked);
     } else if (child.type === "raw") {
-      out += `<!--${RAW_MARK}${marked.push(child) - 1}-->`;
+      out += `<!--${markers.raw(marked.push(child) - 1)}-->`;
       out += child.value;
     } else if (child.type === "text") {
       out += escapeText(child.value);
@@ -329,12 +356,12 @@ function restoreChildren(
   let pendingRaw = -1;
   for (const node of parsed) {
     if (node.type === "comment") {
-      const elementMark = ELEMENT_MARK_RE.exec(node.value);
+      const elementMark = markers.elementRe.exec(node.value);
       if (elementMark) {
         pendingElement = Number(elementMark[1]);
         pendingRaw = -1;
       } else {
-        const rawMark = RAW_MARK_RE.exec(node.value);
+        const rawMark = markers.rawRe.exec(node.value);
         if (rawMark) {
           pendingRaw = Number(rawMark[1]);
           pendingElement = -1;
@@ -346,10 +373,16 @@ function restoreChildren(
     }
     if (node.type === "element") {
       const original = pendingElement >= 0 ? marked[pendingElement] : undefined;
+      // Each original is restored at most once, so the result stays a tree:
+      // reusing one (or an ancestor still being restored) would make a node
+      // its own descendant and send every later walk into a cycle.
       const restored =
-        original?.type === "element" && original.tagName === node.tagName
+        original?.type === "element" &&
+        original.tagName === node.tagName &&
+        !restoredOriginals.has(original)
           ? original
           : node;
+      if (restored !== node) restoredOriginals.add(restored);
       // A restored element's raw children carry their own markers; a raw-born
       // element's children are raw-born too and claim from the same scan.
       let nested: RawScan | undefined;
@@ -369,7 +402,7 @@ function restoreChildren(
       continue;
     }
     if (node.type === "text") {
-      const value = node.value.replace(LEAKED_MARK_RE, "");
+      const value = node.value.replace(markers.leakedRe, "");
       if (value === "") continue;
       node.value = value;
       out.push(node);
@@ -394,7 +427,7 @@ function parseAlone(raw: Raw, template: HTMLTemplateElement): ElementContent[] {
   // from — the same path a marker inside a reparse takes.
   const marked: Marked[] = [raw];
   const seeded: RootContent[] = [
-    { type: "comment", value: `${RAW_MARK}0` },
+    { type: "comment", value: markers.raw(0) },
     ...parsed.children,
   ];
   return restoreChildren(seeded, marked, new Map());
@@ -464,6 +497,8 @@ function stitch(node: Root | Element, template: HTMLTemplateElement): void {
 export function rehypeRawDom() {
   return (tree: Root) => {
     if (typeof document === "undefined") return;
+    markers = newMarkers();
+    restoredOriginals = new WeakSet<Element>();
     stitch(tree, document.createElement("template"));
     // rehype-raw round-tripped the whole tree through parse5, which returned
     // every `attr={true}` as `attr=""` unless the attribute is a known HTML
