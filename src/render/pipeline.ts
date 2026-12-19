@@ -1,7 +1,6 @@
 import type { Element, Root } from "hast";
 import { urlAttributes } from "html-url-attributes";
 import { defaultUrlTransform } from "react-markdown";
-import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
@@ -10,6 +9,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { loadMath, mathRuntime } from "../lib/math";
+import { rehypeRawDom } from "../lib/rehype-raw-dom";
 import { rehypeSourceLines } from "../lib/rehype-source-lines";
 import { rehypeTaskLines } from "../lib/rehype-task-lines";
 import { remarkBlockIds } from "../lib/remark-block-ids";
@@ -34,7 +34,7 @@ const processor = unified()
   .use(remarkCallouts)
   .use(remarkBlockIds)
   .use(remarkRehype, { allowDangerousHtml: true })
-  .use(rehypeRaw)
+  .use(rehypeRawDom)
   .use(rehypeSanitize, SANITIZE_SCHEMA)
   .use(rehypeTaskLines)
   .use(rehypeSourceLines);
