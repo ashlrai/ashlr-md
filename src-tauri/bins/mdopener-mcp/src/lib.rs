@@ -1705,7 +1705,8 @@ const RETIRED_ARGUMENTS: &[(&str, &str)] = &[("export", "theme")];
 /// - a value outside the declared `enum`, at the top level or in a field of an
 ///   array element (`ops[0].type`), with the allowed values listed.
 ///
-/// - a `required` argument that is missing, as "`name` is required" (the first
+/// - a `required` argument that is missing, as "`name` is required by `tool`: add
+///   it to `arguments`, e.g. {"name": ...}" (the first
 ///   missing one in the schema's `required` order), and a call that gives none
 ///   of the alternatives of the schema's `anyOf` of `required` lists. A tool
 ///   used to check its own required arguments only once it reached them, so
@@ -1789,7 +1790,7 @@ pub fn check_tool_arguments(def: &ToolDef, args: &Value) -> Result<(), String> {
         if let (Some(min), Some(items)) = (prop["minItems"].as_u64(), value.as_array()) {
             if (items.len() as u64) < min {
                 return Err(if min == 1 {
-                    format!("`{key}` must not be empty")
+                    empty_msg(key)
                 } else {
                     format!(
                         "`{key}` must have at least {min} items, got {}",
@@ -1845,7 +1846,18 @@ pub fn check_tool_arguments(def: &ToolDef, args: &Value) -> Result<(), String> {
         .into_iter()
         .find(|n| !present(n))
     {
-        return Err(format!("`{missing}` is required"));
+        let example = match def.input_schema["properties"][missing.as_str()]["type"].as_str() {
+            Some("string") => "\"...\"",
+            Some("boolean") => "true",
+            Some("integer" | "number") => "1",
+            Some("array") => "[]",
+            Some("object") => "{}",
+            _ => "...",
+        };
+        return Err(format!(
+            "`{missing}` is required by `{tool}`: add it to `arguments`, e.g. {{\"{missing}\": {example}}}. \
+             `tools/list` shows every argument of every tool."
+        ));
     }
     if let Some(alternatives) = def.input_schema["anyOf"].as_array() {
         let lists: Vec<Vec<String>> = alternatives.iter().map(required_names).collect();
@@ -1865,10 +1877,27 @@ pub fn check_tool_arguments(def: &ToolDef, args: &Value) -> Result<(), String> {
                 }
                 _ => names.join(""),
             };
-            return Err(format!("`{tool}` needs one of {shown}"));
+            return Err(format!(
+                "`{tool}` needs one of {shown}: add one of them to `arguments`. \
+                 `tools/list` shows what each argument means."
+            ));
         }
     }
     Ok(())
+}
+
+/// "`name` is required" for a tool that checks its own argument (a direct
+/// call skips [`check_tool_arguments`]), with the fix the validator gives.
+fn required_msg(name: &str) -> String {
+    format!(
+        "`{name}` is required: add it to `arguments`, e.g. {{\"{name}\": ...}}. \
+         `tools/list` shows every argument of every tool."
+    )
+}
+
+/// "`name` must not be empty" with what to pass instead.
+fn empty_msg(name: &str) -> String {
+    format!("`{name}` must not be empty: pass a value with some text in it (a list needs at least one item)")
 }
 
 /// Check one element of an array argument whose `items` schema declares
@@ -2578,7 +2607,7 @@ pub fn tool_export_with(
                 ),
             )
         }
-        None => return Response::err(id, -32602, "`format` is required"),
+        None => return Response::err(id, -32602, required_msg("format")),
     };
 
     // The app renders exports in its current theme and takes no other, so a
@@ -2879,7 +2908,7 @@ pub fn tool_request_review_with(
         .as_str()
         .is_some_and(|c| c.trim().is_empty())
     {
-        return Response::err(id, -32602, "`content` must not be empty");
+        return Response::err(id, -32602, empty_msg("content"));
     }
     // An empty or blank `review_id` used to be read as absent, so a call
     // that meant to resume (`{ "review_id": "", "content": ... }`) registered
@@ -3156,7 +3185,7 @@ pub fn tool_get_annotations(id: Value, args: &Value, ipc: &dyn IpcClient) -> Res
     // app closed the agent was told to start the app instead.
     let path = match non_blank_str(args, "path") {
         Ok(Some(p)) => p,
-        Ok(None) => return Response::err(id, -32602, "`path` is required"),
+        Ok(None) => return Response::err(id, -32602, required_msg("path")),
         Err(e) => return Response::err(id, -32602, e),
     };
     // request_review stores the canonical path, so look it up the same way.
@@ -3340,12 +3369,12 @@ pub fn tool_edit_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Respo
     // instead of being told what is wrong with its call.
     let find = match args["find"].as_str() {
         Some(f) if !f.is_empty() => f.to_string(),
-        Some(_) => return Response::err(id, -32602, "`find` must not be empty"),
-        None => return Response::err(id, -32602, "`find` is required"),
+        Some(_) => return Response::err(id, -32602, empty_msg("find")),
+        None => return Response::err(id, -32602, required_msg("find")),
     };
     let replace = match args["replace"].as_str() {
         Some(r) => r.to_string(),
-        None => return Response::err(id, -32602, "`replace` is required"),
+        None => return Response::err(id, -32602, required_msg("replace")),
     };
     let save = args["save"].as_bool().unwrap_or(false);
     // An empty `path` used to reach the app, which answered that "" is not
@@ -3379,7 +3408,7 @@ pub fn tool_edit_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Respo
 pub fn tool_replace_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Response {
     let content = match args["content"].as_str() {
         Some(c) => c.to_string(),
-        None => return Response::err(id, -32602, "`content` is required"),
+        None => return Response::err(id, -32602, required_msg("content")),
     };
     let save = args["save"].as_bool().unwrap_or(false);
     post_content(id, &content, save, ipc)
@@ -3399,7 +3428,7 @@ pub fn tool_search_vault(id: Value, args: &Value, ipc: &dyn IpcClient) -> Respon
             )
         }
         Some(q) => q.to_string(),
-        None => return Response::err(id, -32602, "`query` is required"),
+        None => return Response::err(id, -32602, required_msg("query")),
     };
     // A `limit` above SEARCH_MAX_RESULTS used to be clamped in silence while
     // `list_recent` and `get_conversation_context` refused one; it is now
@@ -4172,13 +4201,13 @@ pub fn tool_save_conversation_message(id: Value, args: &Value) -> Response {
     // callers.
     let role = match args["role"].as_str() {
         Some(r) => r,
-        None => return Response::err(id, -32602, "`role` is required"),
+        None => return Response::err(id, -32602, required_msg("role")),
     };
 
     let content = match args["content"].as_str() {
         Some(c) if !c.trim().is_empty() => c.to_string(),
-        Some(_) => return Response::err(id, -32602, "`content` must not be empty"),
-        None => return Response::err(id, -32602, "`content` is required"),
+        Some(_) => return Response::err(id, -32602, empty_msg("content")),
+        None => return Response::err(id, -32602, required_msg("content")),
     };
 
     // An empty path used to be stored and come back in `recentDocs`, where
@@ -6332,7 +6361,7 @@ pub fn whole_number(args: &Value, name: &str) -> Option<u64> {
 /// alone names nothing; never for document or replacement text.
 fn non_blank_str<'a>(args: &'a Value, name: &str) -> Result<Option<&'a str>, String> {
     match args[name].as_str() {
-        Some(s) if s.trim().is_empty() => Err(format!("`{name}` must not be empty")),
+        Some(s) if s.trim().is_empty() => Err(empty_msg(name)),
         s => Ok(s),
     }
 }
@@ -6604,12 +6633,12 @@ pub const DIFF_MAX_CONTEXT_LINES: u64 = 10_000;
 pub fn tool_diff_documents(id: Value, args: &Value) -> Response {
     let raw_a = match non_blank_str(args, "path_a") {
         Ok(Some(p)) => p.to_string(),
-        Ok(None) => return Response::err(id, -32602, "`path_a` is required"),
+        Ok(None) => return Response::err(id, -32602, required_msg("path_a")),
         Err(e) => return Response::err(id, -32602, e),
     };
     let raw_b = match non_blank_str(args, "path_b") {
         Ok(Some(p)) => p.to_string(),
-        Ok(None) => return Response::err(id, -32602, "`path_b` is required"),
+        Ok(None) => return Response::err(id, -32602, required_msg("path_b")),
         Err(e) => return Response::err(id, -32602, e),
     };
     // Clamped: a huge value would overflow the hunk arithmetic.
@@ -6965,7 +6994,7 @@ pub fn tool_edit_canvas(id: Value, args: &Value) -> Response {
     // ── Validate path ────────────────────────────────────────────────────────
     let raw_path = match non_blank_str(args, "path") {
         Ok(Some(p)) => p,
-        Ok(None) => return Response::err(id, -32602, "`path` is required"),
+        Ok(None) => return Response::err(id, -32602, required_msg("path")),
         Err(e) => return Response::err(id, -32602, e),
     };
     if !is_canvas_path(raw_path) {
@@ -6995,7 +7024,7 @@ pub fn tool_edit_canvas(id: Value, args: &Value) -> Response {
         None => return Response::err(id, -32602, "`ops` must be an array"),
     };
     if ops.is_empty() {
-        return Response::err(id, -32602, "`ops` must not be empty");
+        return Response::err(id, -32602, empty_msg("ops"));
     }
     // A field the op does not use (`width` on a move_node) used to be
     // ignored, so the call reported success for a change it never made.
@@ -8104,12 +8133,12 @@ fn open_document_path(ipc: &dyn IpcClient) -> Option<String> {
 pub fn tool_stream_edit(id: Value, args: &Value, ipc: &dyn IpcClient) -> Response {
     let find = match args["find"].as_str() {
         Some(f) if !f.is_empty() => f.to_string(),
-        Some(_) => return Response::err(id, -32602, "`find` must not be empty"),
-        None => return Response::err(id, -32602, "`find` is required"),
+        Some(_) => return Response::err(id, -32602, empty_msg("find")),
+        None => return Response::err(id, -32602, required_msg("find")),
     };
     let replace = match args["replace"].as_str() {
         Some(r) => r.to_string(),
-        None => return Response::err(id, -32602, "`replace` is required"),
+        None => return Response::err(id, -32602, required_msg("replace")),
     };
     let preview = args["preview"].as_bool().unwrap_or(true);
     // A `preview_lines` above STREAM_EDIT_MAX_PREVIEW_LINES used to be read
@@ -8180,18 +8209,18 @@ pub fn tool_stream_edit_apply(id: Value, args: &Value, ipc: &dyn IpcClient) -> R
     // Only whitespace names no preview either.
     let edit_id = match args["edit_id"].as_str() {
         Some(e) if e.trim().is_empty() => {
-            return Response::err(id, -32602, "`edit_id` must not be empty")
+            return Response::err(id, -32602, empty_msg("edit_id"))
         }
         e => e.unwrap_or("").to_string(),
     };
     let find = match args["find"].as_str() {
         Some(f) if !f.is_empty() => f.to_string(),
-        Some(_) => return Response::err(id, -32602, "`find` must not be empty"),
-        None => return Response::err(id, -32602, "`find` is required"),
+        Some(_) => return Response::err(id, -32602, empty_msg("find")),
+        None => return Response::err(id, -32602, required_msg("find")),
     };
     let replace = match args["replace"].as_str() {
         Some(r) => r.to_string(),
-        None => return Response::err(id, -32602, "`replace` is required"),
+        None => return Response::err(id, -32602, required_msg("replace")),
     };
     // The app reads `matchIndex` as a u32, so the schema's maximum is that
     // limit; a direct call past it is refused with the schema's message.

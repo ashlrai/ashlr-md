@@ -464,7 +464,7 @@ The `find` string must occur **exactly once**:
 
 - **0 matches** → the edit is refused: *"`find` string not found in the current document."*
 - **2+ matches** → the edit is refused: *"`find` string is not unique (N matches): include more surrounding context to disambiguate."*
-- **empty `find`** → refused by the MCP server itself with `-32602` (*"`find` must not be empty"*), whether or not the app is running.
+- **empty `find`** → refused by the MCP server itself with `-32602` (*"`find` must not be empty: pass a value with some text in it ..."*), whether or not the app is running.
 
 Matching is exact except for line breaks: a line break in `find` (`\n` or
 `\r\n`) matches either in the document, so an LF `find` edits a CRLF file
