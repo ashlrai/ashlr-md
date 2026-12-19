@@ -10743,6 +10743,32 @@ fn export_text_keeps_a_standalone_numeric_citation() {
 }
 
 #[test]
+fn export_text_preserves_standalone_numeric_reference_between_prose_lines() {
+    for (markdown, expected) in [
+        (
+            "The measurements were consistent.\n[42]\nFurther analysis followed.\n",
+            "The measurements were consistent.\n[42]\nFurther analysis followed.",
+        ),
+        (
+            "See the **earlier study** [7].\r\n\r\n[42]\r\n\r\nThe results agree.\r\n\r\n[7]: /study\r\n",
+            "See the earlier study 7.\n\n[42]\n\nThe results agree.",
+        ),
+    ] {
+        let ipc = MockIpc::new().on_get(
+            "/content",
+            Ok(json!({ "path": "/docs/study.md", "content": markdown })),
+        );
+        let response = call("export_text", json!({}), &ipc);
+        assert!(response.error.is_none(), "{markdown:?}");
+        for result in [run_export_text_on(markdown), content_text(&response)] {
+            assert_eq!(result["text"].as_str(), Some(expected), "{markdown:?}");
+            assert_eq!(result["char_count"], json!(expected.chars().count()));
+            assert_eq!(result["word_count"], json!(count_words(expected)));
+        }
+    }
+}
+
+#[test]
 fn export_text_keeps_repeated_standalone_numeric_citations() {
     for (markdown, expected) in [
         ("[1]\n\n[1]\n", "[1]\n\n[1]"),
