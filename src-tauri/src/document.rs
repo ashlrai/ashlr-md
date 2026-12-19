@@ -114,7 +114,12 @@ fn check_unchanged(target: &Path, expected: &str, shown: &str) -> Result<(), Str
         _ => {}
     }
     let now = crate::doc_read::read_document_following(target, crate::doc_read::MAX_DOCUMENT_BYTES)
-        .map_err(|e| format!("Could not save {shown}: could not check the file on disk ({e})"))?;
+        .map_err(|e| {
+            format!(
+                "Could not save {shown}: could not check the file on disk ({e}), so it was not \
+                 overwritten. Save again, or use Save As to keep this text elsewhere."
+            )
+        })?;
     if content_version(&now) != expected {
         return Err(format!(
             "Could not save {shown}: it changed on disk since it was last read, so it was \
@@ -133,7 +138,7 @@ fn check_unchanged(target: &Path, expected: &str, shown: &str) -> Result<(), Str
 pub fn read_markdown_file(path: String) -> Result<MarkdownFile, String> {
     let p = Path::new(&path);
     let content = crate::doc_read::read_document_following(p, crate::doc_read::MAX_DOCUMENT_BYTES)
-        .map_err(|e| format!("Could not read {path}: {e}"))?;
+        .map_err(|e| format!("Could not read {path}: {}", crate::doc_read::with_read_fix(&e)))?;
     let size = content.len() as u64;
     let file_name = p
         .file_name()
@@ -206,7 +211,7 @@ fn refuse_existing(target: &Path, shown: &str) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(format!(
             "Could not save {shown}: could not check whether a file is there again ({e}), so \
-             nothing was written"
+             nothing was written. Save again, or use Save As to keep this text elsewhere."
         )),
         Ok(_) => match crate::doc_read::read_document_following(
             target,
@@ -304,7 +309,8 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if keep.as_ref().is_some_and(std::fs::Permissions::readonly) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
-            "it is read-only (make it writable to save it)",
+            "it is read-only. Make it writable (in a terminal: `chmod u+w` and the file's path; on \
+             Windows, clear Read-only in its Properties), then save again",
         ));
     }
     let (tmp, mut file) = create_temp_sibling(path)?;
@@ -1451,6 +1457,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A failed read or save says what to do next, not only what happened.
+    #[test]
+    fn read_and_save_failures_name_the_next_step() {
+        let root = make_tree();
+        let dir = root.join("folder.md");
+        std::fs::create_dir_all(&dir).unwrap();
+        let err = read_markdown_file(s(&dir)).err().expect("a folder is refused");
+        assert!(err.contains("it is not a regular file. Open a Markdown file"), "{err}");
+        let err = write_markdown_file(s(&dir), "t".into(), Some("v".into()), None).unwrap_err();
+        assert!(err.contains("Save As"), "{err}");
+        assert!(crate::doc_read::with_read_fix(crate::doc_read::CHANGED).contains("`ls -l`"));
+        assert_eq!(crate::doc_read::with_read_fix("boom"), "boom");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A read-only file was replaced by the rename, which needs only the
     /// folder to be writable.
     #[test]
@@ -1463,6 +1484,7 @@ mod tests {
         std::fs::set_permissions(&doc, perms).unwrap();
         let err = write_markdown_file(s(&doc), "new".into(), None, None).unwrap_err();
         assert!(err.contains("read-only"), "{err}");
+        assert!(err.contains("`chmod u+w`"), "{err}");
         assert_eq!(std::fs::read_to_string(&doc).unwrap(), "old");
         let err = crate::export::write_export_file(&s(&doc), b"PK").unwrap_err();
         assert!(err.contains("read-only"), "{err}");
