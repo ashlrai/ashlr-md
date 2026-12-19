@@ -1176,22 +1176,10 @@ mod tests {
     }
 
     /// `mdopen "~/notes.md"` (a quoted or scripted path the shell did not
-    /// expand) looked for a folder named `~` in the working directory.
+    /// expand) looked for a folder named `~` in the working directory. The
+    /// `~` parsing itself is tested in `expand_home.rs`.
     #[test]
     fn a_leading_tilde_is_the_home_directory() {
-        let home = Path::new("/home/me");
-        assert_eq!(
-            expand_home::expand_home_in("~/notes/a.md", Some(home)),
-            Some(home.join("notes/a.md"))
-        );
-        assert_eq!(
-            expand_home::expand_home_in("~", Some(home)),
-            Some(home.to_path_buf())
-        );
-        for kept in ["~user/a.md", "a/~/b.md", "notes.md", "/abs/a.md", "~a.md"] {
-            assert_eq!(expand_home::expand_home_in(kept, Some(home)), None, "{kept}");
-        }
-        assert_eq!(expand_home::expand_home_in("~/a.md", None), None);
         // Through resolve_file, with a scratch folder as the home.
         let s = Scratch::new("tilde");
         let file = s.file("plan.md", "# hi\n");

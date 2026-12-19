@@ -151,7 +151,7 @@ export async function loadKatexFonts(): Promise<void> {
     const fonts = new Map<string, string>();
     await Promise.all(
       Object.entries(KATEX_FONT_FILES).map(async ([path, load]) => {
-        fonts.set(path.slice(path.lastIndexOf("/") + 1), await load());
+        fonts.set(baseName(path), await load());
       }),
     );
     katexFonts = fonts;
