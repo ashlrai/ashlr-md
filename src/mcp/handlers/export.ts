@@ -11,7 +11,7 @@
  */
 
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { errorText } from "../../lib/errorText";
+import { errorText, failureText } from "../../lib/errorText";
 import { READ_VIEW_REQUIRED, ShownExportError } from "../../lib/exportErrors";
 import { exportTitle } from "../../lib/exportName";
 import { useDocumentStore } from "../../store/documentStore";
@@ -74,7 +74,9 @@ export function handleExportPayload(): Promise<UnlistenFn> {
         const errStr = errorText(err);
         // A failed write was toasted by the export already.
         if (!(err instanceof ShownExportError))
-          toast.error(`Export requested by an agent failed: ${errStr}`);
+          toast.error(
+            `Export requested by an agent failed: ${failureText(err, "Retry, or export from the File menu.")}`,
+          );
         await replyEditOutcome(
           "export",
           editId,

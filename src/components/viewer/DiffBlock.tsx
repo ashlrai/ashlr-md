@@ -27,7 +27,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inLineBreaksOf, type ParsedHunk, parseDiffHunks } from "../../lib/diff";
-import { clipboardError, errorText } from "../../lib/errorText";
+import { clipboardError, failureText } from "../../lib/errorText";
 import { matchShortcut } from "../../lib/keymap";
 import {
   del,
@@ -258,7 +258,9 @@ function DiffHunkActions({
         onApplied();
       }
     } catch (e) {
-      toast.error(`Apply failed: ${errorText(e)}`);
+      toast.error(
+        `Apply failed: ${failureText(e, "Reload the diff from the current text, then apply again.")}`,
+      );
     } finally {
       setApplying(false);
     }
@@ -295,7 +297,9 @@ function DiffHunkActions({
       toast.success("Hunk undone");
       onUndo();
     } catch (e) {
-      toast.error(`Undo failed: ${errorText(e)}`);
+      toast.error(
+        `Undo failed: ${failureText(e, "Press Cmd/Ctrl+Z in the editor to step back, or fix the text by hand.")}`,
+      );
     }
   }, [hunk, onUndo]);
 

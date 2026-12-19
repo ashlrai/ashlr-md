@@ -149,6 +149,17 @@ export function readErrorReason(path: string, error: string): string {
   return text.startsWith(lead) ? text.slice(lead.length) : text;
 }
 
+/**
+ * `errorText(e)` that always ends on a next step: an OS failure already
+ * carries its own fix, any other reason (a library's exception text) gets
+ * `step` after it, so a toast never stops at "Export failed: boom".
+ */
+export function failureText(e: unknown, step: string): string {
+  const text = errorText(e);
+  if (text !== rawText(e)) return text;
+  return `${text.replace(/[.\s]+$/, "")}. ${step}`;
+}
+
 /** `errorText(e)` without its closing period, to end a longer sentence on. */
 function noStop(e: unknown): string {
   return errorText(e).replace(/[.\s]+$/, "");

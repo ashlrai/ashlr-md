@@ -231,7 +231,9 @@ describe("DiffBlock (mounted)", () => {
     await render(FILE_HUNK);
     await click(button("Apply"));
     await click(button("Yes"));
-    expect(toasts()).toContain("Apply failed: target escapes the folder");
+    expect(toasts()).toContain(
+      "Apply failed: target escapes the folder. Reload the diff from the current text, then apply again.",
+    );
     expect(host.querySelector(".diff-applied-label")).toBeNull();
     expect(button("Apply").disabled).toBe(false);
   });

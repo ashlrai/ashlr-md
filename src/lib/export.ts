@@ -25,7 +25,7 @@ import { useSettingsStore } from "../store/settingsStore";
 import { toast } from "../store/toastStore";
 import markdownCss from "../styles/markdown.css?raw";
 import themesCss from "../styles/themes.css?raw";
-import { errorText } from "./errorText";
+import { errorText, failureText } from "./errorText";
 import { escapeHtml } from "./escapeHtml";
 import { READ_VIEW_REQUIRED, ShownExportError } from "./exportErrors";
 import type { ExportProfileId, ExportTemplate } from "./exportTemplates";
@@ -342,6 +342,9 @@ export function cloneWithoutInjectedChrome(el: Element): Element {
 }
 
 /** How long an export waits for the read view's images and embeds to load. */
+/** What a failed export write asks next, when the OS gave no fix of its own. */
+const WRITE_STEP = "Retry, or choose another folder.";
+
 const EXPORT_IMAGE_WAIT_MS = 5000;
 
 /**
@@ -607,7 +610,7 @@ export async function exportHtml(
   try {
     await writeExportBytes(path, new TextEncoder().encode(html), dest.opts);
   } catch (e) {
-    toast.error(`Export failed: ${errorText(e)}`);
+    toast.error(`Export failed: ${failureText(e, WRITE_STEP)}`);
     throw new ShownExportError(errorText(e));
   }
   toast.success(`Exported to ${baseName(path)}`);
@@ -698,7 +701,7 @@ export async function exportDocx(
   try {
     await writeExportBytes(path, bytes, dest.opts);
   } catch (e) {
-    toast.error(`Export failed: ${errorText(e)}`);
+    toast.error(`Export failed: ${failureText(e, WRITE_STEP)}`);
     throw new ShownExportError(errorText(e));
   }
   toast.success(`Exported to ${baseName(path)}`);
@@ -1090,7 +1093,7 @@ export async function exportEpub(
   try {
     await writeExportBytes(path, bytes, dest.opts);
   } catch (e) {
-    toast.error(`Export failed: ${errorText(e)}`);
+    toast.error(`Export failed: ${failureText(e, WRITE_STEP)}`);
     throw new ShownExportError(errorText(e));
   }
   toast.success(`Exported to ${baseName(path)}`);
@@ -1381,7 +1384,7 @@ export async function exportWithProfile(
   try {
     await writeExportBytes(path, new TextEncoder().encode(content), dest.opts);
   } catch (e) {
-    toast.error(`Export failed: ${errorText(e)}`);
+    toast.error(`Export failed: ${failureText(e, WRITE_STEP)}`);
     throw new ShownExportError(errorText(e));
   }
   toast.success(`Exported to ${baseName(path)}`);
