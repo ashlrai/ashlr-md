@@ -178,7 +178,15 @@ pub fn dispatch(req: Request, ipc: &dyn IpcClient) -> Option<Response> {
             }
         }
 
-        other => Response::err(id, -32601, format!("Method not found: {other}")),
+        other => Response::err(
+            id,
+            -32601,
+            format!(
+                "Method not found: {other}. This server answers initialize, ping, tools/list, \
+                 tools/call, resources/list, resources/templates/list, resources/read, \
+                 prompts/list and prompts/get; `tools/list` shows what each tool takes."
+            ),
+        ),
     };
     Some(response)
 }
@@ -2116,7 +2124,14 @@ pub fn tool_open_file_with(
 ) -> Response {
     let raw_path = match non_blank_str(args, "path") {
         Ok(Some(p)) => p.to_string(),
-        Ok(None) => return Response::err(id, -32602, "`path` is required"),
+        Ok(None) => {
+            return Response::err(
+                id,
+                -32602,
+                "`path` is required: pass the Markdown file to open, e.g. \
+                 {\"path\": \"/abs/notes.md\"}",
+            )
+        }
         Err(e) => return Response::err(id, -32602, e),
     };
 
@@ -2179,7 +2194,11 @@ pub fn tool_open_file_with(
     // the launcher would exit 0 and the open would be reported though the
     // window cannot open it.
     if !std::path::Path::new(&abs).is_file() {
-        return tool_error(id, format!("Cannot open '{abs}': the file does not exist."));
+        return tool_error(id, format!(
+                "Cannot open '{abs}': the file does not exist. Check the path with \
+                 `ls -l '{abs}'`, or create the file first."
+            ),
+        );
     }
 
     // Fall back: launch / bring to front via the URL scheme, using the host
@@ -2254,7 +2273,14 @@ const NO_DOCUMENT_OPEN: &str = "No document is open in Ashlr MD. Open one first 
 pub fn tool_set_content(id: Value, args: &Value, ipc: &dyn IpcClient) -> Response {
     let content = match args["content"].as_str() {
         Some(c) => c.to_string(),
-        None => return Response::err(id, -32602, "`content` is required"),
+        None => {
+            return Response::err(
+                id,
+                -32602,
+                "`content` is required: pass the full Markdown text to put in the open \
+                 document, e.g. {\"content\": \"# Title\"}",
+            )
+        }
     };
     let save = args["save"].as_bool().unwrap_or(false);
     post_content(id, &content, save, ipc)
@@ -4024,7 +4050,9 @@ pub fn tool_present_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Re
 /// name too long", while reading it answered an empty session.
 fn session_id_arg(args: &Value) -> Result<String, String> {
     match args["session_id"].as_str() {
-        Some(s) if s.trim().is_empty() => Err("`session_id` must not be blank".to_string()),
+        Some(s) if s.trim().is_empty() => Err("`session_id` must not be blank: pass the id you chose for this conversation, \
+             e.g. \"review-1\"."
+            .to_string()),
         Some(s) if mdopener_dir::session_file_stem(s).len() > MAX_SESSION_FILE_STEM => {
             Err(format!(
                 "`session_id` is too long ({} bytes): it must fit a {MAX_SESSION_FILE_STEM}-byte \
@@ -4034,7 +4062,9 @@ fn session_id_arg(args: &Value) -> Result<String, String> {
             ))
         }
         Some(s) => Ok(s.to_string()),
-        None => Err("`session_id` is required".to_string()),
+        None => Err("`session_id` is required: pass an id you choose for this conversation \
+             (letters, digits, `-`, `_`), e.g. \"review-1\"."
+            .to_string()),
     }
 }
 

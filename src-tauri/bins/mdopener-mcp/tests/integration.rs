@@ -913,6 +913,7 @@ fn open_file_without_the_app_refuses_a_missing_file_before_launching() {
     );
     let err = tool_error_text(&resp);
     assert!(err.contains("does not exist"), "{err}");
+    assert!(err.contains("Check the path with `ls -l '"), "{err}");
     assert_eq!(*launched.lock().unwrap(), 0, "launched the URL scheme");
 }
 
@@ -2255,6 +2256,44 @@ fn dispatch_tools_call_missing_required_arg_stays_invalid_params() {
     let resp = call("open_file", json!({}), &ipc);
     assert!(resp.result.is_none());
     assert_eq!(resp.error.as_ref().unwrap().code, -32602);
+}
+
+/// A direct call (not through `tools/call`'s schema check) without its
+/// argument says what to pass, not just that it is missing.
+#[test]
+fn missing_arguments_say_what_to_pass() {
+    use_temp_sessions_dir();
+    let resp = tool_open_file(json!(1), &json!({}), &MockIpc::new());
+    let msg = param_error(&resp);
+    assert!(msg.starts_with("`path` is required: pass the Markdown file"), "{msg}");
+    assert!(msg.contains("notes.md"), "{msg}");
+
+    let resp = tool_set_content(json!(1), &json!({}), &MockIpc::new());
+    let msg = param_error(&resp);
+    assert!(msg.starts_with("`content` is required: pass the full Markdown"), "{msg}");
+
+    let resp = tool_get_conversation_context(json!(1), &json!({}));
+    let msg = param_error(&resp);
+    assert!(msg.starts_with("`session_id` is required: pass an id"), "{msg}");
+    assert!(msg.contains("review-1"), "{msg}");
+}
+
+/// An unknown JSON-RPC method lists the ones this server answers.
+#[test]
+fn unknown_method_lists_the_supported_ones() {
+    let req = Request {
+        jsonrpc: "2.0".into(),
+        id: Some(json!(3)),
+        method: "tools/run".into(),
+        params: None,
+    };
+    let resp = mdopener_mcp::dispatch(req, &MockIpc::new()).expect("a reply");
+    let err = resp.error.expect("an error");
+    assert_eq!(err.code, -32601);
+    assert!(err.message.starts_with("Method not found: tools/run."), "{}", err.message);
+    for m in ["tools/list", "tools/call", "resources/read", "prompts/get"] {
+        assert!(err.message.contains(m), "{}", err.message);
+    }
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -16338,13 +16377,21 @@ fn blank_session_id_is_refused() {
         json!(1),
         &json!({ "session_id": "   ", "role": "agent", "content": "did x" }),
     );
-    assert_eq!(param_error(&resp), "`session_id` must not be blank");
+    assert!(
+        param_error(&resp).starts_with("`session_id` must not be blank: pass the id"),
+        "{}",
+        param_error(&resp)
+    );
     assert!(
         !session_file_path("   ").unwrap().exists(),
         "no session file for a blank id"
     );
     let resp = tool_get_conversation_context(json!(1), &json!({ "session_id": "\t" }));
-    assert_eq!(param_error(&resp), "`session_id` must not be blank");
+    assert!(
+        param_error(&resp).starts_with("`session_id` must not be blank: pass the id"),
+        "{}",
+        param_error(&resp)
+    );
 }
 
 #[test]
