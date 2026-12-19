@@ -14,6 +14,10 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-19
+
+v0.7.8 was tagged but never published as a GitHub Release, so this release also carries the [0.7.8](#078---2026-12-17) changes listed below.
+
 ### Fixed
 
 - The VS Code extension opens a file whose path contains `&` or `#` (`Q&A.md`, `C# notes.md`, a folder named `R&D`). VS Code re-encoded the `mdopener://` link and left those characters bare, so the app received a path cut short and opened nothing. The Raycast **Open Recent Markdown** command no longer fails with "Could not read Spotlight results" on a disk with more than 4 MiB of Markdown paths (40,000 files or so, which a few `node_modules` folders reach).
@@ -3942,7 +3946,8 @@ callouts), WYSIWYG + source editing, PDF/DOCX/HTML export, local-first tiered
 AI, agent hand-off (`mdopen` CLI · `mdopener://` · MCP server), the macOS `.md`
 default handler, and smart agent-output rendering.
 
-[Unreleased]: https://github.com/ashlrai/ashlr-md/compare/v0.7.8...HEAD
+[Unreleased]: https://github.com/ashlrai/ashlr-md/compare/v0.7.9...HEAD
+[0.7.9]: https://github.com/ashlrai/ashlr-md/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/ashlrai/ashlr-md/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/ashlrai/ashlr-md/compare/v0.7.6...v0.7.7
 [0.7.6]: https://github.com/ashlrai/ashlr-md/compare/v0.7.5...v0.7.6
