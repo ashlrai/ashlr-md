@@ -25,6 +25,16 @@ describe("smoothScrollBehavior", () => {
     expect(smoothScrollBehavior()).toBe("smooth");
   });
 
+  it("stays smooth when the media query itself throws", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => {
+        throw new Error("unsupported");
+      }),
+    );
+    expect(smoothScrollBehavior()).toBe("smooth");
+  });
+
   it("find jumps to a match without animation under reduced motion", () => {
     // A behavior: "smooth" argument overrides the CSS scroll-behavior the
     // reduced-motion rule sets, so it animated anyway.
