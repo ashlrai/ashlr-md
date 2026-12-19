@@ -20,7 +20,7 @@ import { THEMES, type ThemeId, useSettingsStore } from "../store/settingsStore";
 import { toast } from "../store/toastStore";
 import { useUiStore } from "../store/uiStore";
 import { unwatchDirectory } from "./activity";
-import { errorText } from "./errorText";
+import { failureText } from "./errorText";
 import { ShownExportError } from "./exportErrors";
 import { exportTitle } from "./exportName";
 import { pickAndOpen } from "./openFile";
@@ -51,7 +51,9 @@ async function runExport(fn: (name: string) => Promise<unknown>): Promise<void> 
     // A failed write was toasted by the export already; anything else
     // says why (an Error's reason was dropped: "Export failed").
     if (e instanceof ShownExportError) return;
-    toast.error(`Export failed: ${errorText(e)}`);
+    toast.error(
+      `Export failed: ${failureText(e, "Retry, or export as HTML instead.")}`,
+    );
   }
 }
 
@@ -221,7 +223,7 @@ export function getCommands(): Command[] {
         } catch (e) {
           // The backend's own message already asks "is it installed?" and
           // names what failed; errorText translates any OS reason inside it.
-          toast.error(errorText(e));
+          toast.error(failureText(e, "Check that Obsidian is installed, then try again."));
           console.warn("[open in obsidian]", e);
         }
       },

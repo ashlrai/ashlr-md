@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   commandError,
   errorText,
+  failureText,
   launchOpenError,
   listenError,
   readErrorReason,
@@ -265,5 +266,24 @@ describe("errorText: more of the OS's failures", () => {
     ).toContain("too long");
     const odd = "Could not save C:\\a.md: Weird (os error 9999)";
     expect(errorText(odd)).toBe(odd);
+  });
+});
+
+describe("failureText", () => {
+  it("adds the next step after a reason that has none", () => {
+    expect(failureText(new Error("html-to-docx exploded."), "Retry.")).toBe(
+      "html-to-docx exploded. Retry.",
+    );
+    expect(failureText("boom", "Retry, or choose another folder.")).toBe(
+      "boom. Retry, or choose another folder.",
+    );
+  });
+
+  it("leaves an OS failure to its own fix", () => {
+    on("MacIntel");
+    const text = failureText("Could not write /a.md: No space left on device (os error 28)", "Retry.");
+    expect(text).toContain("the disk is full");
+    expect(text).toContain("Free some space");
+    expect(text).not.toContain("Retry.");
   });
 });

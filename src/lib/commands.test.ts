@@ -1018,7 +1018,7 @@ describe("Command execution — delegates fire correctly", () => {
         .run();
     exportHtmlMock.mockRejectedValueOnce(new Error("html-to-docx exploded"));
     await run();
-    expect(toastErrorMock).toHaveBeenCalledWith("Export failed: html-to-docx exploded");
+    expect(toastErrorMock).toHaveBeenCalledWith("Export failed: html-to-docx exploded. Retry, or export as HTML instead.");
     toastErrorMock.mockClear();
     exportHtmlMock.mockRejectedValueOnce(new ShownExportError("disk full"));
     await run();
