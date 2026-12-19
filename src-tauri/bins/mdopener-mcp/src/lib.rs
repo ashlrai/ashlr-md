@@ -5577,7 +5577,7 @@ fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocumen
         Ok(meta) if meta.is_file() => Some(FileIdentity::of(&meta)),
         Ok(_) => {
             return Err(format!(
-                "Refusing to {verb} `{arg}` '{abs}': it is not a regular file."
+                "Refusing to {verb} `{arg}` '{abs}': it is not a regular file. Pass a Markdown file, not a folder, pipe or device."
             ))
         }
         Err(_) => None,
