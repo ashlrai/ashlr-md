@@ -35,6 +35,8 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...(args as [string])),
 }));
 
+import { clipboardError } from "../../../lib/errorText";
+import { useToastStore } from "../../../store/toastStore";
 import { McpSection, NOT_DETECTED } from "./McpSection";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -151,13 +153,17 @@ describe("Preferences: AI agents (MCP)", () => {
     expect(copy.getAttribute("aria-label")).toBe("Copy command");
   });
 
-  it("stays a plain Copy button when the clipboard refuses", async () => {
+  it("stays a plain Copy button and says why when the clipboard refuses", async () => {
+    useToastStore.setState({ toasts: [] });
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
     await render();
     const copy = button(/Copy/);
     await act(async () => copy.click());
     expect(copy.getAttribute("aria-label")).toBe("Copy command");
     expect(result("error")).toBeNull();
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual([
+      clipboardError(new Error("denied")),
+    ]);
   });
 
   it("shows the manual command the app answered, not a guess", async () => {

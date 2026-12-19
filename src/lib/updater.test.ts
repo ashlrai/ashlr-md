@@ -89,3 +89,13 @@ it("a clean install installs, then flushes, then relaunches, and toasts nothing"
   expect(order(flushBuffers)).toBeLessThan(order(relaunch));
   expect(useToastStore.getState().toasts).toEqual([]);
 });
+
+it("gives up quietly when the update prompt cannot be shown", async () => {
+  const downloadAndInstall = vi.fn();
+  check.mockResolvedValue(updateOf(downloadAndInstall));
+  ask.mockRejectedValue(new Error("no window"));
+  await checkForUpdates();
+  expect(downloadAndInstall).not.toHaveBeenCalled();
+  expect(relaunch).not.toHaveBeenCalled();
+  expect(useToastStore.getState().toasts).toEqual([]);
+});
