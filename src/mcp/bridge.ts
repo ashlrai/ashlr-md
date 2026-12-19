@@ -97,9 +97,15 @@ export function useMcpBridge(): void {
       syncTimer.current = setTimeout(syncNow, 200);
     };
 
+    // The same for the folder list: the activity store also changes for the
+    // unseen badge and the last error, which the vault mirror does not hold.
+    let sentVault: unknown[] | null = null;
     const syncVaultNow = () => {
       const { watchedDir, files, truncated, scanCut, depthCut } =
         useActivityStore.getState();
+      const vault = [watchedDir ?? null, files, truncated, scanCut, depthCut === true];
+      if (sentVault?.every((v, i) => v === vault[i])) return;
+      sentVault = vault;
       void invoke("mcp_sync_vault", {
         watchedDir: watchedDir ?? null,
         files: files.map((f) => ({ path: f.path, name: f.name, dir: f.dir })),
@@ -112,6 +118,7 @@ export function useMcpBridge(): void {
         // agents can tell "too deep" from "too large".
         depthCut: depthCut === true,
       }).catch((e) => {
+        if (sentVault === vault) sentVault = null;
         console.warn("[mcp bridge] mcp_sync_vault failed:", e);
       });
     };

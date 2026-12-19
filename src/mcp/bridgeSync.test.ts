@@ -145,6 +145,51 @@ describe("useMcpBridge: document state push", () => {
     ]);
   });
 
+  it("skips a push when only state the mirror does not hold changed", () => {
+    unmount = mount();
+    invokeMock.mockClear();
+    // A save's dirty flag and disk version, then a view mode change: each
+    // used to copy the whole document to Rust again.
+    useDocumentStore.setState({
+      isDirty: false,
+      diskContent: "# A",
+      diskVersion: "v1",
+    });
+    vi.advanceTimersByTime(200);
+    useDocumentStore.getState().setViewMode("read");
+    vi.advanceTimersByTime(200);
+    useRecentStore.setState({ recents: useRecentStore.getState().recents });
+    vi.advanceTimersByTime(200);
+    expect(calls("mcp_sync_state")).toHaveLength(0);
+    // Content typed back to what was last pushed is not pushed either.
+    useDocumentStore.setState({ content: "# A2" });
+    useDocumentStore.setState({ content: "# A" });
+    vi.advanceTimersByTime(200);
+    expect(calls("mcp_sync_state")).toHaveLength(0);
+    // A real change still goes out, and so does a new path with the same text.
+    useDocumentStore.setState({ path: "/notes/b.md" });
+    vi.advanceTimersByTime(200);
+    expect(calls("mcp_sync_state")).toEqual([
+      { path: "/notes/b.md", content: "# A", recents: [] },
+    ]);
+  });
+
+  it("pushes again after a failed push, even with nothing new", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    invokeMock.mockRejectedValueOnce(new Error("ipc closed"));
+    unmount = mount();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls("mcp_sync_state")).toHaveLength(1);
+    // Rust may not hold the mount push: the next store change resends it.
+    useDocumentStore.setState({ isDirty: false });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(calls("mcp_sync_state")).toEqual([
+      { path: "/notes/a.md", content: "# A", recents: [] },
+      { path: "/notes/a.md", content: "# A", recents: [] },
+    ]);
+    warn.mockRestore();
+  });
+
   it("keeps running when the push fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     invokeMock.mockRejectedValue(new Error("ipc closed"));
@@ -191,6 +236,19 @@ describe("useMcpBridge: vault push", () => {
     expect(calls("mcp_sync_vault")).toHaveLength(0);
     vi.advanceTimersByTime(1);
     expect(calls("mcp_sync_vault").map((v) => v.watchedDir)).toEqual(["/two"]);
+  });
+
+  it("skips a push when only the unseen badge or the last error changed", () => {
+    unmount = mount();
+    invokeMock.mockClear();
+    useActivityStore.setState({ unseen: ["/vault/x.md"], lastError: "gone" } as never);
+    useActivityStore.getState().markAllSeen();
+    vi.advanceTimersByTime(200);
+    expect(calls("mcp_sync_vault")).toHaveLength(0);
+    useActivityStore.setState({ truncated: true } as never);
+    vi.advanceTimersByTime(200);
+    expect(calls("mcp_sync_vault")).toHaveLength(1);
+    expect(calls("mcp_sync_vault")[0]).toMatchObject({ truncated: true });
   });
 });
 

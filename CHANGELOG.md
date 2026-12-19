@@ -23,6 +23,10 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 - The Outline jumps to a heading that has an emoji beside `_underscore_` emphasis (`# 😀_new_ features`). The page shows those underscores as written, but the Outline read them as emphasis, so its entry pointed at an id no heading had and clicking it did nothing.
 - The Slack text export writes a bare link with `&` in its address once (`<https://a.com/?a=1&b=2>`), not as the address followed by itself, and a heading with no text of its own no longer leaves a second blank line.
 
+### Changed
+
+- The window copies the open document to the agent server only when the document, its path or the recent files list changed. A save, the file watcher's echo of that save, a view mode or split change used to send the whole document again, and opening the activity drawer resent the folder list: in a typing and saving session on a 139 kB note, about a fifth of the pushes and bytes remain (101 pushes and 15.7 MB down to 21 and 3.2 MB).
+
 ### Tests
 
 - The three editor companions' entry points have behavior tests: the VS Code extension's two commands (`npm test`), the Obsidian plugin's commands, menus, ribbon icon and setting (`bun run test`), and the Raycast command's file list (`bun run test`). Each runs against a stand-in for its host, so none needs the editor installed.
