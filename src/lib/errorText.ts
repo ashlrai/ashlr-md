@@ -179,3 +179,16 @@ export function launchOpenError(e: unknown): string {
 export function commandError(title: string, e: unknown): string {
   return `Could not run "${title}": ${errorText(e)}`;
 }
+
+/**
+ * Why a clipboard write failed and what to do instead. The common failure is
+ * a NotAllowedError when the window is not focused; anything else is met
+ * with "copy the text yourself" (the text is always selectable).
+ */
+export function clipboardError(e: unknown): string {
+  const reason = errorText(e);
+  if (/not allowed|denied|permission/i.test(reason)) {
+    return `Couldn't copy to the clipboard: ${reason}. Click the window to focus it, then copy again.`;
+  }
+  return `Couldn't copy to the clipboard: ${reason}. Select the text and copy it yourself.`;
+}
