@@ -14,9 +14,11 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ## [Unreleased]
 
+## [0.7.11] - 2026-12-19
+
 ### Fixed
 
-- A Markdown file whose raw HTML contains a comment shaped like the Read view's internal markers can no longer stop the file from rendering. Such a comment could make an element its own descendant, and the render failed with a stack overflow. The markers now carry a value that changes on every render, and each original element is restored at most once.
+- A Markdown file whose raw HTML contains a comment shaped like the Read view's internal markers can no longer stop the file from rendering. Such a comment could make an element its own descendant, and the render failed with a stack overflow. The markers now carry a value that changes on every render, and each original element is restored at most once. ([#2548](https://github.com/ashlrai/ashlr-md/pull/2548))
 
 ## [0.7.10] - 2026-12-19
 
@@ -3958,7 +3960,8 @@ callouts), WYSIWYG + source editing, PDF/DOCX/HTML export, local-first tiered
 AI, agent hand-off (`mdopen` CLI · `mdopener://` · MCP server), the macOS `.md`
 default handler, and smart agent-output rendering.
 
-[Unreleased]: https://github.com/ashlrai/ashlr-md/compare/v0.7.10...HEAD
+[Unreleased]: https://github.com/ashlrai/ashlr-md/compare/v0.7.11...HEAD
+[0.7.11]: https://github.com/ashlrai/ashlr-md/compare/v0.7.10...v0.7.11
 [0.7.10]: https://github.com/ashlrai/ashlr-md/compare/v0.7.9...v0.7.10
 [0.7.9]: https://github.com/ashlrai/ashlr-md/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/ashlrai/ashlr-md/compare/v0.7.7...v0.7.8
