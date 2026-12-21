@@ -5,18 +5,17 @@
  * there), and Tab left it for the app behind.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { mountRoot } from "../lib/test-react";
 import { useRecentStore } from "../store/recentStore";
 import { useUiStore } from "../store/uiStore";
 import { CommandPalette } from "./CommandPalette";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("command palette focus", () => {
   let host: HTMLDivElement;
@@ -27,9 +26,7 @@ describe("command palette focus", () => {
     trigger = document.createElement("button");
     trigger.textContent = "trigger";
     document.body.appendChild(trigger);
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useUiStore.setState({ commandPaletteOpen: false });
   });
 

@@ -21,11 +21,10 @@ vi.mock("../../lib/shiki", () => ({
   highlightCode: vi.fn().mockResolvedValue(null),
 }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useDocumentStore } from "../../store/documentStore";
 import { useToastStore } from "../../store/toastStore";
 import { DiffBlock } from "./DiffBlock";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const DOC = "# Title\n\nalpha\nbeta\ngamma\n";
 
@@ -72,14 +71,11 @@ describe("DiffBlock (mounted)", () => {
       missing: false,
     });
     useToastStore.setState({ toasts: [] });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   async function render(code: string) {
@@ -375,8 +371,7 @@ describe("DiffBlock hunk shortcuts on macOS", () => {
         );
       });
       expect(second?.querySelector(".diff-rejected-label")).not.toBeNull();
-      act(() => root.unmount());
-      host.remove();
+      unmountRoot(host, root);
     } finally {
       vi.unstubAllGlobals();
       vi.resetModules();

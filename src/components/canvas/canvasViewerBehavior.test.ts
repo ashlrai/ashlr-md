@@ -16,9 +16,8 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { CanvasViewer } from "./CanvasViewer";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const link = (id: string, url: string, x = 0) => ({
   id,
@@ -50,14 +49,11 @@ const click = (name: string) =>
   });
 
 beforeEach(() => {
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
 });
 
 describe("canvas link cards", () => {

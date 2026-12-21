@@ -5,7 +5,7 @@
  * had no name but its long title. Part of #27.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -15,6 +15,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
 
+import { mountRoot, unmountRoot } from "../../../lib/test-react";
 import { useSettingsStore } from "../../../store/settingsStore";
 import {
   ContentWidthStepper,
@@ -24,21 +25,16 @@ import {
   ThemePicker,
 } from "./AppearanceControls";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 describe("Appearance controls have accessible names", () => {
   let host: HTMLDivElement;
   let root: Root;
 
   beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   it.each([
@@ -58,16 +54,13 @@ describe("the theme radio group", () => {
   let root: Root;
 
   beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useSettingsStore.setState({ theme: "paper" });
     act(() => root.render(createElement(ThemePicker)));
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   const radios = () => Array.from(host.querySelectorAll<HTMLElement>('[role="radio"]'));

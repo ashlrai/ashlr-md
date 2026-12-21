@@ -5,7 +5,7 @@
  * of the chat (a 30 message chat: 30 renders per keystroke).
  */
 import { act, createElement, Fragment } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -39,20 +39,17 @@ vi.mock("./chatMarkdown", async (importOriginal) => {
   };
 });
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useAIStore } from "../../store/aiStore";
 import { useDocumentStore } from "../../store/documentStore";
 import { AISidebar } from "./AISidebar";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("AI sidebar while the document is edited", () => {
   let host: HTMLDivElement;
   let root: Root;
 
   beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     const messages = Array.from({ length: 30 }, (_, i) => ({
       id: `m${i}`,
       role: i % 2 ? ("user" as const) : ("assistant" as const),
@@ -64,8 +61,7 @@ describe("AI sidebar while the document is edited", () => {
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
     useAIStore.setState({ open: false, messages: [] });
   });
 

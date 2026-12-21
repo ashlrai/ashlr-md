@@ -2,7 +2,7 @@
 // "Reindex library" button, which works whatever the switch says.
 
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -25,11 +25,10 @@ vi.mock("../../../lib/embedSearch", () => ({
 }));
 
 import { embedIndex } from "../../../lib/embedSearch";
+import { mountRoot, unmountRoot } from "../../../lib/test-react";
 import { useRecentStore } from "../../../store/recentStore";
 import { useSettingsStore } from "../../../store/settingsStore";
 import { EmbedSection } from "./EmbedSection";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("Settings: semantic search", () => {
   let host: HTMLDivElement;
@@ -39,15 +38,12 @@ describe("Settings: semantic search", () => {
     vi.mocked(embedIndex).mockClear();
     useSettingsStore.setState({ autoEmbedIndex: false });
     useRecentStore.setState({ recents: [{ path: "/r/a.md" }] } as never);
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     await act(async () => root.render(createElement(EmbedSection)));
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   function toggle(): HTMLButtonElement {

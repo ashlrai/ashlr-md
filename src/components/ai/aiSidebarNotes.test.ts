@@ -5,7 +5,7 @@
  * empty account offers its fix instead of a Retry that fails again.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -40,12 +40,11 @@ vi.mock("../../ai/registry", async (importOriginal) => {
   };
 });
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useAIStore } from "../../store/aiStore";
 import { useDocumentStore } from "../../store/documentStore";
 import { useUiStore } from "../../store/uiStore";
 import { AISidebar, MAX_CONTEXT_CHARS } from "./AISidebar";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("AI sidebar notes", () => {
   let host: HTMLDivElement;
@@ -62,15 +61,12 @@ describe("AI sidebar notes", () => {
 
   beforeEach(() => {
     fail.error = null;
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useAIStore.setState({ open: true, messages: [], busy: false, providerId: "fake" });
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   it("a quick action disabled on an empty document says why", async () => {

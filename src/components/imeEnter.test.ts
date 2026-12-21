@@ -5,7 +5,7 @@
  * message or remember the text half typed; a plain Enter still does.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -31,6 +31,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn().mockResolvedValue(null),
 }));
 
+import { mountRoot } from "../lib/test-react";
 import { useAIStore } from "../store/aiStore";
 import { useMemoryStore } from "../store/memoryStore";
 import { useUiStore } from "../store/uiStore";
@@ -38,8 +39,6 @@ import { AISidebar } from "./ai/AISidebar";
 import { CommandPalette } from "./CommandPalette";
 import { FindBar } from "./find/FindBar";
 import { MemorySection } from "./settings/sections/MemorySection";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function pressEnter(target: Element, init: KeyboardEventInit = {}) {
   act(() => {
@@ -70,9 +69,7 @@ describe("an IME composition's Enter", () => {
   let root: Root;
 
   beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {

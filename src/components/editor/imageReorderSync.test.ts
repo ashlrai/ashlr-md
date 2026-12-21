@@ -7,18 +7,17 @@
 
 import { EditorView as ProseView } from "@milkdown/kit/prose/view";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn().mockRejectedValue("not found (os error 2)"),
 }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { pollUntil } from "../../lib/test-utils";
 import { useDocumentStore } from "../../store/documentStore";
 import { MarkdownEditor } from "./MarkdownEditor";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const wait = (ms: number) =>
   act(async () => {
@@ -54,15 +53,12 @@ describe("WYSIWYG editor: reordering images by dragging", () => {
       view = this;
       return true;
     });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   it("keeps the new order when the user types afterwards", async () => {

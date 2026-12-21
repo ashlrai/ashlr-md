@@ -6,7 +6,7 @@
  * through the real Renderer pipeline, click, and read the document text.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
@@ -15,10 +15,9 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useDocumentStore } from "../../store/documentStore";
 import { Renderer } from "./Renderer";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("task checkboxes in the read view", () => {
   let host: HTMLDivElement;
@@ -26,14 +25,11 @@ describe("task checkboxes in the read view", () => {
 
   beforeEach(() => {
     invoke.mockClear();
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   /** Render the open document `doc` as the read view does. */

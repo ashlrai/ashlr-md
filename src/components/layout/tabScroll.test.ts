@@ -6,7 +6,7 @@
  * (an agent writing it) went to the top too; it now keeps the place.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -24,10 +24,10 @@ vi.mock("../DefaultHandlerBanner", () => ({ DefaultHandlerBanner: () => null }))
 vi.mock("../ActivationBanner", () => ({ ActivationBanner: () => null }));
 vi.mock("../DigestCard", () => ({ DigestCard: () => null }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useDocumentStore } from "../../store/documentStore";
 import { Shell } from "./Shell";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver ??= class {
   observe() {}
   disconnect() {}
@@ -52,9 +52,7 @@ describe("the read view's place in each tab", () => {
         : undefined,
     );
     useDocumentStore.setState({ viewMode: "read" });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     await act(async () => root.render(createElement(Shell, { dragOver: false })));
   });
 
@@ -62,8 +60,7 @@ describe("the read view's place in each tab", () => {
     for (const t of useDocumentStore.getState().tabs) {
       useDocumentStore.getState().closeTab(t.id);
     }
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   const main = () => host.querySelector<HTMLElement>("main.app-content") as HTMLElement;

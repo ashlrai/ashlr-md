@@ -9,7 +9,7 @@
  * top, and the panel says what is true for the platform.
  */
 import { act, createElement, Fragment } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import localAiDoc from "../../docs/local-ai.md?raw";
 import readme from "../../README.md?raw";
@@ -23,6 +23,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 import { AISidebar } from "../components/ai/AISidebar";
 import { ExternalChangeBanner } from "../components/layout/ExternalChangeBanner";
+import { mountRoot, unmountRoot } from "../lib/test-react";
 import { useAIStore } from "../store/aiStore";
 import { useDocumentStore } from "../store/documentStore";
 import {
@@ -31,8 +32,6 @@ import {
   noProviderSetupHint,
 } from "./errors";
 import { detectProvider, NOOP_PROVIDER_ID } from "./registry";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let platformSpy: { mockRestore(): void } | undefined;
 function onPlatform(platform: string) {
@@ -106,9 +105,7 @@ describe("the change banner's Explain changes with no provider", () => {
   let root: Root;
 
   beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useAIStore.setState({
       open: false,
       messages: [],
@@ -122,8 +119,7 @@ describe("the change banner's Explain changes with no provider", () => {
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   /** Renders the banner beside the AI sidebar and clicks Explain changes. */

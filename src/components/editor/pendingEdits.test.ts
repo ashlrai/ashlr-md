@@ -7,18 +7,17 @@
 
 import { EditorView as ProseView } from "@milkdown/kit/prose/view";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 import { actWait } from "../../lib/test-fixtures";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { pollUntil } from "../../lib/test-utils";
 import { useDocumentStore } from "../../store/documentStore";
 import { MountedEditor } from "./test-utils";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const wait = actWait;
 
@@ -37,15 +36,12 @@ describe("WYSIWYG editor: edits not reported yet", () => {
       view = this;
       return true;
     });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   /** Mount on `raw` as the open, clean document /d/a.md; type `typed` at the start. */

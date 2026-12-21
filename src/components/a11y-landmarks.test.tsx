@@ -40,6 +40,7 @@ vi.mock("../lib/commands", () => ({
 }));
 vi.mock("./ai/RelatedNotes", () => ({ RelatedNotes: () => null }));
 
+import { unmountRoot } from "../lib/test-react";
 import { useActivityStore } from "../store/activityStore";
 import { useAIStore } from "../store/aiStore";
 import { useDocumentStore } from "../store/documentStore";
@@ -50,7 +51,6 @@ import { CommandPalette } from "./CommandPalette";
 import { TabBar } from "./layout/TabBar";
 import { Outline } from "./Outline";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
@@ -86,8 +86,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
 });
 // Native aside/ul semantics are intentional: these are landmarks and lists, not trees.
 function byRole(role: string, name: string): HTMLElement {

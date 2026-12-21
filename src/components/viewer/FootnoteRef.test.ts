@@ -16,10 +16,9 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { anchorElement } from "../../lib/docLinks";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { FootnoteRef } from "./FootnoteRef";
 import { Renderer } from "./Renderer";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const DOC = `# Notes
 
@@ -38,17 +37,14 @@ describe("FootnoteRef hover preview", () => {
 
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     await act(async () => {
       root.render(createElement(Renderer, { content: DOC }));
     });
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
     vi.useRealTimers();
   });
 

@@ -3,11 +3,10 @@
  * but not on the Escape that ends an IME composition.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mountRoot, unmountRoot } from "./test-react";
 import { useDismissOnEscape } from "./useDismissOnEscape";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function Probe({ close }: { close: () => void }) {
   useDismissOnEscape(close);
@@ -19,13 +18,10 @@ describe("useDismissOnEscape", () => {
   let root: Root;
 
   beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   const mount = (close: () => void) =>

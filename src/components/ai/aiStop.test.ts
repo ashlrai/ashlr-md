@@ -4,7 +4,7 @@
  * sidebar, Stop was shown and did nothing.
  */
 import { act, createElement, Fragment } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -37,11 +37,10 @@ vi.mock("../../ai/registry", async (importOriginal) => {
   };
 });
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useAIStore } from "../../store/aiStore";
 import { AISidebar } from "./AISidebar";
 import { SelectionPopover } from "./SelectionPopover";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("Stop during a selection popover action", () => {
   let host: HTMLDivElement;
@@ -53,15 +52,12 @@ describe("Stop during a selection popover action", () => {
     doc.className = "markdown-body";
     doc.textContent = "Some selected words";
     document.body.appendChild(doc);
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useAIStore.setState({ open: true, messages: [], busy: false, providerId: "fake" });
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
     doc.remove();
   });
 

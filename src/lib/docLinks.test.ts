@@ -1,5 +1,5 @@
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
@@ -26,9 +26,8 @@ import {
   scrollToFragment,
 } from "./docLinks";
 import { remarkWikilinks } from "./remark-wikilinks";
+import { mountRoot, unmountRoot } from "./test-react";
 import { invalidateWikilinkCache } from "./wikilink";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("document link extraction", () => {
   it("finds no links in a document without links and leaves its tree unchanged", () => {
@@ -446,14 +445,11 @@ describe("the read view follows links and shows local images", () => {
     };
     useDocumentStore.setState({ path: "/v/doc.md", openPath });
     useToastStore.setState({ toasts: [] });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   async function render(content: string) {

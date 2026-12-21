@@ -4,7 +4,7 @@
  * link to the watched folder) left its entry unmarked.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -16,12 +16,11 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn().mockResolvedValue(null),
 }));
 
+import { mountRoot, unmountRoot } from "../lib/test-react";
 import { useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
 import { useUiStore } from "../store/uiStore";
 import { ActivityDrawer } from "./ActivityDrawer";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const file = (name: string) => ({
   path: `/w/${name}`,
@@ -59,15 +58,12 @@ describe("the Agent Activity entry of the open document", () => {
       watchedDir: "/w",
       files: [file("a.md"), file("b.md")],
     });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     await act(async () => root.render(createElement(ActivityDrawer)));
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
     for (const t of useDocumentStore.getState().tabs) {
       useDocumentStore.getState().closeTab(t.id);
     }

@@ -6,7 +6,7 @@
  * message points at the panel instead of at "the AI sidebar".
  */
 import { act, createElement, Fragment } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -32,11 +32,10 @@ vi.mock("../../ai/registry", async (importOriginal) => {
 
 import { NO_PROVIDER_RUN_MESSAGE } from "../../ai/errors";
 import { NOOP_PROVIDER_ID } from "../../ai/registry";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useAIStore } from "../../store/aiStore";
 import { AISidebar } from "./AISidebar";
 import { SelectionPopover } from "./SelectionPopover";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("Selection popover with no provider", () => {
   let host: HTMLDivElement;
@@ -48,9 +47,7 @@ describe("Selection popover with no provider", () => {
     doc.className = "markdown-body";
     doc.textContent = "Some selected words";
     document.body.appendChild(doc);
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     // The popover saw a provider earlier, so it shows its actions.
     useAIStore.setState({ open: true, messages: [], busy: false, providerId: "fake" });
     detect.mockReset();
@@ -63,8 +60,7 @@ describe("Selection popover with no provider", () => {
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
     doc.remove();
   });
 

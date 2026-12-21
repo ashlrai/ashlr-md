@@ -88,3 +88,32 @@ export function cpuMs(fn: () => void): number {
   const used = process.cpuUsage(before);
   return (used.user + used.system) / 1000;
 }
+
+// ---------------------------------------------------------------------------
+// makeSSEStream / makeErrorResponse
+// ---------------------------------------------------------------------------
+
+/** A chat-completions SSE response that streams `deltas`, then `[DONE]`. */
+export function makeSSEStream(deltas: string[], status = 200): Response {
+  const lines = deltas
+    .map((d) => `data: ${JSON.stringify({ choices: [{ delta: { content: d } }] })}\n\n`)
+    .concat(["data: [DONE]\n\n"]);
+
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const encoder = new TextEncoder();
+      for (const line of lines) controller.enqueue(encoder.encode(line));
+      controller.close();
+    },
+  });
+
+  return new Response(body, {
+    status,
+    headers: { "Content-Type": "text/event-stream" },
+  });
+}
+
+/** A plain (non-streaming) error response with `status`. */
+export function makeErrorResponse(status: number): Response {
+  return new Response(JSON.stringify({ error: "fail" }), { status });
+}

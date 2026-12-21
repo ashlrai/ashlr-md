@@ -6,7 +6,7 @@
  * `[[other]]` and `[x](rel.md)` pointed at the host's folder.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -15,12 +15,11 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { invalidateWikilinkCache } from "../../lib/wikilink";
 import { useDocumentStore } from "../../store/documentStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { Renderer } from "./Renderer";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const EMBEDDED = "# Embedded\n\n![pic](img.png)\n\n[[other]] [rel](rel.md)\n";
 
@@ -63,14 +62,11 @@ describe("relative links in an embedded note", () => {
     openPath.mockClear();
     useSettingsStore.setState({ vaultRoot: null });
     useDocumentStore.setState({ path: "/vault/host.md", openPath });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   async function render(content: string) {

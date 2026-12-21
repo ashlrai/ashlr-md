@@ -4,7 +4,7 @@
  * "1 words", and a canvas with one card "1 nodes".
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -15,11 +15,10 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { DOC_TYPE_TYPING_DELAY_MS } from "../../lib/docTypeSync";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useDocumentStore } from "../../store/documentStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { StatusBar } from "./StatusBar";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root;
 let host: HTMLElement;
@@ -55,14 +54,11 @@ async function typed(content: string): Promise<string[]> {
 }
 
 beforeEach(() => {
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
   useDocumentStore.setState(documentAtStart, true);
   useSettingsStore.setState({ theme: themeAtStart });
 });

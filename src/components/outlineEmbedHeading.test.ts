@@ -5,18 +5,17 @@
  * "Setup" in the outline scrolled to the embed's heading, not the document's.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn().mockResolvedValue([]),
 }));
 
+import { mountRoot } from "../lib/test-react";
 import { useDocumentStore } from "../store/documentStore";
 import { useUiStore } from "../store/uiStore";
 import { Outline } from "./Outline";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 class NoopObserver {
   observe() {}
@@ -41,9 +40,7 @@ describe("the outline and an embedded note", () => {
       '<div class="wikiembed"><div class="markdown-body">' +
       '<h2 id="setup" data-from="embed">Setup</h2></div></div>' +
       '<h2 id="setup" data-from="doc">Setup</h2></div></main>';
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useDocumentStore.setState({
       path: "/d/a.md",
       content: "![[other]]\n\n## Setup\n",

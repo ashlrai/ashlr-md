@@ -4,12 +4,11 @@
  * path is used (including "no path" for an unsaved document).
  */
 import { act, createElement, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mountRoot } from "../../lib/test-react";
 import { useDocumentStore } from "../../store/documentStore";
 import { DocPathContext, useDocPath } from "./docPath";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function Probe() {
   return createElement("span", { "data-path": String(useDocPath()) });
@@ -25,9 +24,7 @@ describe("useDocPath", () => {
   };
 
   beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useDocumentStore.setState({ path: "/notes/host.md" });
   });
 

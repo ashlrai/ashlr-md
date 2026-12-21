@@ -4,13 +4,14 @@
  * as "close", dropping what was being typed; a plain Escape still closes.
  */
 import { act, createElement, type FunctionComponent } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { mountRoot, unmountRoot } from "../lib/test-react";
 import { useAIStore } from "../store/aiStore";
 import { useUiStore } from "../store/uiStore";
 import { SelectionPopover } from "./ai/SelectionPopover";
@@ -20,8 +21,6 @@ import { FindBar } from "./find/FindBar";
 import { SearchPanel } from "./search/SearchPanel";
 import { SettingsPanel } from "./settings/SettingsPanel";
 import { AiProviderSection } from "./settings/sections/AiProviderSection";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 type OpenFlag =
   | "commandPaletteOpen"
@@ -56,14 +55,11 @@ describe("overlays ignore an IME composition's Escape", () => {
   let root: Root;
 
   beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   it.each(
@@ -90,9 +86,7 @@ describe("other Escape handlers ignore an IME composition's Escape", () => {
   let root: Root;
 
   beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {

@@ -3,11 +3,10 @@
  * closed gives focus back to where it was, and takes it when it opens.
  */
 import { act, useRef } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mountRoot, unmountRoot } from "./test-react";
 import { useFocusOnOpen, useReturnFocus } from "./useReturnFocus";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PREFERRED = ["input.search"] as const;
 
@@ -36,14 +35,11 @@ const render = (open: boolean) => act(() => root.render(<Page open={open} />));
 const el = (id: string) => document.getElementById(id) as HTMLElement;
 
 beforeEach(() => {
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
 });
 
 describe("useFocusOnOpen", () => {

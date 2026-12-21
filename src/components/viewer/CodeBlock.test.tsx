@@ -17,17 +17,15 @@ vi.mock("../../lib/shiki", () => ({
 }));
 
 import { highlightCode } from "../../lib/shiki";
+import { unmountRoot } from "../../lib/test-react";
 import { CodeBlock } from "./CodeBlock";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("CodeBlock", () => {
   let root: Root;
   const host = document.createElement("div");
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   it("requires a fresh confirmation when a displayed command changes", async () => {

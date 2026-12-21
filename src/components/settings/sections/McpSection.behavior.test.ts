@@ -7,7 +7,7 @@
  * exercise the behavior around them.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const detection = vi.hoisted(() => ({
@@ -36,10 +36,9 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 import { clipboardError } from "../../../lib/errorText";
+import { mountRoot, unmountRoot } from "../../../lib/test-react";
 import { useToastStore } from "../../../store/toastStore";
 import { McpSection, NOT_DETECTED } from "./McpSection";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
 let root: Root;
@@ -65,14 +64,11 @@ beforeEach(() => {
   detection.fails = false;
   connected.fails = false;
   invokeMock.mockClear();
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
   vi.useRealTimers();
   vi.restoreAllMocks();
 });

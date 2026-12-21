@@ -16,9 +16,8 @@ vi.mock("@tauri-apps/api/core", () => ({
 import { AISidebar } from "./components/ai/AISidebar";
 import { getCommands } from "./lib/commands";
 import { formatShortcut } from "./lib/keymap";
+import { unmountRoot } from "./lib/test-react";
 import { useAIStore } from "./store/aiStore";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const sources = import.meta.glob<string>(
   ["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}", "!./test-setup.ts", "!./lib/keymap.ts"],
@@ -121,7 +120,6 @@ describe("shortcut labels", () => {
     expect(close?.getAttribute("title")).toBe(
       `Close AI sidebar (${formatShortcut("mod+l")})`,
     );
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 });

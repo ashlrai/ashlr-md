@@ -4,7 +4,7 @@
  * on-device model, it now says what that model needs and to restart.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -25,10 +25,9 @@ vi.mock("../../ai/registry", async (importOriginal) => {
   };
 });
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useAIStore } from "../../store/aiStore";
 import { AISidebar } from "./AISidebar";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("the no-provider nudge", () => {
   let host: HTMLDivElement;
@@ -36,15 +35,12 @@ describe("the no-provider nudge", () => {
   let platformSpy: { mockRestore(): void } | undefined;
 
   beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useAIStore.setState({ open: true, messages: [] });
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
     platformSpy?.mockRestore();
   });
 

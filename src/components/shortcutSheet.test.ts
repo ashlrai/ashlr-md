@@ -4,7 +4,7 @@
  * platform, and Escape closes it.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -18,10 +18,9 @@ import { getCommands, getShortcutCommands } from "../lib/commands";
 import { handleGlobalKeyDown } from "../lib/globalKeys";
 import { formatShortcut } from "../lib/keymap";
 import { EDITOR_SHORTCUTS, shortcutSheet } from "../lib/shortcutSheet";
+import { mountRoot, unmountRoot } from "../lib/test-react";
 import { useUiStore } from "../store/uiStore";
 import { ShortcutSheet } from "./ShortcutSheet";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("shortcutSheet()", () => {
   it("lists every registry shortcut exactly once, plus the editor's own", () => {
@@ -50,15 +49,12 @@ describe("<ShortcutSheet />", () => {
   let root: Root;
 
   beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useUiStore.setState({ shortcutsOpen: false, commandPaletteOpen: false });
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
     vi.restoreAllMocks();
   });
 

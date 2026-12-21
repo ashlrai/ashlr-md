@@ -20,8 +20,6 @@ import { Wikilink } from "../components/viewer/Wikilink";
 import { useToastStore } from "../store/toastStore";
 import { handleGlobalKeyDown } from "./globalKeys";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 afterEach(() => {
   vi.clearAllMocks();
   useToastStore.getState().clear();

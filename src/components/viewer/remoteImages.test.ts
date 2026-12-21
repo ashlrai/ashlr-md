@@ -7,7 +7,7 @@
  * placeholders until the document's "Load remote images" is clicked.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn().mockResolvedValue(null));
@@ -18,12 +18,11 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 import { editorImageUrl } from "../../lib/docLinks";
 import { cloneWithoutInjectedChrome } from "../../lib/export";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useDocumentStore } from "../../store/documentStore";
 import { useRemoteImagesStore } from "../../store/remoteImagesStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { Renderer } from "./Renderer";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const DOC = [
   "![pixel](https://tracker.example/p.png)",
@@ -40,14 +39,11 @@ describe("remote images in the read view", () => {
     useDocumentStore.setState({ path: "/v/doc.md" });
     useRemoteImagesStore.setState({ allowed: {} });
     useSettingsStore.setState({ loadRemoteImages: true });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   async function render(content: string) {

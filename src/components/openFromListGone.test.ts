@@ -6,7 +6,7 @@
  * The document now stays in view and a toast says why.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const MISSING = "Could not read /n/gone.md: No such file or directory (os error 2)";
@@ -16,14 +16,13 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
 
+import { mountRoot, unmountRoot } from "../lib/test-react";
 import { useDocumentStore } from "../store/documentStore";
 import { useRecentStore } from "../store/recentStore";
 import { useToastStore } from "../store/toastStore";
 import { useUiStore } from "../store/uiStore";
 import { CommandPalette } from "./CommandPalette";
 import { SearchPanel } from "./search/SearchPanel";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("opening a listed file that is gone", () => {
   let host: HTMLDivElement;
@@ -61,14 +60,11 @@ describe("opening a listed file that is gone", () => {
         { path: "/n/here.md", fileName: "here.md", openedAt: 1 },
       ],
     });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
     for (const t of useDocumentStore.getState().tabs) {
       useDocumentStore.getState().closeTab(t.id);
     }

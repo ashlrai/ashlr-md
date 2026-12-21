@@ -4,7 +4,7 @@
  * the panel listed hits for text that was no longer being searched.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const pending = new Map<string, (r: unknown) => void>();
@@ -19,11 +19,10 @@ vi.mock("@tauri-apps/api/core", () => ({
   ),
 }));
 
+import { mountRoot } from "../../lib/test-react";
 import { useRecentStore } from "../../store/recentStore";
 import { useUiStore } from "../../store/uiStore";
 import { SearchPanel } from "./SearchPanel";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const hit = (query: string) => [
   {
@@ -41,9 +40,7 @@ describe("search panel results", () => {
     vi.useFakeTimers();
     pending.clear();
     failing.clear();
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useRecentStore.setState({
       recents: [{ path: "/notes/a.md", fileName: "a.md", openedAt: 1 }],
     });

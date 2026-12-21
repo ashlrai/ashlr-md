@@ -5,7 +5,7 @@
  * resolves again, showing as broken.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let planExists = true;
@@ -19,12 +19,11 @@ vi.mock("@tauri-apps/api/event", () => ({
   }),
 }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { invalidateWikilinkCache, watchWikilinkChanges } from "../../lib/wikilink";
 import { useDocumentStore } from "../../store/documentStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { Wikilink } from "./Wikilink";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("a wikilink to a note deleted or renamed since it resolved", () => {
   let host: HTMLDivElement;
@@ -42,15 +41,12 @@ describe("a wikilink to a note deleted or renamed since it resolved", () => {
     useSettingsStore.setState({ vaultRoot: "/v" });
     useDocumentStore.setState({ path: "/v/a.md" });
     stop = await watchWikilinkChanges();
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     await act(async () => root.render(createElement(Wikilink, { target: "plan" })));
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
     stop();
     vi.useRealTimers();
   });

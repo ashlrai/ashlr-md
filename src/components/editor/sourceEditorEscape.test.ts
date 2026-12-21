@@ -5,7 +5,7 @@
  * the rewrite; the WYSIWYG editor already checked isDismissEscape.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -31,9 +31,8 @@ vi.mock("../../ai/inline", async (importOriginal) => {
 });
 
 import { getSourceView } from "../../lib/sourceSearchBridge";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { SourceEditor } from "./SourceEditor";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function press(target: Element, init: KeyboardEventInit) {
   act(() => {
@@ -49,14 +48,11 @@ describe("source editor: Esc during an inline AI transform", () => {
 
   beforeEach(() => {
     seen.signal = undefined;
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   it("ignores a composing Escape and cancels on a plain one", async () => {

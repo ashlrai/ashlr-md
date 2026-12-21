@@ -6,12 +6,11 @@
  * they had to tab back through the document to find Yes or Cancel.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useToastStore } from "../../store/toastStore";
 import { CodeActions } from "./CodeActions";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root;
 let host: HTMLElement;
@@ -30,14 +29,11 @@ async function click(cls: string) {
 }
 
 beforeEach(() => {
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
   vi.useRealTimers();
   vi.restoreAllMocks();
 });

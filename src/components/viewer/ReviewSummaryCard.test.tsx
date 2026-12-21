@@ -20,8 +20,6 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 import { Renderer } from "./Renderer";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 let root: Root | null = null;
 let host: HTMLElement;
 

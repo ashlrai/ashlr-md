@@ -30,35 +30,13 @@ import {
   NoProviderError,
   runInlineTransform,
 } from "../../ai/inline";
+import { makeErrorResponse, makeSSEStream } from "../../lib/test-utils";
 import { useAIStore } from "../../store/aiStore";
 import { estimateTokens } from "./inlineAi";
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Build a minimal SSE ReadableStream from an array of text deltas. */
-function makeSSEStream(deltas: string[]): Response {
-  const lines = deltas
-    .map((d) => `data: ${JSON.stringify({ choices: [{ delta: { content: d } }] })}\n\n`)
-    .concat(["data: [DONE]\n\n"]);
-
-  const body = new ReadableStream<Uint8Array>({
-    start(ctrl) {
-      const enc = new TextEncoder();
-      for (const l of lines) ctrl.enqueue(enc.encode(l));
-      ctrl.close();
-    },
-  });
-  return new Response(body, {
-    status: 200,
-    headers: { "Content-Type": "text/event-stream" },
-  });
-}
-
-function makeErrorResponse(status: number): Response {
-  return new Response(JSON.stringify({ error: "fail" }), { status });
-}
 
 function resetAIStore() {
   useAIStore.setState({
