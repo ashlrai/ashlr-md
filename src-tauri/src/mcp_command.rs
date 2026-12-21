@@ -1,5 +1,7 @@
 //! Command-string formatting only; this module never executes a shell.
 
+pub(crate) use crate::os_hint::posix_single_quote;
+
 pub(crate) fn mcp_command(path: &str) -> String {
     command_for_shell(path, cfg!(windows))
 }
@@ -14,12 +16,6 @@ fn command_for_shell(path: &str, powershell: bool) -> String {
         posix_single_quote(path)
     };
     format!("claude mcp add --scope user ashlr-md {quoted}")
-}
-
-/// `text` as one POSIX-shell word (single-quoted, embedded apostrophes
-/// escaped), for a command a message tells the user to run.
-pub(crate) fn posix_single_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 /// The `command` of the Claude Code auto-open hook in `~/.claude/settings.json`.

@@ -1,11 +1,13 @@
 /**
- * The inline-AI overlay both editors (SourceEditor, MarkdownEditor) share:
- * the action menu over a selection, the running pill with token counts,
- * and the error with its next step (Retry, Open Preferences, Add credit,
- * Set up AI). Kept to one implementation — these used to be two copies
- * held identical by hand.
+ * Inline AI as both editors (SourceEditor, MarkdownEditor) share it: the
+ * overlay (the action menu over a selection, the running pill with token
+ * counts, and the error with its next step: Retry, Open Preferences, Add
+ * credit, Set up AI) and the run that streams a transform over the
+ * selection (useInlineTransform). Kept to one implementation — each used to
+ * be two copies held identical by hand.
  */
 
+import { useCallback, useRef, useState } from "react";
 import type { ActionId } from "../../ai/actions";
 import {
   type AIErrorInfo,
@@ -15,7 +17,11 @@ import {
   isAbortError,
   NO_PROVIDER_MESSAGE,
 } from "../../ai/errors";
-import { INLINE_RETRY_DELAY_MS, NoProviderError } from "../../ai/inline";
+import {
+  INLINE_RETRY_DELAY_MS,
+  NoProviderError,
+  runInlineTransform,
+} from "../../ai/inline";
 import { useAIStore } from "../../store/aiStore";
 import { useUiStore } from "../../store/uiStore";
 
@@ -208,4 +214,128 @@ export function InlineAiOverlay({
       )}
     </div>
   );
+}
+
+/** The selection a transform rewrites, in the editor's own positions. */
+export interface InlineSelection {
+  from: number;
+  to: number;
+  /** The selected text, as the transform is given it. */
+  text: string;
+  /** Put `text` in place of `[from, to)`. */
+  replace: (from: number, to: number, text: string) => void;
+  /** The output, or the restored original, is in the editor. */
+  settled?: () => void;
+}
+
+/**
+ * Inline-AI state for one editor: where the overlay is anchored, the run
+ * that replaces the selection in place with a transform's streamed output,
+ * and the overlay itself. `select` reads the editor's current selection
+ * (null when there is no view or nothing is selected).
+ *
+ * `runningRef` is true while a transform writes to the document, so the
+ * editor can ignore the selection churn that causes; `abortRef` holds the
+ * running transform's controller.
+ *
+ * Everything returned but `overlay` keeps its identity for the life of the
+ * component, so an editor's mount-once effect can list it as a dependency
+ * without running again.
+ */
+export function useInlineTransform(select: () => InlineSelection | null) {
+  const [anchor, setAnchor] = useState<InlineAnchor | null>(null);
+  const [phase, setPhase] = useState<InlinePhase>({ kind: "menu" });
+  const abortRef = useRef<AbortController | null>(null);
+  const runningRef = useRef(false);
+  const selectRef = useRef(select);
+  selectRef.current = select;
+
+  const runTransform = useCallback(
+    async (actionId: ActionId, label: string, retryCount = 0) => {
+      if (runningRef.current) return;
+      const selection = selectRef.current();
+      if (!selection?.text.trim()) return;
+      const original = selection.text;
+
+      const inputTokens = estimateTokens(original);
+      const controller = new AbortController();
+      abortRef.current = controller;
+      runningRef.current = true;
+      setPhase({ kind: "running", label, inputTokens, outputTokens: 0 });
+
+      // The span the output occupies. It starts as the selection and grows
+      // as deltas stream in: [start, end) is always what gets replaced, so
+      // streaming stays one coherent region.
+      const start = selection.from;
+      let end = selection.to;
+
+      try {
+        let output = "";
+        await runInlineTransform({
+          text: original,
+          actionId,
+          signal: controller.signal,
+          onDelta: (delta) => {
+            output += delta;
+            selection.replace(start, end, output);
+            end = start + output.length;
+            setPhase({
+              kind: "running",
+              label,
+              inputTokens,
+              outputTokens: estimateTokens(output),
+            });
+          },
+        });
+        selection.settled?.();
+        setAnchor(null);
+        setPhase({ kind: "menu" });
+      } catch (e) {
+        // Restore the original text on any failure or cancel so nothing is
+        // lost. It replaces [start, end): before any output that is still
+        // the selection, which [start, start + output.length) left in
+        // place, so a failure before the first delta doubled the selected
+        // text.
+        try {
+          selection.replace(start, end, original);
+          selection.settled?.();
+        } catch {
+          // View may be gone (unmount) — nothing to restore.
+        }
+        const outcome = inlineFailurePhase(
+          e,
+          retryCount < 1
+            ? () => void runTransformRef.current(actionId, label, retryCount + 1)
+            : null,
+        );
+        if (outcome === "dismiss") {
+          setAnchor(null);
+          setPhase({ kind: "menu" });
+        } else {
+          setPhase(outcome);
+        }
+      } finally {
+        runningRef.current = false;
+        abortRef.current = null;
+      }
+    },
+    [],
+  );
+  const runTransformRef = useRef(runTransform);
+  runTransformRef.current = runTransform;
+
+  const overlay = (
+    <InlineAiOverlay
+      anchor={anchor}
+      phase={phase}
+      onAction={(id, label) => void runTransform(id, label)}
+      onAbort={() => abortRef.current?.abort()}
+      onClose={() => {
+        setAnchor(null);
+        setPhase({ kind: "menu" });
+      }}
+    />
+  );
+
+  return { setAnchor, setPhase, abortRef, runningRef, runTransformRef, overlay };
 }

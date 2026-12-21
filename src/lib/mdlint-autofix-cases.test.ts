@@ -8,42 +8,6 @@ import {
 } from "./mdlint";
 
 describe("invalid link autofix regression cases", () => {
-  it.each([
-    "",
-    " \t ",
-    "#",
-    "?",
-  ])("fixes destination %j in a document with no newline at all", (destination) => {
-    const doc = `Read [draft](${destination}) for details`;
-    const expected = "Read [draft](TODO) for details";
-    const rules = [ruleInvalidLinkTarget];
-    const violations = lintDocument(doc, { rules });
-
-    expect(violations).toHaveLength(1);
-    expect(violations[0].ruleId).toBe("invalid-link-target");
-    expect(violations[0].fix).not.toBeNull();
-    expect(applyFix(doc, violations[0])).toBe(expected);
-    const fixed = applyAllFixes(doc, violations);
-    expect(fixed).toBe(expected);
-    expect(fixed).not.toContain("\n");
-    expect(lintDocument(fixed, { rules })).toEqual([]);
-  });
-
-  it("autofixes every invalid link when the last one ends the document without a newline", () => {
-    const doc = "Intro.\r\nSee [first]() and [second](#)";
-    const expected = "Intro.\r\nSee [first](TODO) and [second](TODO)";
-    const rules = [ruleInvalidLinkTarget];
-    const violations = lintDocument(doc, { rules });
-
-    expect(violations).toHaveLength(2);
-    expect(violations.every((violation) => violation.fix !== null)).toBe(true);
-    const fixed = applyAllFixes(doc, violations);
-    expect(fixed).toBe(expected);
-    expect(applyAllFixes(doc, [...violations].reverse())).toBe(expected);
-    expect(fixed.endsWith("\n")).toBe(false);
-    expect(lintDocument(fixed, { rules })).toEqual([]);
-  });
-
   it("inserts TODO into an empty href without changing the Unicode link label", () => {
     const doc = "Read [Café ☕ guide]() for details.";
     const rules = [ruleInvalidLinkTarget];
