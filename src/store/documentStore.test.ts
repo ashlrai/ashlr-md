@@ -1063,12 +1063,21 @@ describe("documentStore — a file deleted or moved while open", () => {
   });
 
   it("saveAs says what to do when the picker itself fails", async () => {
+    useToastStore.getState().clear();
     versionedDisk({ "/a.md": "v0" });
     await useDocumentStore.getState().openPath("/a.md");
+    useDocumentStore.getState().setContent("mine");
     pickMock.mockRejectedValueOnce(new Error("dialog crashed"));
     const reason = await useDocumentStore.getState().saveAs();
-    expect(reason).toContain("dialog crashed");
-    expect(reason).toContain("Retry Save As");
+    expect(reason).toBe("Error: dialog crashed");
+    expect(useToastStore.getState().toasts.map((t) => [t.kind, t.message])).toEqual([
+      [
+        "error",
+        "Couldn’t save: dialog crashed. Your text is still open here. Retry Save As, or use File > Save to write it in place.",
+      ],
+    ]);
+    expect(useDocumentStore.getState().content).toBe("mine");
+    expect(useDocumentStore.getState().isDirty).toBe(true);
   });
 
   it("Save As writes the text under a new name, which the tab follows", async () => {
