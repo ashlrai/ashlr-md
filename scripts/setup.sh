@@ -77,4 +77,4 @@ test -d node_modules || die "smoke: node_modules is missing after bun install. R
 cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 --no-deps >/dev/null
 success "Setup complete. rustc ${have}. Smoke checks passed."
 echo "Next: bash scripts/install.sh   or   SKIP_APP_BUILD=1 bash scripts/install.sh"
-echo "Discord: https://discord.gg/jBQrSU6XeD (The Dev Shack)"
+echo "Discord: https://discord.gg/rtBcPuDJxG (Ashlr Engineering Lab)"
