@@ -18,6 +18,7 @@
  */
 
 import { useDocumentStore } from "../store/documentStore";
+import { safeLocalStorage } from "./safeStorage";
 
 export const BUFFERS_KEY = "mdopener-unsaved";
 export const MAX_BUFFER_CHARS = 1_000_000;
@@ -54,21 +55,13 @@ export function collectBuffers(s: DocState): KeptBuffer[] {
   return out;
 }
 
-function storage(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Write `buffers` (none: remove the key). Never throws; returns whether the
  * write happened, so a caller can try it again rather than take it as done.
  */
 export function writeBuffers(buffers: KeptBuffer[]): boolean {
   try {
-    const ls = storage();
+    const ls = safeLocalStorage();
     if (!ls) return false;
     if (buffers.length === 0) ls.removeItem(BUFFERS_KEY);
     else ls.setItem(BUFFERS_KEY, JSON.stringify({ version: 1, buffers }));
@@ -82,7 +75,7 @@ export function writeBuffers(buffers: KeptBuffer[]): boolean {
 /** The kept buffers, each checked; a damaged entry is skipped. */
 export function readBuffers(): KeptBuffer[] {
   try {
-    const raw = storage()?.getItem(BUFFERS_KEY);
+    const raw = safeLocalStorage()?.getItem(BUFFERS_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     const list = (parsed as { buffers?: unknown } | null)?.buffers;
