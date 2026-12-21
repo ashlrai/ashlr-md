@@ -16,6 +16,11 @@ Released 2026-12-19. [Release notes and downloads](https://github.com/ashlrai/as
 
 ### Fixed
 
+- Typing in a paragraph in the editor no longer adds backslashes to the rest of it. A wikilink was saved as `\[\[Note]]`, which Obsidian does not read as a link, `snake_case` as `snake\_case` and `*.md` as `\*.md`. A backslash is now written only where the text would read differently without it, and a block that already wrote `snake\_case` keeps it.
+- Editing the last list, table or code block of a document that starts with a heading no longer adds two blank lines to the end of the file on each edit.
+- On Windows, a link or image written from the root (`[x](/shared/x.md)`) now opens on the drive or share of the document that holds it, not on the drive the app runs from.
+- The message for a `//host/x.md` link that is not opened no longer repeats the whole address.
+
 - A failed export, save or diff apply no longer ends its toast on a bare reason such as "Export failed: html-to-docx exploded". When the reason is not an operating system failure (which already carries its own fix), the toast now adds a next step: retry or choose another folder for an export, and for a save, that the text is still open and File > Save As can write it elsewhere. ([#2543](https://github.com/ashlrai/ashlr-md/pull/2543))
 
 ## [0.7.11] - 2026-12-19

@@ -61,7 +61,7 @@ function decode(s: string): string {
  * The absolute path `rel` (a link destination, `/`-separated, decoded)
  * names from the document at `docPath`, `.` and `..` resolved; `null` when
  * there is no document to resolve it from. A `..` never climbs past the
- * root.
+ * root, and a `/rooted` one stays on a Windows document's drive or share.
  */
 export function resolveFromDocument(
   docPath: string | null,
@@ -69,25 +69,30 @@ export function resolveFromDocument(
 ): string | null {
   const windows = docPath != null && /^[a-z]:\\|^\\\\/i.test(docPath);
   const sep = windows ? "\\" : "/";
-  const absolute = rel.startsWith("/") || /^[a-z]:[\\/]/i.test(rel);
-  if (!absolute && !docPath) return null;
-  const parts = absolute ? [] : (docPath ?? "").split(/[\\/]/).slice(0, -1);
-  // The root ("" before a leading `/`, or a drive) is never popped.
-  const root = absolute
-    ? /^[a-z]:/i.test(rel)
-      ? rel.slice(0, 2)
-      : ""
-    : (parts[0] ?? "");
-  const out = absolute ? [root] : parts;
-  // Preserve UNC roots, including the extra device/UNC components in DOS device
-  // Windows paths (both ? and . prefixes), before handling ordinary shares.
-  const rootLength =
-    !absolute && /^\\\\[?.]\\UNC[\\/][^\\/]+[\\/][^\\/]+[\\/]/i.test(docPath ?? "")
+  const drive = /^[a-z]:[\\/]/i.test(rel);
+  const rooted = rel.startsWith("/");
+  if (!drive && !rooted && !docPath) return null;
+  const docParts = (docPath ?? "").split(/[\\/]/);
+  // The root is never popped: "" before a leading `/`, a drive, or a UNC
+  // share with the extra device/UNC components of a DOS device path (both
+  // ? and . prefixes).
+  const rootLength = drive
+    ? 1
+    : /^\\\\[?.]\\UNC[\\/][^\\/]+[\\/][^\\/]+[\\/]/i.test(docPath ?? "")
       ? 6
-      : !absolute && /^\\\\[^\\/]+[\\/][^\\/]+[\\/]/.test(docPath ?? "")
+      : /^\\\\[^\\/]+[\\/][^\\/]+[\\/]/.test(docPath ?? "")
         ? 4
         : 1;
-  const rest = absolute && root !== "" ? rel.slice(2) : rel;
+  // `/x.md` from a Windows document is on that document's drive or share:
+  // it resolved to `\x.md`, which Windows reads on the app's own drive.
+  const out = drive
+    ? [rel.slice(0, 2)]
+    : rooted
+      ? windows
+        ? docParts.slice(0, rootLength)
+        : [""]
+      : docParts.slice(0, -1);
+  const rest = drive ? rel.slice(2) : rel;
   for (const seg of rest.split(/[\\/]/)) {
     if (seg === "" || seg === ".") continue;
     if (seg === "..") {
@@ -124,10 +129,9 @@ export function linkTarget(
   if (h.startsWith("#")) return { kind: "anchor", id: decode(h.slice(1)) };
   if (EXTERNAL.test(h)) return { kind: "external" };
   if (SCHEME.test(h) || h.startsWith("//")) {
-    return {
-      kind: "blocked",
-      reason: `Ashlr MD does not open ${h.split(":")[0] || "this kind of"} links.`,
-    };
+    // `//host/x.md` has no scheme to name: it printed the whole address.
+    const scheme = h.startsWith("//") ? "//" : h.split(":")[0];
+    return { kind: "blocked", reason: `Ashlr MD does not open ${scheme} links.` };
   }
   const { path, fragment } = splitHref(h);
   const rel = decode(path);

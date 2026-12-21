@@ -18,6 +18,7 @@ import { useDocumentStore } from "../store/documentStore";
 import { useToastStore } from "../store/toastStore";
 import {
   anchorElement,
+  editorImageUrl,
   imageSource,
   linkTarget,
   resolveFromDocument,
@@ -577,5 +578,337 @@ describe("the read view follows links and shows local images", () => {
       path: "/v/assets/my pic.png",
     });
     expect(host.textContent).toContain("Missing image “gone”");
+  });
+});
+
+describe("resolveFromDocument: rooted and drive paths", () => {
+  it("reads a /rooted or drive path without a document to resolve it from", () => {
+    expect(resolveFromDocument(null, "/abs/notes/x.md")).toBe("/abs/notes/x.md");
+    expect(resolveFromDocument(null, "C:/notes/x.md")).toBe("C:/notes/x.md");
+    expect(resolveFromDocument(null, "x.md")).toBeNull();
+  });
+
+  it("drops . segments and doubled separators, and stops .. at the root", () => {
+    expect(resolveFromDocument("/v/n/doc.md", "./a//b/./c.md")).toBe("/v/n/a/b/c.md");
+    expect(resolveFromDocument("/v/doc.md", "../../../x.md")).toBe("/x.md");
+    expect(resolveFromDocument("/v/doc.md", "../..")).toBe("/");
+    expect(resolveFromDocument("/v/doc.md", "/a/../../b.md")).toBe("/b.md");
+  });
+
+  it("keeps a /rooted link on the Windows document's drive or share", () => {
+    // It resolved to `\shared\x.md`, which Windows reads on the app's drive.
+    expect(resolveFromDocument("D:\\v\\n\\doc.md", "/shared/x.md")).toBe(
+      "D:\\shared\\x.md",
+    );
+    expect(resolveFromDocument("D:\\v\\doc.md", "/../..")).toBe("D:\\");
+    expect(resolveFromDocument("\\\\server\\share\\n\\doc.md", "/a/../../x.md")).toBe(
+      "\\\\server\\share\\x.md",
+    );
+    expect(linkTarget("/shared/x.md#part", "D:\\v\\doc.md")).toEqual({
+      kind: "document",
+      path: "D:\\shared\\x.md",
+      fragment: "part",
+    });
+    expect(imageSource("/img/a.png", "D:\\v\\doc.md")).toEqual({
+      kind: "local",
+      path: "D:\\img\\a.png",
+    });
+  });
+
+  it("takes a drive path as written, from any document", () => {
+    expect(resolveFromDocument("C:\\v\\doc.md", "D:\\x\\..\\y.md")).toBe("D:\\y.md");
+    expect(resolveFromDocument("\\\\server\\share\\doc.md", "D:/a/../../y.md")).toBe(
+      "D:\\y.md",
+    );
+    // A drive letter is a path, not a URL scheme.
+    expect(linkTarget("C:\\notes\\x.md", "C:\\v\\doc.md")).toEqual({
+      kind: "document",
+      path: "C:\\notes\\x.md",
+      fragment: null,
+    });
+  });
+});
+
+describe("linkTarget: what a destination is read as", () => {
+  const doc = "/v/n/doc.md";
+
+  it("says which kind of link it does not open", () => {
+    expect(linkTarget("javascript:alert(1)", doc)).toEqual({
+      kind: "blocked",
+      reason: "Ashlr MD does not open javascript links.",
+    });
+    // No scheme to name: the reason used to print the whole address.
+    expect(linkTarget("//evil.example/x.md", doc)).toEqual({
+      kind: "blocked",
+      reason: "Ashlr MD does not open // links.",
+    });
+  });
+
+  it("refuses an empty, blank or missing destination", () => {
+    for (const h of ["", "   ", undefined]) {
+      expect(linkTarget(h, doc)).toEqual({
+        kind: "blocked",
+        reason: "The link has no destination.",
+      });
+    }
+  });
+
+  it("leaves a web, mail or phone link to the system whatever its case", () => {
+    for (const h of ["HTTPS://x.org", "Http://x.org/a.md", "MAILTO:a@b.co", "tel:+1"]) {
+      expect(linkTarget(h, doc)).toEqual({ kind: "external" });
+    }
+  });
+
+  it("takes a ?query off the path and keeps an encoded ? or # in the name", () => {
+    expect(linkTarget("other.md?plain=1#sec", doc)).toEqual({
+      kind: "document",
+      path: "/v/n/other.md",
+      fragment: "sec",
+    });
+    expect(linkTarget("what%3F%23.md", doc)).toEqual({
+      kind: "document",
+      path: "/v/n/what?#.md",
+      fragment: null,
+    });
+    // Only the first # splits: the rest is the fragment's.
+    expect(linkTarget("other.md#a#b?c", doc)).toMatchObject({ fragment: "a#b?c" });
+    expect(linkTarget("  other.md  ", doc)).toMatchObject({ path: "/v/n/other.md" });
+  });
+
+  it("reads a query or fragment with no path as a place in this document", () => {
+    expect(linkTarget("?x=1#top", doc)).toEqual({ kind: "anchor", id: "top" });
+    expect(linkTarget("#Caf%C3%A9", doc)).toEqual({ kind: "anchor", id: "Café" });
+    expect(linkTarget("other.md#", doc)).toMatchObject({
+      kind: "document",
+      fragment: "",
+    });
+  });
+
+  it("takes text that is not valid percent-encoding as it is written", () => {
+    expect(linkTarget("100%.md", doc)).toEqual({
+      kind: "document",
+      path: "/v/n/100%.md",
+      fragment: null,
+    });
+    expect(linkTarget("#50%", doc)).toEqual({ kind: "anchor", id: "50%" });
+  });
+
+  it("opens every Markdown extension, in any case, and no folder", () => {
+    for (const name of ["a.MD", "a.markdown", "a.mdown", "a.mkd", "a.mdx"]) {
+      expect(linkTarget(name, doc)).toEqual({
+        kind: "document",
+        path: `/v/n/${name}`,
+        fragment: null,
+      });
+    }
+    expect(linkTarget("notes/", doc)).toEqual({
+      kind: "blocked",
+      reason: "Only Markdown documents open from links.",
+    });
+  });
+
+  it("refuses a hidden note name, a hidden file and an encoded or backslashed one", () => {
+    for (const h of [
+      ".hidden",
+      "notes/.draft",
+      ".notes.md",
+      "..%2F.ssh%2Fx.md",
+      "a\\.git\\x.md",
+    ]) {
+      expect(linkTarget(h, doc)).toEqual({
+        kind: "blocked",
+        reason: "Links into hidden folders or files are not opened.",
+      });
+    }
+    // `..` and `.` are places, not hidden names.
+    expect(linkTarget("./../x.md", doc)).toMatchObject({ path: "/v/x.md" });
+  });
+
+  it("asks for a saved document before following a relative link or a note", () => {
+    for (const h of ["other.md", "Note"]) {
+      expect(linkTarget(h, null)).toEqual({
+        kind: "blocked",
+        reason: "Save the document to follow its links.",
+      });
+    }
+    // A rooted path needs no document.
+    expect(linkTarget("/abs/x.md", null)).toMatchObject({ path: "/abs/x.md" });
+    expect(linkTarget("#top", null)).toEqual({ kind: "anchor", id: "top" });
+  });
+});
+
+describe("imageSource: what a src is read as", () => {
+  const doc = "/v/doc.md";
+
+  it("says why an image is not shown", () => {
+    for (const s of ["", "  ", undefined]) {
+      expect(imageSource(s, doc)).toEqual({
+        kind: "blocked",
+        reason: "The image has no source.",
+      });
+    }
+    for (const s of [
+      "//cdn.example/a.png",
+      "data:image/png;base64,AA==",
+      "ftp://x/a.png",
+    ]) {
+      expect(imageSource(s, doc)).toEqual({
+        kind: "blocked",
+        reason: "The image's address is not a file or a web URL.",
+      });
+    }
+    expect(imageSource("a.png", null)).toEqual({
+      kind: "blocked",
+      reason: "Save the document to show its images.",
+    });
+    expect(imageSource("..%2F.cache/a.png", doc)).toEqual({
+      kind: "blocked",
+      reason: "Images in hidden folders are not shown.",
+    });
+  });
+
+  it("shows a web image as written and a file less its query and fragment", () => {
+    expect(imageSource(" HTTP://x.org/a.png?w=1 ", doc)).toEqual({
+      kind: "remote",
+      src: "HTTP://x.org/a.png?w=1",
+    });
+    expect(imageSource("img/a.PNG?raw=1#x", doc)).toEqual({
+      kind: "local",
+      path: "/v/img/a.PNG",
+    });
+    for (const ext of ["jpg", "jpeg", "gif", "svg", "webp", "bmp", "avif"]) {
+      expect(imageSource(`a.${ext}`, doc)).toEqual({
+        kind: "local",
+        path: `/v/a.${ext}`,
+      });
+    }
+    expect(imageSource("C:\\pics\\a.png", "C:\\v\\doc.md")).toEqual({
+      kind: "local",
+      path: "C:\\pics\\a.png",
+    });
+  });
+});
+
+describe("editorImageUrl", () => {
+  const doc = "/v/doc.md";
+
+  it("keeps an image the editor holds and reads a local one through Rust", async () => {
+    const read = vi.fn(async (path: string) => `data:image/png;base64,${btoa(path)}`);
+    for (const held of ["data:image/png;base64,AA==", "blob:tauri://localhost/1"]) {
+      expect(await editorImageUrl(held, doc, read)).toBe(held);
+    }
+    expect(read).not.toHaveBeenCalled();
+    expect(await editorImageUrl("img/my%20pic.png", doc, read)).toBe(
+      `data:image/png;base64,${btoa("/v/img/my pic.png")}`,
+    );
+    expect(read.mock.calls).toEqual([["/v/img/my pic.png"]]);
+  });
+
+  it("shows nothing for an image that is refused or cannot be read", async () => {
+    const read = vi.fn(async () => "data:image/png;base64,AA==");
+    for (const refused of [
+      "notes.md",
+      ".cache/a.png",
+      "file:///a.png",
+      "data:text/html,x",
+    ]) {
+      expect(await editorImageUrl(refused, doc, read)).toBe("");
+    }
+    expect(await editorImageUrl("a.png", null, read)).toBe("");
+    // Nothing that is refused reaches the reader.
+    expect(read).not.toHaveBeenCalled();
+    const missing = vi.fn(async () => {
+      throw new Error("No such file");
+    });
+    expect(await editorImageUrl("gone.png", doc, missing)).toBe("");
+  });
+});
+
+describe("anchorElement: the ways a fragment names an element", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("finds an id as written, as the sanitizer prefixes it, then as a heading slug", () => {
+    document.body.innerHTML =
+      '<h2 id="my-heading">My Heading</h2><sup id="user-content-fn-1">1</sup>' +
+      '<p id="My Heading">exact</p>';
+    // The id as written wins over the slug of the same text.
+    expect(anchorElement("My Heading")?.textContent).toBe("exact");
+    expect(anchorElement("fn-1")?.id).toBe("user-content-fn-1");
+    document.querySelector("p")?.remove();
+    expect(anchorElement("My Heading")?.id).toBe("my-heading");
+    expect(anchorElement("My Heading!")?.id).toBe("my-heading");
+  });
+
+  it("finds nothing for an empty or unknown fragment, and reads an id as text", () => {
+    document.body.innerHTML =
+      '<h2 id="a.b:c">odd</h2><h2 id="1st">first</h2><p class="x" id="y">p</p>';
+    expect(anchorElement("")).toBeNull();
+    expect(anchorElement("nowhere")).toBeNull();
+    // An id is matched as text, never read as part of a selector.
+    expect(anchorElement("a.b:c")?.textContent).toBe("odd");
+    expect(anchorElement("1st")?.textContent).toBe("first");
+    expect(anchorElement("y.x")).toBeNull();
+  });
+});
+
+describe("scrollToFragment: waiting for the heading to render", () => {
+  let scrolled: Element[];
+  const original = Element.prototype.scrollIntoView;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    scrolled = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    Element.prototype.scrollIntoView = original;
+    document.body.innerHTML = "";
+  });
+
+  it("scrolls at once to a heading that is there", () => {
+    document.body.innerHTML = '<h2 id="setup">Setup</h2>';
+    scrollToFragment("setup");
+    expect(scrolled.map((el) => el.id)).toEqual(["setup"]);
+    vi.runAllTimers();
+    expect(scrolled).toHaveLength(1);
+  });
+
+  it("scrolls once to a heading that renders after the link is followed", () => {
+    scrollToFragment("Late Heading");
+    vi.advanceTimersByTime(200);
+    expect(scrolled).toEqual([]);
+    document.body.innerHTML = '<h2 id="late-heading">Late Heading</h2>';
+    vi.advanceTimersByTime(60);
+    expect(scrolled.map((el) => el.id)).toEqual(["late-heading"]);
+    vi.runAllTimers();
+    expect(scrolled).toHaveLength(1);
+  });
+
+  it("stops waiting when told to, and by itself within a second", () => {
+    const stop = scrollToFragment("setup");
+    stop();
+    document.body.innerHTML = '<h2 id="setup">Setup</h2>';
+    vi.runAllTimers();
+    expect(scrolled).toEqual([]);
+
+    document.body.innerHTML = "";
+    scrollToFragment("setup");
+    vi.advanceTimersByTime(1000);
+    expect(vi.getTimerCount()).toBe(0);
+    document.body.innerHTML = '<h2 id="setup">Setup</h2>';
+    vi.runAllTimers();
+    expect(scrolled).toEqual([]);
+  });
+
+  it("does nothing for an empty fragment", () => {
+    const stop = scrollToFragment("");
+    expect(vi.getTimerCount()).toBe(0);
+    expect(() => stop()).not.toThrow();
   });
 });
