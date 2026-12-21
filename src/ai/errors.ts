@@ -319,6 +319,14 @@ export function describeAIError(err: unknown): AIErrorInfo {
         setup: "key",
       };
     }
+    if (status === 403) {
+      return {
+        message:
+          "Ashlr MD Cloud refused your token (HTTP 403): the account may not include hosted AI. Check the token in Preferences, Hosted AI, then send again.",
+        detail,
+        setup: "key",
+      };
+    }
     if (status === 429) {
       return {
         message: "Ashlr MD Cloud is rate limiting you. Wait a minute, then retry.",
@@ -328,6 +336,19 @@ export function describeAIError(err: unknown): AIErrorInfo {
     if (status !== null && status >= 500) {
       return {
         message: "Ashlr MD Cloud had a server error. Wait a moment, then retry.",
+        detail,
+      };
+    }
+    if (status !== null && status >= 400) {
+      return {
+        message: `Ashlr MD Cloud refused the request (HTTP ${status}). Update Ashlr MD, or select less text, then send again.`,
+        detail,
+        setup: "config",
+      };
+    }
+    if (/empty response body/i.test(raw)) {
+      return {
+        message: "Ashlr MD Cloud sent no answer. Wait a moment, then retry.",
         detail,
       };
     }

@@ -287,6 +287,24 @@ describe("describeAIError", () => {
       setup: undefined,
     },
     {
+      name: "a hosted token the account is not allowed to use",
+      raw: "Hosted provider: request failed with status 403",
+      says: "Check the token in Preferences, Hosted AI",
+      setup: "key",
+    },
+    {
+      name: "a hosted request the server refuses",
+      raw: "Hosted provider: request failed with status 400",
+      says: "Ashlr MD Cloud refused the request (HTTP 400). Update Ashlr MD",
+      setup: "config",
+    },
+    {
+      name: "a hosted answer with no body",
+      raw: "Hosted provider: empty response body",
+      says: "Ashlr MD Cloud sent no answer. Wait a moment, then retry.",
+      setup: undefined,
+    },
+    {
       name: "the on-device model switched off",
       raw: "Apple Foundation Models unavailable: Apple Intelligence is not enabled",
       says: "Turn on Apple Intelligence in System Settings, then restart Ashlr MD",
