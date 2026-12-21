@@ -173,4 +173,158 @@ describe("WYSIWYG editor: the table menu", () => {
     expect(saved).toMatch(/^Intro text\.\n\n\|.*\|\n\| *:?-+/);
     expect(saved.endsWith("\n\nOutro text.\n")).toBe(true);
   });
+
+  /** Open the menu in the cell `cell`, press `label`, wait for the editor to settle. */
+  async function pressMenu(cell: string, label: string) {
+    const v = await mount(TABLE_DOC);
+    await openMenuAt(v, cell);
+    const button = menuButton(label);
+    expect(button, label).toBeDefined();
+    await act(async () => button?.click());
+    await wait(100);
+    return v;
+  }
+
+  const tableRows = () =>
+    useDocumentStore
+      .getState()
+      .content.split("\n")
+      .filter((l) => l.startsWith("|"))
+      .map((l) => l.replace(/\s+/g, " ").trim());
+
+  it.each([
+    ["a", "Insert row above", 4],
+    ["1", "Insert row above", 4],
+    ["1", "Insert row below", 4],
+    ["1", "Delete row", 2],
+  ])("%s > %s leaves a table of %i lines, the menu closed", async (cell, label, lines) => {
+    await pressMenu(cell, label);
+    expect(tableRows()).toHaveLength(lines);
+    expect(menuButton(label)).toBeUndefined();
+    expect(useDocumentStore.getState().content).toContain("Outro text.");
+  });
+
+  it.each([
+    ["Insert col left", 3, "| a | b |"],
+    ["Insert col right", 3, "| a |"],
+  ])("%s adds a column beside the cursor's", async (label, cols) => {
+    await pressMenu("a", label);
+    for (const row of tableRows()) expect(row.split("|").length - 2).toBe(cols);
+    const [header] = tableRows();
+    // The new, empty column is on the named side of "a".
+    expect(label.endsWith("left") ? /^\| +\| a \|/ : /^\| a \| +\|/).toSatisfy(
+      (re: RegExp) => re.test(header),
+    );
+  });
+
+  it("Delete row from the keyboard removes the row the cursor is in, not the header", async () => {
+    await pressMenu("1", "Delete row");
+    const rows = tableRows();
+    expect(rows[0]).toMatch(/^\| a \| b \|$/);
+    expect(rows.join("\n")).not.toContain("| 1 |");
+  });
+
+  it("Delete row removes the second data row when the cursor is in it", async () => {
+    const v = await mount("| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n");
+    await openMenuAt(v, "3");
+    await act(async () => menuButton("Delete row")?.click());
+    await wait(100);
+    const joined = tableRows().join("\n");
+    expect(joined).toContain("| 1 | 2 |");
+    expect(joined).not.toContain("| 3 | 4 |");
+  });
+
+  it("Insert row above puts the new row before the cursor's, not before the header", async () => {
+    await pressMenu("1", "Insert row above");
+    const rows = tableRows();
+    expect(rows[0]).toMatch(/^\| a \| b \|$/);
+    expect(rows[3]).toMatch(/^\| 1 \| 2 \|$/);
+  });
+
+  it("Delete col removes only the cursor's column", async () => {
+    await pressMenu("b", "Delete col");
+    expect(tableRows().join("\n")).toMatch(/^\| a \|\n\| -+ \|\n\| 1 \|$/);
+  });
+
+  it.each([
+    ["left", /:-+/],
+    ["center", /:-+:/],
+    ["right", /-+:/],
+  ])("Align %s sets only that column's marker", async (align, marker) => {
+    await pressMenu("a", `Align ${align}`);
+    const [, rule] = tableRows();
+    const [first, second] = rule.split("|").slice(1, 3);
+    expect(first).toMatch(marker);
+    expect(second).not.toContain(":");
+  });
+
+  it("the cell toolbar aligns the column it was opened on", async () => {
+    const v = await mount(TABLE_DOC);
+    await openMenuAt(v, "b");
+    const walker = document.createTreeWalker(v.dom, NodeFilter.SHOW_TEXT);
+    let text = walker.nextNode();
+    while (text && text.textContent !== "b") text = walker.nextNode();
+    await act(async () => {
+      text?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    const align = host.querySelector<HTMLButtonElement>(
+      '[aria-label="Align column center"]',
+    );
+    expect(align).not.toBeNull();
+    await act(async () => align?.click());
+    await wait(100);
+    const [, rule] = tableRows();
+    const [first, second] = rule.split("|").slice(1, 3);
+    expect(first).not.toContain(":");
+    expect(second).toMatch(/:-+:/);
+  });
+
+  describe("the table wizard", () => {
+    const field = (label: string) =>
+      [...host.querySelectorAll("label")]
+        .find((l) => l.textContent?.startsWith(label))
+        ?.querySelector("input") as HTMLInputElement;
+    const setField = async (input: HTMLInputElement, value: string) => {
+      await act(async () => {
+        const set = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value",
+        )?.set;
+        set?.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+
+    it("builds the size asked for, and never fewer than one row or column", async () => {
+      const v = await mount("Intro text.\n\nOutro text.\n");
+      await openMenuAt(v, "Intro text.");
+      await setField(field("Rows"), "3");
+      await setField(field("Cols"), "0");
+      expect(field("Cols").value).toBe("1");
+      await setField(field("Cols"), "4");
+      await act(async () =>
+        [...host.querySelectorAll<HTMLButtonElement>(".table-wizard-btn")]
+          .find((b) => b.textContent === "Insert")
+          ?.click(),
+      );
+      await wait(400);
+      const rows = tableRows();
+      // Header, rule and the rows asked for; four columns each.
+      expect(rows.length).toBeGreaterThanOrEqual(4);
+      for (const row of rows) expect(row.split("|").length - 2).toBe(4);
+      expect(host.querySelector(".table-wizard-modal")).toBeNull();
+    });
+
+    it("Cancel closes it and leaves the text alone", async () => {
+      const v = await mount("Intro text.\n\nOutro text.\n");
+      await openMenuAt(v, "Intro text.");
+      await act(async () =>
+        [...host.querySelectorAll<HTMLButtonElement>(".table-wizard-btn")]
+          .find((b) => b.textContent === "Cancel")
+          ?.click(),
+      );
+      expect(host.querySelector(".table-wizard-modal")).toBeNull();
+      expect(useDocumentStore.getState().content).toBe("Intro text.\n\nOutro text.\n");
+    });
+  });
 });

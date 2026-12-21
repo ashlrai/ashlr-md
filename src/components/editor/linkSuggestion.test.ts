@@ -13,7 +13,14 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-it("accepts a link suggestion at the original paste position after the cursor moves", async () => {
+/** Paste a bare URL into "Before  after." in a mounted editor, move the cursor away, and run `scenario` once the suggestion shows. */
+async function withPastedUrl(
+  scenario: (ctx: {
+    view: EditorView;
+    host: HTMLElement;
+    accept: () => HTMLButtonElement | null;
+  }) => Promise<void>,
+) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
@@ -61,6 +68,16 @@ it("accepts a link suggestion at the original paste position after the cursor mo
     const accept = () =>
       host.querySelector<HTMLButtonElement>(".link-suggestion-accept");
     await pollUntil(() => accept() !== null, tick);
+    await scenario({ view, host, accept });
+  } finally {
+    act(() => root.unmount());
+    vi.restoreAllMocks();
+    host.remove();
+  }
+}
+
+it("accepts a link suggestion at the original paste position after the cursor moves", () =>
+  withPastedUrl(async ({ view, host, accept }) => {
     const button = accept();
     if (!button) throw new Error("Missing link suggestion");
     await act(async () => button.click());
@@ -69,9 +86,23 @@ it("accepts a link suggestion at the original paste position after the cursor mo
       "Before [Example](https://www.example.com) after.",
     );
     expect(accept()).toBeNull();
-  } finally {
-    act(() => root.unmount());
-    vi.restoreAllMocks();
-    host.remove();
-  }
-});
+    expect(host.querySelector(".link-suggestion-pill")).toBeNull();
+  }));
+
+it("dismissing the suggestion keeps the URL as pasted", () =>
+  withPastedUrl(async ({ view, host, accept }) => {
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(".link-suggestion-dismiss")?.click(),
+    );
+    expect(accept()).toBeNull();
+    expect(view.state.doc.textContent).toBe("Before www.example.com after.");
+  }));
+
+it("a click elsewhere dismisses the suggestion and keeps the URL as pasted", () =>
+  withPastedUrl(async ({ view, accept }) => {
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(accept()).toBeNull();
+    expect(view.state.doc.textContent).toBe("Before www.example.com after.");
+  }));
