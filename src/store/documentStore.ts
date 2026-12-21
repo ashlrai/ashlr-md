@@ -793,7 +793,10 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         filters: [{ name: "Markdown", extensions: ["md", "markdown", "mdx", "txt"] }],
       });
     } catch (e) {
-      return String(e);
+      return failureText(
+        e,
+        "Your text is still open here. Retry Save As, or use File > Save to write it in place.",
+      );
     }
     if (!dest) return "cancelled";
     // The file may be open in another tab already: it used to stay open

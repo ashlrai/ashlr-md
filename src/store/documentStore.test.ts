@@ -1062,6 +1062,15 @@ describe("documentStore — a file deleted or moved while open", () => {
     expect("/a.md" in files).toBe(false);
   });
 
+  it("saveAs says what to do when the picker itself fails", async () => {
+    versionedDisk({ "/a.md": "v0" });
+    await useDocumentStore.getState().openPath("/a.md");
+    pickMock.mockRejectedValueOnce(new Error("dialog crashed"));
+    const reason = await useDocumentStore.getState().saveAs();
+    expect(reason).toContain("dialog crashed");
+    expect(reason).toContain("Retry Save As");
+  });
+
   it("Save As writes the text under a new name, which the tab follows", async () => {
     const files: Record<string, string> = { "/a.md": "v0" };
     versionedDisk(files);
