@@ -386,13 +386,19 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
         e.preventDefault();
         const coords = view.coordsAtPos(view.state.selection.from);
         if (offset !== null) {
-          // Inside an existing table → open the table context-menu.
+          // Inside an existing table → open the table context-menu on the
+          // cell the cursor is in (it was always the first row and column,
+          // so "Delete row" from the keyboard deleted the header).
+          const at = view.domAtPos(view.state.selection.from).node;
+          const { row, col } = cellIndicesFromTarget(
+            at instanceof Element ? at : at.parentElement,
+          );
           setTableMenu({
             top: coords.top,
             left: coords.left,
             cursorOffset: offset,
-            rowIndex: 0,
-            colIndex: 0,
+            rowIndex: row,
+            colIndex: col,
           });
           setTableToolbar(null);
         } else {

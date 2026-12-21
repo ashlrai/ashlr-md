@@ -123,7 +123,9 @@ describe("Save As", () => {
     disk({ "/a.md": "v0" });
     await store().openPath("/a.md");
     pickMock.mockRejectedValueOnce("picker crashed");
-    expect(await store().saveAs()).toBe("picker crashed");
+    expect(await store().saveAs()).toBe(
+      "picker crashed. Your text is still open here. Retry Save As, or use File > Save to write it in place.",
+    );
     expect(store().path).toBe("/a.md");
   });
 
