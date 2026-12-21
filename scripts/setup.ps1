@@ -78,4 +78,4 @@ if (-not (Test-Path -LiteralPath (Join-Path $repo 'node_modules'))) {
 if ($LASTEXITCODE -ne 0) { throw "smoke: cargo metadata failed (exit $LASTEXITCODE). Run 'cargo metadata --manifest-path src-tauri/Cargo.toml' to see why the workspace did not parse." }
 Write-Host '[ashlr-md] Setup complete. Smoke checks passed.'
 Write-Host 'Next: SKIP_APP_BUILD=1 bash scripts/install.sh on macOS and Linux. On Windows, scripts/install.ps1 installs the latest release.'
-Write-Host 'Discord: https://discord.gg/jBQrSU6XeD (The Dev Shack)'
+Write-Host 'Discord: https://discord.gg/rtBcPuDJxG (Ashlr Engineering Lab)'
