@@ -156,7 +156,7 @@ test('setup.sh is non-interactive and names macOS and Linux', () => {
   assert.match(source, /Darwin/);
   assert.match(source, /Linux/);
   assert.match(source, /bun install --frozen-lockfile --ignore-scripts/);
-  assert.match(source, /discord\.gg\/jBQrSU6XeD/);
+  assert.match(source, /discord\.gg\/rtBcPuDJxG/);
 });
 
 /** The text of `name() { ... }` in `source`, extracted by brace counting. */
