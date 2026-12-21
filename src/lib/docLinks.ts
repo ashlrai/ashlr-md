@@ -155,7 +155,7 @@ export function linkTarget(
 
 /**
  * Extensions that make a link's last segment a file name rather than a
- * note's: the kinds a wikilink resolves to (`resolve_wikilink`'s
+ * note's: the kinds a wikilink resolves to (`resolve_wikilinks`'s
  * MD_EXTENSIONS, LINKABLE_EXTENSIONS and TEXT_EXTENSIONS in
  * src-tauri/src/document.rs).
  */
@@ -183,7 +183,7 @@ function isBareName(rel: string): boolean {
 
 /**
  * {@link linkTarget}, with a bare note name looked up as a wikilink is
- * (`resolve_wikilink`: this folder, the vault root, then by name anywhere
+ * (`resolve_wikilinks`: this folder, the vault root, then by name anywhere
  * in the vault, inside the vault only). Both a click and the hover preview
  * resolve links here, so they name the same file. A bare `[x](Note)` used
  * to be refused with a toast while its preview showed the note.

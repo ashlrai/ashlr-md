@@ -1,10 +1,11 @@
 /**
  * wikilink.ts — resolve a wikilink target to an absolute file path.
  *
- * Resolution runs in Rust (`resolve_wikilink`), scoped to the effective vault
+ * Resolution runs in Rust (`resolve_wikilinks`), scoped to the effective vault
  * root (Obsidian-faithful: vault-wide, closest-to-current-doc wins) and falling
  * back to the current document's directory. Results are memoized per
- * (vaultRoot, baseDir, target) so hover/render don't spam IPC.
+ * (vaultRoot, baseDir, target) so hover/render don't spam IPC, and the links
+ * a render asks about together go to Rust in one call ({@link askRust}).
  *
  * A RESOLVED path is cached until a file changes, appears or is renamed on
  * disk ({@link watchWikilinkChanges}): it was cached for the session, so a
@@ -82,6 +83,69 @@ export async function watchWikilinkChanges(): Promise<() => void> {
   };
 }
 
+/** The targets asked about from one folder of one vault, and who asked. */
+interface Batch {
+  baseDir: string;
+  vaultRoot: string | null;
+  asked: Map<
+    string,
+    { resolve: (path: string | null) => void; reject: (e: unknown) => void }[]
+  >;
+}
+let batches: Map<string, Batch> | null = null;
+
+/**
+ * Ask Rust where `target` is, together with every other target asked about
+ * in the same turn: a rendered document's links all resolve at once, and
+ * each was its own command and its own walk of the whole vault (50 links by
+ * name read every folder of the vault 50 times, about 3 s in a vault of
+ * 4,000 notes). One command answers them from a single walk, and a target
+ * linked twice is asked about once. Rejects when the command fails.
+ */
+function askRust(
+  vaultRoot: string | null,
+  baseDir: string,
+  target: string,
+): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    if (batches === null) {
+      batches = new Map();
+      queueMicrotask(sendBatches);
+    }
+    const key = `${vaultRoot ?? ""}|${baseDir}`;
+    let batch = batches.get(key);
+    if (!batch) {
+      batch = { baseDir, vaultRoot, asked: new Map() };
+      batches.set(key, batch);
+    }
+    const askers = batch.asked.get(target) ?? [];
+    askers.push({ resolve, reject });
+    batch.asked.set(target, askers);
+  });
+}
+
+function sendBatches(): void {
+  const sending = batches ?? new Map<string, Batch>();
+  batches = null;
+  for (const { baseDir, vaultRoot, asked } of sending.values()) {
+    const targets = [...asked.keys()];
+    const all = [...asked.values()];
+    // The call itself may throw (no IPC yet), which is a failure like any other.
+    new Promise<(string | null)[]>((resolve) => {
+      resolve(invoke("resolve_wikilinks", { baseDir, targets, vaultRoot }));
+    }).then(
+      (paths) => {
+        all.forEach((askers, i) => {
+          for (const a of askers) a.resolve(paths?.[i] ?? null);
+        });
+      },
+      (e) => {
+        for (const a of all.flat()) a.reject(e);
+      },
+    );
+  }
+}
+
 /**
  * Resolve `target` to an absolute path, or `null` if it can't be found.
  * It is resolved from the document at `fromPath` (an embedded note's own
@@ -102,13 +166,9 @@ export async function resolveWikilink(
     return cached.value;
   }
   try {
-    const resolved = await invoke<string | null>("resolve_wikilink", {
-      baseDir: dir,
-      target,
-      vaultRoot,
-    });
-    cache.set(key, { value: resolved ?? null, at: Date.now() });
-    return resolved ?? null;
+    const resolved = await askRust(vaultRoot, dir, target);
+    cache.set(key, { value: resolved, at: Date.now() });
+    return resolved;
   } catch {
     // Don't cache transient IPC failures (e.g. cold start) — a permanent null
     // would render a valid link as broken for the rest of the session.

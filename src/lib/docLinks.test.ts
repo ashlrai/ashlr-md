@@ -240,16 +240,16 @@ describe("resolveLinkTarget", () => {
     invalidateWikilinkCache();
     invokeMock.mockReset();
     invokeMock.mockImplementation((command: string) =>
-      Promise.resolve(command === "resolve_wikilink" ? "/v/notes/Plan.md" : null),
+      Promise.resolve(command === "resolve_wikilinks" ? ["/v/notes/Plan.md"] : null),
     );
     expect(await resolveLinkTarget("Plan#Goals%202", "/v/notes/doc.md")).toEqual({
       kind: "document",
       path: "/v/notes/Plan.md",
       fragment: "Goals 2",
     });
-    expect(invokeMock).toHaveBeenCalledWith("resolve_wikilink", {
+    expect(invokeMock).toHaveBeenCalledWith("resolve_wikilinks", {
       baseDir: "/v/notes",
-      target: "Plan",
+      targets: ["Plan"],
       vaultRoot: null,
     });
     invokeMock.mockReset();
@@ -520,9 +520,11 @@ describe("the read view follows links and shows local images", () => {
 
   it("opens a bare [x](Note) as a wikilink resolves it, and says when there is none", async () => {
     invalidateWikilinkCache();
-    invokeMock.mockImplementation((cmd: string, args?: { target?: string }) => {
-      if (cmd === "resolve_wikilink") {
-        return Promise.resolve(args?.target === "Plan" ? "/v/notes/Plan.md" : null);
+    invokeMock.mockImplementation((cmd: string, args?: { targets?: string[] }) => {
+      if (cmd === "resolve_wikilinks") {
+        return Promise.resolve(
+          (args?.targets ?? []).map((t) => (t === "Plan" ? "/v/notes/Plan.md" : null)),
+        );
       }
       return Promise.resolve(null);
     });
@@ -531,9 +533,9 @@ describe("the read view follows links and shows local images", () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
-    expect(invokeMock).toHaveBeenCalledWith("resolve_wikilink", {
+    expect(invokeMock).toHaveBeenCalledWith("resolve_wikilinks", {
       baseDir: "/v",
-      target: "Plan",
+      targets: ["Plan"],
       vaultRoot: null,
     });
     expect(openPath).toHaveBeenCalledWith("/v/notes/Plan.md", {

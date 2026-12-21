@@ -133,7 +133,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             document::read_markdown_file,
             document::write_markdown_file,
-            document::resolve_wikilink,
+            document::resolve_wikilinks,
             document::detect_vault_root,
             document::open_in_obsidian,
             document::read_image_data_url,
@@ -257,7 +257,7 @@ mod tests {
     /// running one at a time.
     #[test]
     fn blocking_read_commands_stay_off_the_main_thread() {
-        let names = "read_markdown_file resolve_wikilink detect_vault_root \
+        let names = "read_markdown_file resolve_wikilinks detect_vault_root \
             read_image_data_url filter_existing list_markdown_files \
             scan_markdown_files set_ai_key get_ai_key delete_ai_key";
         let sources = [

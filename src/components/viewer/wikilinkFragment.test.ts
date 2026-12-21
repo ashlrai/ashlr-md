@@ -43,8 +43,12 @@ describe("wikilinks to a heading or a block", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     invalidateWikilinkCache();
     invoke.mockReset();
-    invoke.mockImplementation((cmd: string) =>
-      Promise.resolve(cmd === "resolve_wikilink" ? "/v/doc.md" : null),
+    invoke.mockImplementation((cmd: string, args?: { targets?: string[] }) =>
+      Promise.resolve(
+        cmd === "resolve_wikilinks"
+          ? (args?.targets ?? []).map(() => "/v/doc.md")
+          : null,
+      ),
     );
     scrolled.length = 0;
     Element.prototype.scrollIntoView = function (this: Element) {

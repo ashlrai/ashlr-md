@@ -36,13 +36,17 @@ describe("relative links in an embedded note", () => {
       switch (cmd) {
         case "detect_vault_root":
           return Promise.resolve(null);
-        case "resolve_wikilink": {
-          const { baseDir, target } = args as { baseDir: string; target: string };
-          if (baseDir === "/vault" && target === "sub/embedded")
-            return Promise.resolve("/vault/sub/embedded.md");
-          if (baseDir === "/vault/sub" && target === "other")
-            return Promise.resolve("/vault/sub/other.md");
-          return Promise.resolve(null);
+        case "resolve_wikilinks": {
+          const { baseDir, targets } = args as { baseDir: string; targets: string[] };
+          return Promise.resolve(
+            targets.map((target) => {
+              if (baseDir === "/vault" && target === "sub/embedded")
+                return "/vault/sub/embedded.md";
+              if (baseDir === "/vault/sub" && target === "other")
+                return "/vault/sub/other.md";
+              return null;
+            }),
+          );
         }
         case "read_markdown_file":
           return args?.path === "/vault/sub/embedded.md"
@@ -89,10 +93,22 @@ describe("relative links in an embedded note", () => {
     });
     const img = host.querySelector(".wikiembed img");
     expect(img?.getAttribute("src")).toBe("data:image/png;base64,AA==");
+    // The host's own link and embed were looked up together, in one call,
+    // and its vault was looked for once.
+    expect(invoke).toHaveBeenCalledWith("resolve_wikilinks", {
+      baseDir: "/vault",
+      targets: ["top", "sub/embedded"],
+      vaultRoot: null,
+    });
+    expect(
+      invoke.mock.calls.filter(
+        ([cmd, args]) => cmd === "detect_vault_root" && args.start === "/vault/host.md",
+      ),
+    ).toHaveLength(1);
     // Its wikilink is looked up from its folder, and resolves.
-    expect(invoke).toHaveBeenCalledWith("resolve_wikilink", {
+    expect(invoke).toHaveBeenCalledWith("resolve_wikilinks", {
       baseDir: "/vault/sub",
-      target: "other",
+      targets: ["other"],
       vaultRoot: null,
     });
     const wikilink = host.querySelector<HTMLButtonElement>(

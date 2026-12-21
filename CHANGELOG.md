@@ -14,6 +14,10 @@ Released 2026-12-19. [Release notes and downloads](https://github.com/ashlrai/as
 
 ## [Unreleased]
 
+### Changed
+
+- A note with many `[[wikilinks]]` opens without reading the whole vault once per link. The links a document shows are now looked up together, in one pass over the vault's folders, and that pass no longer checks each file on disk to see whether it is a folder. In a vault of 4,000 notes, a note linking to 50 others by name took about 2.9 s to mark its links as found or broken, and took it again after every change on disk; it now takes about 27 ms. Which file each link resolves to is unchanged.
+
 ### Fixed
 
 - A failed export, save or diff apply no longer ends its toast on a bare reason such as "Export failed: html-to-docx exploded". When the reason is not an operating system failure (which already carries its own fix), the toast now adds a next step: retry or choose another folder for an export, and for a save, that the text is still open and File > Save As can write it elsewhere. ([#2543](https://github.com/ashlrai/ashlr-md/pull/2543))

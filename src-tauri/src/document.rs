@@ -442,7 +442,7 @@ pub fn detect_vault_root(start: String) -> Option<String> {
     }
 }
 
-/// Resolve an Obsidian-style wikilink `target` to an absolute file path.
+/// Resolve each Obsidian-style wikilink target to an absolute file path.
 ///
 /// `base_dir` is the directory of the document containing the link; `vault_root`
 /// (when known) scopes the vault-wide name search and enables vault-relative
@@ -464,21 +464,66 @@ pub fn detect_vault_root(start: String) -> Option<String> {
 /// `![[/etc/hosts]]` showed that file inline in the read view, with no
 /// click, and put it into exports and the clipboard; a click on
 /// `[[../../.aws/credentials]]` opened it in a tab, where agents read it.
+///
+/// A document's links are resolved together: `targets` are answered in order
+/// with one walk of the vault for all the names among them. Each link used
+/// to be its own command and its own walk, so a note with 50 links by name
+/// read every folder of the vault 50 times when it opened, and again after
+/// each change on disk.
 #[tauri::command(async)]
-pub fn resolve_wikilink(
+pub fn resolve_wikilinks(
+    base_dir: String,
+    targets: Vec<String>,
+    vault_root: Option<String>,
+) -> Vec<Option<String>> {
+    let base = Path::new(&base_dir);
+    let root = vault_root.as_deref().map(Path::new);
+    // Drop any "#heading" / "#^block" fragment — we resolve the file only.
+    let targets: Vec<&str> = targets
+        .iter()
+        .map(|t| t.split('#').next().unwrap_or(t).trim())
+        .collect();
+    let mut names = NameMatches::default();
+    let steps: Vec<Option<PathStep>> = targets
+        .iter()
+        .map(|target| {
+            if target.is_empty() || is_absolute_target(target) {
+                return None;
+            }
+            let step = resolve_by_path(base, target, root);
+            if let PathStep::ByName { wanted, full_name } = &step {
+                names.want(wanted, *full_name);
+            }
+            Some(step)
+        })
+        .collect();
+    // Returns at once when every target was settled by its path.
+    collect_matches(root.unwrap_or(base), 0, &mut names);
+    steps
+        .into_iter()
+        .zip(targets)
+        .map(|(step, target)| {
+            let found = match step? {
+                PathStep::Found(found) => found?,
+                PathStep::ByName { wanted, full_name } => {
+                    pick_closest(names.take(&wanted, full_name), base, target)?
+                }
+            };
+            linkable(Path::new(&found), base, root).then_some(found)
+        })
+        .collect()
+}
+
+/// One target, for the tests written before links were resolved together.
+#[cfg(test)]
+fn resolve_wikilink(
     base_dir: String,
     target: String,
     vault_root: Option<String>,
 ) -> Option<String> {
-    // Drop any "#heading" / "#^block" fragment — we resolve the file only.
-    let target = target.split('#').next().unwrap_or(&target).trim();
-    if target.is_empty() || is_absolute_target(target) {
-        return None;
-    }
-    let base = Path::new(&base_dir);
-    let root = vault_root.as_deref().map(Path::new);
-    let found = resolve_wikilink_in(base, target, root)?;
-    linkable(Path::new(&found), base, root).then_some(found)
+    resolve_wikilinks(base_dir, vec![target], vault_root)
+        .pop()
+        .flatten()
 }
 
 /// Whether a wikilink target names an absolute path (`/etc/hosts`,
@@ -544,18 +589,28 @@ fn linkable(found: &Path, base: &Path, root: Option<&Path>) -> bool {
     })
 }
 
-/// [`resolve_wikilink`] without the [`linkable`] check.
-fn resolve_wikilink_in(base: &Path, target: &str, root: Option<&Path>) -> Option<String> {
+/// How far a target got by its path alone (steps 1 to 3).
+enum PathStep {
+    /// It names a file by path: that file, when it can be canonicalized.
+    Found(Option<String>),
+    /// It does not: look for a file of this lowercased name (a full file
+    /// name, else a Markdown file's stem) anywhere in the vault.
+    ByName { wanted: String, full_name: bool },
+}
+
+/// Steps 1 to 3 of [`resolve_wikilinks`] for one target, with no [`linkable`]
+/// check.
+fn resolve_by_path(base: &Path, target: &str, root: Option<&Path>) -> PathStep {
     // 1. Exact relative path from the current file's directory.
     let direct = base.join(target);
     if direct.is_file() {
-        return canonical_string(&direct);
+        return PathStep::Found(canonical_string(&direct));
     }
     // 2. Vault-relative path (Obsidian allows `[[folder/note]]` from the root).
     if let Some(r) = root {
         let from_root = r.join(target);
         if from_root.is_file() {
-            return canonical_string(&from_root);
+            return PathStep::Found(canonical_string(&from_root));
         }
     }
     // A note's name may hold a dot (`v1.2 plan`, `2024.01.05`): only an
@@ -576,27 +631,79 @@ fn resolve_wikilink_in(base: &Path, target: &str, root: Option<&Path>) -> Option
         for ext in MD_EXTENSIONS {
             let cand = base.join(format!("{target}.{ext}"));
             if cand.is_file() {
-                return canonical_string(&cand);
+                return PathStep::Found(canonical_string(&cand));
             }
             if let Some(r) = root {
                 let cand = r.join(format!("{target}.{ext}"));
                 if cand.is_file() {
-                    return canonical_string(&cand);
+                    return PathStep::Found(canonical_string(&cand));
                 }
             }
         }
     }
-    // 4. Vault-wide name match: collect every candidate, then pick the closest.
-    let scan_root = root.unwrap_or(base);
+    // 4. Vault-wide name match: the caller collects every candidate for all
+    // its targets in one walk, then picks the closest for each.
     let wanted = Path::new(target)
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(target)
         .to_ascii_lowercase();
+    PathStep::ByName {
+        wanted,
+        full_name: has_ext,
+    }
+}
 
-    let mut matches = Vec::new();
-    collect_matches(scan_root, &wanted, has_ext, 0, &mut matches);
-    pick_closest(matches, base, target)
+/// The files found so far for each name looked up across the vault.
+#[derive(Default)]
+struct NameMatches {
+    /// By lowercased full file name (a target with an extension).
+    names: std::collections::HashMap<String, Vec<std::path::PathBuf>>,
+    /// By lowercased stem, Markdown files only (a target without one).
+    stems: std::collections::HashMap<String, Vec<std::path::PathBuf>>,
+    /// Names still short of [`MAX_CANDIDATES`]; the walk ends at zero.
+    open: usize,
+}
+
+impl NameMatches {
+    fn want(&mut self, wanted: &str, full_name: bool) {
+        let map = if full_name {
+            &mut self.names
+        } else {
+            &mut self.stems
+        };
+        if !map.contains_key(wanted) {
+            map.insert(wanted.to_owned(), Vec::new());
+            self.open += 1;
+        }
+    }
+
+    /// Note `path` as a candidate for each name it answers to.
+    fn offer(&mut self, path: &Path) {
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            return;
+        };
+        let mut add = |found: Option<&mut Vec<std::path::PathBuf>>| {
+            if let Some(found) = found.filter(|f| f.len() < MAX_CANDIDATES) {
+                found.push(path.to_path_buf());
+                if found.len() == MAX_CANDIDATES {
+                    self.open -= 1;
+                }
+            }
+        };
+        add(self.names.get_mut(&name.to_ascii_lowercase()));
+        if !self.stems.is_empty() && is_markdown(path) {
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                add(self.stems.get_mut(&stem.to_ascii_lowercase()));
+            }
+        }
+    }
+
+    /// The candidates for one name (two targets may share it).
+    fn take(&self, wanted: &str, full_name: bool) -> Vec<std::path::PathBuf> {
+        let map = if full_name { &self.names } else { &self.stems };
+        map.get(wanted).cloned().unwrap_or_default()
+    }
 }
 
 fn canonical_string(p: &Path) -> Option<String> {
@@ -605,16 +712,11 @@ fn canonical_string(p: &Path) -> Option<String> {
         .map(|c| c.to_string_lossy().into_owned())
 }
 
-/// Recursively collect files matching `wanted` (full file name when `full_name`,
-/// else Markdown-file stem), case-insensitively. Skips hidden dirs + build dirs.
-fn collect_matches(
-    dir: &Path,
-    wanted: &str,
-    full_name: bool,
-    depth: usize,
-    out: &mut Vec<std::path::PathBuf>,
-) {
-    if depth > WIKILINK_MAX_DEPTH || out.len() >= MAX_CANDIDATES {
+/// Recursively collect the files answering to a name in `out` (full file
+/// name, or Markdown-file stem), case-insensitively. Skips hidden dirs +
+/// build dirs.
+fn collect_matches(dir: &Path, depth: usize, out: &mut NameMatches) {
+    if depth > WIKILINK_MAX_DEPTH || out.open == 0 {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -623,7 +725,13 @@ fn collect_matches(
     let mut subdirs = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
+        // The directory listing says what most entries are; only a link
+        // (followed, as before) or an unknown type costs a `stat`.
+        let is_dir = match entry.file_type() {
+            Ok(kind) if !kind.is_symlink() => kind.is_dir(),
+            _ => path.is_dir(),
+        };
+        if is_dir {
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                 if name.starts_with('.') || name == "node_modules" || name == "target" {
                     continue;
@@ -632,30 +740,13 @@ fn collect_matches(
             subdirs.push(path);
             continue;
         }
-        let hit = if full_name {
-            path.file_name()
-                .and_then(|s| s.to_str())
-                .map(|s| s.to_ascii_lowercase())
-                .as_deref()
-                == Some(wanted)
-        } else {
-            is_markdown(&path)
-                && path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .map(|s| s.to_ascii_lowercase())
-                    .as_deref()
-                    == Some(wanted)
-        };
-        if hit {
-            out.push(path);
-        }
+        out.offer(&path);
     }
     for sub in subdirs {
-        if out.len() >= MAX_CANDIDATES {
+        if out.open == 0 {
             break;
         }
-        collect_matches(&sub, wanted, full_name, depth + 1, out);
+        collect_matches(&sub, depth + 1, out);
     }
 }
 
@@ -1224,6 +1315,82 @@ mod tests {
 
     fn s(p: &std::path::Path) -> String {
         p.to_string_lossy().into_owned()
+    }
+
+    /// A document's links are answered in order from one walk of the vault,
+    /// each as it would be alone: by path, by name, not at all.
+    #[test]
+    fn resolves_a_documents_links_together() {
+        let root = make_tree();
+        for dir in ["x/b", "y", "z", "assets"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("x/b/Dup.md"), b"# far").unwrap();
+        std::fs::write(root.join("y/Dup.md"), b"# near").unwrap();
+        std::fs::write(root.join("assets/diagram.png"), b"png").unwrap();
+        let base = s(&root.join("z"));
+        let vr = Some(s(&root));
+        let targets: Vec<String> = [
+            "Alpha",       // by path, from the vault root
+            "Beta",        // by name
+            "beta#Intro",  // the same name, in another case and with a heading
+            "Nope",        // nowhere
+            "",            // nothing to look for
+            "/etc/hosts",  // absolute: refused
+            "diagram.png", // by full file name
+            "Dup.md",      // two files answer: the shortest path
+            "b/Dup.md",    // the same name, but only one ends with the target
+            "Dup",         // by stem, alongside the full names above
+        ]
+        .map(String::from)
+        .to_vec();
+        let together = resolve_wikilinks(base.clone(), targets.clone(), vr.clone());
+        let ends: Vec<Option<&str>> = vec![
+            Some("Alpha.md"),
+            Some("Beta.md"),
+            Some("Beta.md"),
+            None,
+            None,
+            None,
+            Some("diagram.png"),
+            Some("y/Dup.md"),
+            Some("x/b/Dup.md"),
+            Some("y/Dup.md"),
+        ];
+        assert_eq!(together.len(), targets.len());
+        for ((target, got), end) in targets.iter().zip(&together).zip(ends) {
+            let tail = got.as_deref().map(|p| p.replace('\\', "/"));
+            assert_eq!(
+                tail.as_deref().map(|p| end.is_some_and(|e| p.ends_with(e))),
+                end.map(|_| true),
+                "{target}: {got:?}"
+            );
+            // And as the link alone resolves.
+            assert_eq!(
+                got,
+                &resolve_wikilink(base.clone(), target.clone(), vr.clone()),
+                "{target}"
+            );
+        }
+        assert!(resolve_wikilinks(base, Vec::new(), vr).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The walk reads what an entry is from the directory listing; a linked
+    /// folder is still followed, as when every entry was `stat`ed.
+    #[cfg(unix)]
+    #[test]
+    fn finds_a_note_by_name_through_a_linked_folder() {
+        let root = make_tree();
+        let shelf = root.join("shelf");
+        std::fs::create_dir_all(&shelf).unwrap();
+        std::fs::write(shelf.join("Linked.md"), b"# linked").unwrap();
+        let vault = root.join("vault");
+        std::fs::create_dir_all(&vault).unwrap();
+        std::os::unix::fs::symlink(&shelf, vault.join("shelf")).unwrap();
+        let got = resolve_wikilink(s(&vault), "Linked".into(), None);
+        assert!(got.is_some_and(|p| p.ends_with("Linked.md")));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
