@@ -6,8 +6,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "@milkdown/crepe/theme/common/style.css";
 import "@milkdown/crepe/theme/frame.css";
-import type { ActionId } from "../../ai/actions";
-import { runInlineTransform } from "../../ai/inline";
 import { editorImageUrl } from "../../lib/docLinks";
 import {
   buildLinkMarkdown,
@@ -39,13 +37,7 @@ import { useDocumentStore } from "../../store/documentStore";
 import { remoteImagesAllowed } from "../../store/remoteImagesStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import "../../styles/editor.css";
-import {
-  estimateTokens,
-  InlineAiOverlay,
-  type InlineAnchor,
-  type InlinePhase,
-  inlineFailurePhase,
-} from "./inlineAi";
+import { useInlineTransform } from "./inlineAi";
 
 /**
  * WYSIWYG Markdown editor (Milkdown Crepe). Frontmatter is split off before
@@ -186,14 +178,25 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
   /** useEditor's `get`, for callbacks made before it is defined. */
   const getRef = useRef<(() => Editor | undefined) | null>(null);
 
-  const [anchor, setAnchor] = useState<InlineAnchor | null>(null);
-  const [phase, setPhase] = useState<InlinePhase>({ kind: "menu" });
+  // Inline AI over the selection (the output replaces it as it streams).
+  const { setAnchor, setPhase, abortRef, runningRef, runTransformRef, overlay } =
+    useInlineTransform(() => {
+      const view = proseRef.current;
+      if (!view) return null;
+      const { from, to } = view.state.selection;
+      if (from === to) return null;
+      return {
+        from,
+        to,
+        text: view.state.doc.textBetween(from, to, "\n"),
+        replace: (start, end, text) =>
+          view.dispatch(view.state.tr.insertText(text, start, end)),
+      };
+    });
 
   // Table context-menu + toolbar state.
   const [tableMenu, setTableMenu] = useState<TableMenuAnchor | null>(null);
   const [tableToolbar, setTableToolbar] = useState<TableToolbarAnchor | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const runningRef = useRef(false);
 
   // Table wizard state (⌘⇧T when cursor is NOT inside an existing table).
   const [tableWizard, setTableWizard] = useState<TableWizardState | null>(null);
@@ -218,89 +221,8 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
     if (top < 8) top = view.coordsAtPos(to).bottom + MARGIN;
     setAnchor({ top, left: Math.max(8, start.left) });
     setPhase({ kind: "menu" });
-  }, []);
+  }, [runningRef, setAnchor, setPhase]);
 
-  const runTransform = useCallback(
-    async (actionId: ActionId, label: string, retryCount = 0) => {
-      const view = proseRef.current;
-      if (!view || runningRef.current) return;
-      const { from, to } = view.state.selection;
-      if (from === to) return;
-      const original = view.state.doc.textBetween(from, to, "\n");
-      if (!original.trim()) return;
-
-      const inputTokens = estimateTokens(original);
-      const controller = new AbortController();
-      abortRef.current = controller;
-      runningRef.current = true;
-      setPhase({ kind: "running", label, inputTokens, outputTokens: 0 });
-
-      // We always replace [start, end) with the accumulated output so streaming
-      // stays a single coherent region.
-      const start = from;
-      let end = to;
-      let acc = "";
-
-      const applyOutput = (next: string) => {
-        acc = next;
-        const tr = view.state.tr.insertText(acc, start, end);
-        // Keep the new text selected so the caret/anchor track the output.
-        view.dispatch(tr);
-        end = start + acc.length;
-        setPhase({
-          kind: "running",
-          label,
-          inputTokens,
-          outputTokens: estimateTokens(acc),
-        });
-      };
-
-      try {
-        let pending = "";
-        await runInlineTransform({
-          text: original,
-          actionId,
-          signal: controller.signal,
-          onDelta: (delta) => {
-            pending += delta;
-            applyOutput(pending);
-          },
-        });
-        setAnchor(null);
-        setPhase({ kind: "menu" });
-      } catch (e) {
-        // Restore the original text on any failure or cancel. It replaces
-        // [start, end): before any output that is still the selection,
-        // which [start, start + acc.length) left in place, so a failure
-        // before the first delta doubled the selected text.
-        try {
-          const tr = view.state.tr.insertText(original, start, end);
-          view.dispatch(tr);
-        } catch {
-          // View may be gone.
-        }
-        const outcome = inlineFailurePhase(
-          e,
-          retryCount < 1
-            ? () => void runTransformRef.current(actionId, label, retryCount + 1)
-            : null,
-        );
-        if (outcome === "dismiss") {
-          setAnchor(null);
-          setPhase({ kind: "menu" });
-        } else {
-          setPhase(outcome);
-        }
-      } finally {
-        runningRef.current = false;
-        abortRef.current = null;
-      }
-    },
-    [],
-  );
-
-  const runTransformRef = useRef(runTransform);
-  runTransformRef.current = runTransform;
   const updateAnchorRef = useRef(updateAnchor);
   updateAnchorRef.current = updateAnchor;
 
@@ -722,7 +644,7 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
       document.removeEventListener("keydown", onKeyDown, true);
       abortRef.current?.abort();
     };
-  }, []);
+  }, [abortRef, runningRef, runTransformRef, setAnchor]);
 
   return (
     <>
@@ -1057,16 +979,7 @@ function CrepeInner({ initialContent }: { initialContent: string }) {
         </div>
       )}
 
-      <InlineAiOverlay
-        anchor={anchor}
-        phase={phase}
-        onAction={(id, label) => void runTransform(id, label)}
-        onAbort={() => abortRef.current?.abort()}
-        onClose={() => {
-          setAnchor(null);
-          setPhase({ kind: "menu" });
-        }}
-      />
+      {overlay}
     </>
   );
 }

@@ -123,6 +123,15 @@ pub(crate) fn with_fix(msg: &str) -> String {
     }
 }
 
+/// `text` as one POSIX-shell word (single-quoted, embedded apostrophes
+/// escaped), for a command a message tells the user to run: it can be pasted
+/// as it is even when a path in it holds spaces or quotes.
+// `mdopen` prints no such command.
+#[allow(dead_code)]
+pub(crate) fn posix_single_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

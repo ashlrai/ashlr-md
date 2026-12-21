@@ -2510,7 +2510,7 @@ fn read_failure_reason(path: &str, e: &std::io::Error, mac: bool, windows: bool)
         (ErrorKind::PermissionDenied, Some(_)) => format!(
             "permission denied. Give your user read access with `chmod u+r {}`, then call \
              the tool again.",
-            shell_quote(path)
+            os_hint::posix_single_quote(path)
         ),
         // Any other OS error (a full disk, a dead drive, a file where a
         // folder should be) used to go out as the bare OS text, the fix
@@ -2522,12 +2522,6 @@ fn read_failure_reason(path: &str, e: &std::io::Error, mac: bool, windows: bool)
             None => e.to_string(),
         },
     }
-}
-
-/// `path` single-quoted for a POSIX shell, so a hint's command can be pasted
-/// as it is even when the path holds spaces or quotes.
-fn shell_quote(path: &str) -> String {
-    format!("'{}'", path.replace('\'', "'\\''"))
 }
 
 /// Agents write `~/notes/plan.md` as freely as people do and no shell expands

@@ -2,12 +2,31 @@
  * The inline-AI overlay both editors share, driven directly: what each
  * phase shows, what each control does, and which next step a failure is
  * given. The editors' own suites reach it only through a failed Rewrite.
+ * Then the run both editors share (useInlineTransform), over a plain string
+ * standing in for the editor.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The model a transform streams from. Each test says what it sends.
+const model = vi.hoisted(() => ({
+  run: (_opts: {
+    onDelta: (delta: string) => void;
+    signal?: AbortSignal;
+  }): Promise<void> => Promise.resolve(),
+}));
+vi.mock("../../ai/inline", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../ai/inline")>();
+  return { ...real, runInlineTransform: vi.fn((opts) => model.run(opts)) };
+});
+
 import { ANTHROPIC_BILLING_URL, NO_PROVIDER_MESSAGE } from "../../ai/errors";
-import { INLINE_RETRY_DELAY_MS, NoProviderError } from "../../ai/inline";
+import {
+  INLINE_RETRY_DELAY_MS,
+  NoProviderError,
+  runInlineTransform,
+} from "../../ai/inline";
 import { useAIStore } from "../../store/aiStore";
 import { useUiStore } from "../../store/uiStore";
 import {
@@ -15,7 +34,9 @@ import {
   INLINE_ACTIONS,
   InlineAiOverlay,
   type InlinePhase,
+  type InlineSelection,
   inlineFailurePhase,
+  useInlineTransform,
 } from "./inlineAi";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -233,5 +254,142 @@ describe("InlineAiOverlay", () => {
     click(button("Set up AI"));
     expect(useAIStore.getState().open).toBe(true);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useInlineTransform", () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  /** The editor: its text, its selection, and what the hook did to it. */
+  let doc: string;
+  let range: { from: number; to: number } | null;
+  let settled: string[];
+  let api: ReturnType<typeof useInlineTransform>;
+
+  function select(): InlineSelection | null {
+    if (!range || range.from === range.to) return null;
+    return {
+      ...range,
+      text: doc.slice(range.from, range.to),
+      replace: (from, to, text) => {
+        doc = doc.slice(0, from) + text + doc.slice(to);
+      },
+      settled: () => settled.push(doc),
+    };
+  }
+  function Probe() {
+    api = useInlineTransform(select);
+    return api.overlay;
+  }
+  const run = (retryCount?: number) =>
+    act(() => api.runTransformRef.current("rewrite", "Rewriting", retryCount));
+  const alert = () => host.querySelector('[role="alert"]');
+
+  beforeEach(() => {
+    vi.mocked(runInlineTransform).mockClear();
+    doc = "one two three";
+    range = { from: 4, to: 7 };
+    settled = [];
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => root.render(createElement(Probe)));
+    act(() => api.setAnchor({ top: 120, left: 40 }));
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it("replaces the selection with the output as it grows, then closes the overlay", async () => {
+    const seen: string[] = [];
+    model.run = async ({ onDelta }) => {
+      onDelta("2");
+      seen.push(doc);
+      onDelta(" (dos)");
+      seen.push(doc);
+    };
+    await run();
+    expect(runInlineTransform).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "two", actionId: "rewrite" }),
+    );
+    // Each delta replaces the output so far, not the three characters selected.
+    expect(seen).toEqual(["one 2 three", "one 2 (dos) three"]);
+    expect(doc).toBe("one 2 (dos) three");
+    expect(settled).toEqual(["one 2 (dos) three"]);
+    expect(host.innerHTML).toBe("");
+    expect(api.runningRef.current).toBe(false);
+    expect(api.abortRef.current).toBeNull();
+  });
+
+  it("puts the original back over whatever had streamed when the model fails", async () => {
+    model.run = async ({ onDelta }) => {
+      onDelta("a much longer rewrite");
+      throw new Error("boom");
+    };
+    await run();
+    expect(doc).toBe("one two three");
+    expect(settled).toEqual(["one two three"]);
+    expect(alert()).not.toBeNull();
+    expect(api.runningRef.current).toBe(false);
+  });
+
+  it("puts the original back once when the model fails before any output", async () => {
+    model.run = async () => {
+      throw new Error("boom");
+    };
+    await run();
+    expect(doc).toBe("one two three");
+  });
+
+  it("a cancel restores the text and closes the overlay without an error", async () => {
+    model.run = ({ onDelta, signal }) =>
+      new Promise((_resolve, reject) => {
+        onDelta("partial");
+        signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      });
+    let done: Promise<void> | undefined;
+    act(() => {
+      done = api.runTransformRef.current("rewrite", "Rewriting");
+    });
+    expect(doc).toBe("one partial three");
+    expect(api.runningRef.current).toBe(true);
+    // A second run while one is writing is ignored.
+    await run();
+    expect(runInlineTransform).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      api.abortRef.current?.abort();
+      await done;
+    });
+    expect(doc).toBe("one two three");
+    expect(host.innerHTML).toBe("");
+  });
+
+  it("does not run without a selection, or over a blank one", async () => {
+    range = null;
+    await run();
+    range = { from: 3, to: 4 };
+    await run();
+    expect(runInlineTransform).not.toHaveBeenCalled();
+    expect(doc).toBe("one two three");
+  });
+
+  it("offers one Retry, and a failed retry offers none", async () => {
+    model.run = async () => {
+      throw new Error("boom");
+    };
+    const retry = () =>
+      [...host.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Retry"),
+      );
+    await run();
+    expect(retry()).toBeDefined();
+    await run(1);
+    expect(alert()).not.toBeNull();
+    expect(retry()).toBeUndefined();
   });
 });

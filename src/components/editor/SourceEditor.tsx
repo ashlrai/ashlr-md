@@ -4,9 +4,7 @@ import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/sea
 import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { ActionId } from "../../ai/actions";
-import { runInlineTransform } from "../../ai/inline";
+import { useCallback, useEffect, useRef } from "react";
 import { isDismissEscape } from "../../lib/keymap";
 import { clipboardHasImage, handleImagePaste } from "../../lib/pasteImage";
 import { buildSnippetExtension } from "../../lib/snippets";
@@ -14,13 +12,7 @@ import { setSourceView } from "../../lib/sourceSearchBridge";
 import { useDocumentStore } from "../../store/documentStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import "../../styles/editor.css";
-import {
-  estimateTokens,
-  InlineAiOverlay,
-  type InlineAnchor,
-  type InlinePhase,
-  inlineFailurePhase,
-} from "./inlineAi";
+import { type InlineAnchor, useInlineTransform } from "./inlineAi";
 
 /**
  * Raw Markdown source editor (CodeMirror 6). Edits the FULL document content
@@ -47,13 +39,27 @@ export function SourceEditor({ initialContent }: { initialContent: string }) {
   const setContentRef = useRef(setContent);
   setContentRef.current = setContent;
 
-  // Inline-AI overlay state (menu / running pill / error), anchored to a range.
-  const [anchor, setAnchor] = useState<InlineAnchor | null>(null);
-  const [phase, setPhase] = useState<InlinePhase>({ kind: "menu" });
-  const abortRef = useRef<AbortController | null>(null);
-  // While a transform writes to the doc we suppress menu re-show from the
-  // resulting selection churn.
-  const runningRef = useRef(false);
+  // Inline AI over the selection: the edit is one growing region, and the
+  // store gets the document once the output (or the restored original) is in.
+  const { setAnchor, setPhase, abortRef, runningRef, runTransformRef, overlay } =
+    useInlineTransform(() => {
+      const view = viewRef.current;
+      if (!view) return null;
+      const { from, to } = view.state.selection.main;
+      if (from === to) return null;
+      return {
+        from,
+        to,
+        text: view.state.sliceDoc(from, to),
+        // Keep the text put in selected so the anchor tracks it.
+        replace: (start, end, insert) =>
+          view.dispatch({
+            changes: { from: start, to: end, insert },
+            selection: { anchor: start, head: start + insert.length },
+          }),
+        settled: () => setContentRef.current(view.state.doc.toString()),
+      };
+    });
 
   // Compute the viewport anchor for the current selection, or null if empty.
   const anchorForSelection = useCallback((view: EditorView): InlineAnchor | null => {
@@ -71,98 +77,6 @@ export function SourceEditor({ initialContent }: { initialContent: string }) {
     return { top, left: Math.max(8, start.left) };
   }, []);
 
-  // Run an inline transform over the current selection, replacing it in place
-  // and streaming the result as it arrives.
-  const runTransform = useCallback(
-    async (actionId: ActionId, label: string, retryCount = 0) => {
-      const view = viewRef.current;
-      if (!view || runningRef.current) return;
-
-      const sel = view.state.selection.main;
-      if (sel.from === sel.to) return;
-      const original = view.state.sliceDoc(sel.from, sel.to);
-      if (!original.trim()) return;
-
-      const inputTokens = estimateTokens(original);
-      const controller = new AbortController();
-      abortRef.current = controller;
-      runningRef.current = true;
-      setPhase({ kind: "running", label, inputTokens, outputTokens: 0 });
-
-      // The span currently occupied by AI output. Starts as the selection;
-      // grows as deltas stream in. We always replace [start, end) so streaming
-      // stays one coherent, single-undo edit region.
-      const start = sel.from;
-      let end = sel.to;
-      let acc = "";
-
-      const applyOutput = (next: string) => {
-        acc = next;
-        view.dispatch({
-          changes: { from: start, to: end, insert: acc },
-          // Keep the growing output selected so the anchor tracks it.
-          selection: { anchor: start, head: start + acc.length },
-        });
-        end = start + acc.length;
-        setPhase({
-          kind: "running",
-          label,
-          inputTokens,
-          outputTokens: estimateTokens(acc),
-        });
-      };
-
-      try {
-        let pending = "";
-        await runInlineTransform({
-          text: original,
-          actionId,
-          signal: controller.signal,
-          onDelta: (delta) => {
-            pending += delta;
-            applyOutput(pending);
-          },
-        });
-        setContentRef.current(view.state.doc.toString());
-        setAnchor(null);
-        setPhase({ kind: "menu" });
-      } catch (e) {
-        // Restore the original text on any failure or cancel so nothing is
-        // lost. It replaces [start, end): before any output that is still
-        // the selection, which [start, start + acc.length) left in place,
-        // so a failure before the first delta doubled the selected text.
-        try {
-          view.dispatch({
-            changes: { from: start, to: end, insert: original },
-            selection: { anchor: start, head: start + original.length },
-          });
-          setContentRef.current(view.state.doc.toString());
-        } catch {
-          // View may be gone (unmount) — nothing to restore.
-        }
-
-        const outcome = inlineFailurePhase(
-          e,
-          retryCount < 1
-            ? () => void runTransformRef.current(actionId, label, retryCount + 1)
-            : null,
-        );
-        if (outcome === "dismiss") {
-          setAnchor(null);
-          setPhase({ kind: "menu" });
-        } else {
-          setPhase(outcome);
-        }
-      } finally {
-        runningRef.current = false;
-        abortRef.current = null;
-      }
-    },
-    [],
-  );
-
-  const runTransformRef = useRef(runTransform);
-  runTransformRef.current = runTransform;
   const anchorForSelectionRef = useRef(anchorForSelection);
   anchorForSelectionRef.current = anchorForSelection;
 
@@ -279,7 +193,7 @@ export function SourceEditor({ initialContent }: { initialContent: string }) {
       view.destroy();
       viewRef.current = null;
     };
-  }, []);
+  }, [abortRef, runningRef, runTransformRef, setAnchor, setPhase]);
 
   // Swap the syntax theme without rebuilding the editor (keeps cursor/history).
   useEffect(() => {
@@ -301,16 +215,7 @@ export function SourceEditor({ initialContent }: { initialContent: string }) {
 
   return (
     <div className="source-editor" ref={parentRef}>
-      <InlineAiOverlay
-        anchor={anchor}
-        phase={phase}
-        onAction={(id, label) => void runTransform(id, label)}
-        onAbort={() => abortRef.current?.abort()}
-        onClose={() => {
-          setAnchor(null);
-          setPhase({ kind: "menu" });
-        }}
-      />
+      {overlay}
     </div>
   );
 }
