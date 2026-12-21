@@ -74,8 +74,19 @@ test('an unknown Mac CPU stops before the build', () => {
   assert.throws(() => runProbe('ppc64', true), (error) => {
     assert.equal(error.status, 7);
     assert.match(error.stderr, /Unrecognized Mac CPU: ppc64/);
+    // It names the next step, not only the builds that exist.
+    assert.match(error.stderr, /native Terminal/);
+    assert.match(error.stderr, /run: bash scripts\/install\.sh/);
     return true;
   });
+});
+
+test('a macOS older than 10.15 is told how to update, then the command to rerun', () => {
+  const line = source.split('\n').find((l) => l.includes('Catalina or later'));
+  assert.ok(line, 'the macOS version check is missing');
+  assert.match(line, /you have \$SW_VER/);
+  assert.match(line, /Software Update/);
+  assert.match(line, /then run: bash scripts\/install\.sh/);
 });
 
 test('the probe runs only on Darwin', () => {

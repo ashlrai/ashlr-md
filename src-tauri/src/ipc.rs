@@ -585,7 +585,7 @@ fn start_server(app: AppHandle) -> Result<u16, String> {
         .server_addr()
         .to_ip()
         .map(|a| a.port())
-        .ok_or("Could not read the IPC server's port after it started")?;
+        .ok_or("Could not read the IPC server's port after it started: it is not bound to an IP address. Agents cannot reach Ashlr MD until it starts; quit and reopen the app")?;
 
     let token = generate_token()?;
     // Write the token first, then the port — the port file is the MCP binary's
@@ -900,13 +900,24 @@ fn window_timed_out(doing: &str, may_apply: bool) -> String {
     )
 }
 
+/// The error for an `ok: false` the window sent without a reason. These used
+/// to end at "The app could not export /a.html." or "Edit could not be
+/// applied.", naming nothing to check or do. The window toasts its own
+/// failures, so its message is the place to look.
+fn window_gave_no_reason(doing: &str) -> String {
+    format!(
+        "The app could not {doing}, and its window gave no reason. Check the Ashlr MD window \
+         for a message, then retry."
+    )
+}
+
 /// The `/content` reply for what the window reported (or did not report).
 fn set_content_reply(outcome: Result<EditOutcome, mpsc::RecvTimeoutError>) -> serde_json::Value {
     match outcome {
         Ok(o) if o.ok => serde_json::json!({ "ok": true }),
         Ok(o) => serde_json::json!({
             "ok": false,
-            "error": o.error.unwrap_or_else(|| "The app could not replace the document content.".into()),
+            "error": o.error.unwrap_or_else(|| window_gave_no_reason("replace the document content")),
         }),
         Err(_) => serde_json::json!({
             "ok": false,
@@ -971,7 +982,7 @@ fn window_open_reply(
             "path": path,
             "error": o
                 .error
-                .unwrap_or_else(|| format!("The app could not {doing} {path}.")),
+                .unwrap_or_else(|| window_gave_no_reason(&format!("{doing} {path}"))),
         }),
         Err(_) => serde_json::json!({
             "ok": false,
@@ -1076,7 +1087,7 @@ fn export_reply(
             "path": path,
             "error": o
                 .error
-                .unwrap_or_else(|| format!("The app could not export {path}.")),
+                .unwrap_or_else(|| window_gave_no_reason(&format!("export {path}"))),
         }),
         Err(_) => serde_json::json!({
             "ok": false,
@@ -1912,7 +1923,7 @@ fn handle_edit(mut req: Request, app: &AppHandle) {
         Ok(outcome) => {
             let msg = outcome
                 .error
-                .unwrap_or_else(|| "Edit could not be applied.".into());
+                .unwrap_or_else(|| window_gave_no_reason("apply the edit"));
             send_json(req, serde_json::json!({ "ok": false, "error": msg }));
         }
         Err(_) => {
@@ -2050,7 +2061,7 @@ fn handle_stream_edit(mut req: Request, app: &AppHandle) {
 fn stream_edit_refusal(outcome: StreamEditPreviewOutcome) -> serde_json::Value {
     let msg = outcome
         .error
-        .unwrap_or_else(|| "stream-edit preview failed.".into());
+        .unwrap_or_else(|| window_gave_no_reason("preview the stream edit"));
     let mut reply = serde_json::json!({ "ok": false, "error": msg });
     if let Some(n) = outcome.match_count {
         reply["matchCount"] = serde_json::json!(n);
@@ -2164,7 +2175,7 @@ fn handle_stream_edit_apply(mut req: Request, app: &AppHandle) {
 fn stream_edit_apply_refusal(outcome: StreamEditApplyOutcome) -> serde_json::Value {
     let msg = outcome
         .error
-        .unwrap_or_else(|| "stream-edit-apply failed.".into());
+        .unwrap_or_else(|| window_gave_no_reason("apply the stream edit"));
     let mut reply = serde_json::json!({ "ok": false, "error": msg });
     if let Some(n) = outcome.match_count {
         reply["matchCount"] = serde_json::json!(n);
@@ -2356,7 +2367,11 @@ mod tests {
         let v = stream_edit_refusal(StreamEditPreviewOutcome::default());
         assert_eq!(
             v,
-            serde_json::json!({ "ok": false, "error": "stream-edit preview failed." })
+            serde_json::json!({
+                "ok": false,
+                "error": "The app could not preview the stream edit, and its window gave no \
+                          reason. Check the Ashlr MD window for a message, then retry."
+            })
         );
         let v = stream_edit_refusal(StreamEditPreviewOutcome {
             error: Some("Path mismatch".into()),
@@ -2390,6 +2405,13 @@ mod tests {
         assert_eq!(
             v,
             serde_json::json!({ "ok": false, "error": "Path mismatch" })
+        );
+        // No reason from the window: it used to be "stream-edit-apply failed."
+        let v = stream_edit_apply_refusal(StreamEditApplyOutcome::default());
+        assert_eq!(
+            v["error"],
+            "The app could not apply the stream edit, and its window gave no reason. Check \
+             the Ashlr MD window for a message, then retry."
         );
     }
 
@@ -2757,6 +2779,17 @@ mod tests {
         let v = export_reply(Ok(failed), "/out/a.html");
         assert_eq!(v["ok"], false);
         assert_eq!(v["error"], "Switch to Read view to export.");
+        let silent = EditOutcome {
+            ok: false,
+            replaced: 0,
+            error: None,
+        };
+        let e = export_reply(Ok(silent), "/out/a.html")["error"].to_string();
+        assert!(
+            e.contains("could not export /out/a.html, and its window gave no reason")
+                && e.contains("Check the Ashlr MD window for a message, then retry."),
+            "{e}"
+        );
         let v = export_reply(Err(RecvTimeoutError::Timeout), "/out/a.html");
         assert_eq!(v["ok"], false);
         let e = v["error"].as_str().unwrap();
@@ -2868,7 +2901,11 @@ mod tests {
             error: None,
         }));
         assert_eq!(v["ok"], false);
-        assert!(v["error"].as_str().is_some_and(|e| !e.is_empty()));
+        assert_eq!(
+            v["error"],
+            "The app could not replace the document content, and its window gave no reason. \
+             Check the Ashlr MD window for a message, then retry."
+        );
 
         for gone in [RecvTimeoutError::Timeout, RecvTimeoutError::Disconnected] {
             let v = set_content_reply(Err(gone));
@@ -2942,7 +2979,11 @@ mod tests {
         };
         let v = window_open_reply(Ok(silent), "/d/a.md", "present");
         assert_eq!(v["ok"], false);
-        assert!(v["error"].as_str().unwrap().contains("could not present"));
+        assert_eq!(
+            v["error"],
+            "The app could not present /d/a.md, and its window gave no reason. Check the \
+             Ashlr MD window for a message, then retry."
+        );
 
         for gone in [RecvTimeoutError::Timeout, RecvTimeoutError::Disconnected] {
             let v = window_open_reply(Err(gone), "/d/a.md", "open");
