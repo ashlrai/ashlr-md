@@ -14,6 +14,10 @@ Released 2026-12-14. [Release notes and downloads](https://github.com/ashlrai/as
 
 ## [Unreleased]
 
+### Fixed
+
+- A failed export, save or diff apply no longer ends its toast on a bare reason such as "Export failed: html-to-docx exploded". When the reason is not an operating system failure (which already carries its own fix), the toast now adds a next step: retry or choose another folder for an export, and for a save, that the text is still open and File > Save As can write it elsewhere. ([#2543](https://github.com/ashlrai/ashlr-md/pull/2543))
+
 ## [0.7.11] - 2026-12-19
 
 ### Fixed
