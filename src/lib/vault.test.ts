@@ -48,6 +48,15 @@ describe("effectiveVaultRoot", () => {
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 
+  it("asks once for the links of a document that all ask at once", async () => {
+    invoke.mockResolvedValue("/v");
+    const root = await load();
+    expect(
+      await Promise.all([root("/v/a.md"), root("/v/a.md"), root("/v/a.md")]),
+    ).toEqual(["/v", "/v", "/v"]);
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
   it("does not cache an IPC failure, so a later call can succeed", async () => {
     invoke.mockRejectedValueOnce(new Error("cold start")).mockResolvedValueOnce("/v");
     const root = await load();

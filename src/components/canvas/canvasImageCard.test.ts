@@ -42,7 +42,7 @@ describe("a canvas image card's title", () => {
           if (revealError !== null) throw revealError;
           return undefined;
         }
-        if (cmd === "resolve_wikilink") return "/v/pic.png";
+        if (cmd === "resolve_wikilinks") return ["/v/pic.png"];
         if (cmd === "read_image_data_url") return "data:image/png;base64,AAAA";
         if (cmd === "read_markdown_file") {
           if (args?.path === "/v/board.canvas") {

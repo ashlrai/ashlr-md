@@ -34,17 +34,17 @@ afterEach(() => vi.useRealTimers());
 
 describe("resolveWikilink", () => {
   it("asks Rust with the doc's directory and the vault root", async () => {
-    invokeMock.mockResolvedValue("/vault/b.md");
+    invokeMock.mockResolvedValue(["/vault/b.md"]);
     expect(await resolveWikilink("b")).toBe("/vault/b.md");
-    expect(invokeMock).toHaveBeenCalledWith("resolve_wikilink", {
+    expect(invokeMock).toHaveBeenCalledWith("resolve_wikilinks", {
       baseDir: "/vault/notes",
-      target: "b",
+      targets: ["b"],
       vaultRoot: "/vault",
     });
   });
 
   it("resolves from fromPath when given, and from root-level and Windows paths", async () => {
-    invokeMock.mockResolvedValue("/x");
+    invokeMock.mockResolvedValue(["/x"]);
     await resolveWikilink("t", "/note.md");
     expect(invokeMock.mock.calls[0][1].baseDir).toBe("/");
     await resolveWikilink("t", "C:\\v\\n\\a.md");
@@ -59,7 +59,7 @@ describe("resolveWikilink", () => {
   });
 
   it("caches a hit until the cache is invalidated", async () => {
-    invokeMock.mockResolvedValue("/vault/b.md");
+    invokeMock.mockResolvedValue(["/vault/b.md"]);
     await resolveWikilink("b");
     vi.advanceTimersByTime(60 * 60 * 1000);
     await resolveWikilink("b");
@@ -70,7 +70,7 @@ describe("resolveWikilink", () => {
   });
 
   it("caches a miss only briefly so a newly created note is found", async () => {
-    invokeMock.mockResolvedValueOnce(null).mockResolvedValueOnce("/vault/new.md");
+    invokeMock.mockResolvedValueOnce([null]).mockResolvedValueOnce(["/vault/new.md"]);
     expect(await resolveWikilink("new")).toBeNull();
     expect(await resolveWikilink("new")).toBeNull();
     expect(invokeMock).toHaveBeenCalledTimes(1);
@@ -81,15 +81,65 @@ describe("resolveWikilink", () => {
   it("does not cache an IPC failure", async () => {
     invokeMock
       .mockRejectedValueOnce(new Error("cold"))
-      .mockResolvedValueOnce("/vault/b.md");
+      .mockResolvedValueOnce(["/vault/b.md"]);
     expect(await resolveWikilink("b")).toBeNull();
     expect(await resolveWikilink("b")).toBe("/vault/b.md");
+  });
+
+  it("asks once for the links a document resolves together", async () => {
+    invokeMock.mockImplementation(async (_cmd: string, args: { targets: string[] }) =>
+      args.targets.map((t) => (t === "gone" ? null : `/vault/${t}.md`)),
+    );
+    // As a rendered document's links do: all at once, one of them twice,
+    // and an embedded note's from its own folder.
+    const found = await Promise.all([
+      resolveWikilink("b"),
+      resolveWikilink("gone"),
+      resolveWikilink("c"),
+      resolveWikilink("b"),
+      resolveWikilink("d", "/vault/sub/embedded.md"),
+    ]);
+    expect(found).toEqual([
+      "/vault/b.md",
+      null,
+      "/vault/c.md",
+      "/vault/b.md",
+      "/vault/d.md",
+    ]);
+    expect(invokeMock.mock.calls).toEqual([
+      [
+        "resolve_wikilinks",
+        { baseDir: "/vault/notes", targets: ["b", "gone", "c"], vaultRoot: "/vault" },
+      ],
+      [
+        "resolve_wikilinks",
+        { baseDir: "/vault/sub", targets: ["d"], vaultRoot: "/vault" },
+      ],
+    ]);
+    // Each answer is cached under its own target.
+    await Promise.all([resolveWikilink("b"), resolveWikilink("c")]);
+    expect(invokeMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails every link of a batch whose call fails, and caches none", async () => {
+    invokeMock.mockImplementationOnce(() => {
+      throw new Error("no IPC yet");
+    });
+    expect(await Promise.all([resolveWikilink("b"), resolveWikilink("c")])).toEqual([
+      null,
+      null,
+    ]);
+    invokeMock.mockResolvedValue(["/vault/b.md", "/vault/c.md"]);
+    expect(await Promise.all([resolveWikilink("b"), resolveWikilink("c")])).toEqual([
+      "/vault/b.md",
+      "/vault/c.md",
+    ]);
   });
 });
 
 describe("watchWikilinkChanges", () => {
   it("drops the cache once for a burst of file events, and stops on cleanup", async () => {
-    invokeMock.mockResolvedValue("/vault/b.md");
+    invokeMock.mockResolvedValue(["/vault/b.md"]);
     await resolveWikilink("b");
     const stop = await watchWikilinkChanges();
     expect([...handlers.keys()].sort()).toEqual([

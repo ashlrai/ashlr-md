@@ -13,21 +13,27 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "../store/settingsStore";
 
-const detectCache = new Map<string, string | null>();
+// Holds the question while it is asked, too: the links of a document all ask
+// at once when it opens, and each used to send its own `detect_vault_root`.
+const detectCache = new Map<string, Promise<string | null>>();
 
-async function detectVaultRoot(start: string): Promise<string | null> {
+function detectVaultRoot(start: string): Promise<string | null> {
   const cached = detectCache.get(start);
   if (cached !== undefined) return cached;
-  try {
-    const root = await invoke<string | null>("detect_vault_root", { start });
-    // Cache the real answer (including a genuine "not in a vault" null).
-    detectCache.set(start, root ?? null);
-    return root ?? null;
-  } catch {
-    // Don't cache transient IPC failures (e.g. during cold start) — a permanent
-    // null here would disable vault resolution for this file all session.
-    return null;
-  }
+  // The real answer is kept (including a genuine "not in a vault" null).
+  const detecting = Promise.resolve()
+    .then(() => invoke<string | null>("detect_vault_root", { start }))
+    .then(
+      (root) => root ?? null,
+      () => {
+        // Don't cache transient IPC failures (e.g. during cold start) — a permanent
+        // null here would disable vault resolution for this file all session.
+        detectCache.delete(start);
+        return null;
+      },
+    );
+  detectCache.set(start, detecting);
+  return detecting;
 }
 
 /** The effective vault root for a document at `path` (see module doc). */

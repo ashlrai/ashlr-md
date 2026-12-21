@@ -37,7 +37,7 @@ describe("a canvas file card whose file is gone", () => {
   beforeEach(async () => {
     planExists = true;
     invoke.mockImplementation(async (cmd: string, args?: { path?: string }) => {
-      if (cmd === "resolve_wikilink") return "/v/plan.md";
+      if (cmd === "resolve_wikilinks") return ["/v/plan.md"];
       if (cmd === "read_markdown_file") {
         if (args?.path === "/v/board.canvas") {
           return {

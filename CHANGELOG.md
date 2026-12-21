@@ -14,6 +14,10 @@ Released 2026-12-19. [Release notes and downloads](https://github.com/ashlrai/as
 
 ## [Unreleased]
 
+### Changed
+
+- A note with many `[[wikilinks]]` opens without reading the whole vault once per link. The links a document shows are now looked up together, in one pass over the vault's folders, and that pass no longer checks each file on disk to see whether it is a folder. In a vault of 4,000 notes, a note linking to 50 others by name took about 2.9 s to mark its links as found or broken, and took it again after every change on disk; it now takes about 27 ms. Which file each link resolves to is unchanged.
+
 ### Fixed
 
 - Typing in a paragraph in the editor no longer adds backslashes to the rest of it. A wikilink was saved as `\[\[Note]]`, which Obsidian does not read as a link, `snake_case` as `snake\_case` and `*.md` as `\*.md`. A backslash is now written only where the text would read differently without it, and a block that already wrote `snake\_case` keeps it.

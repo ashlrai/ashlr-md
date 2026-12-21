@@ -37,7 +37,7 @@ describe("a wikilink to a note deleted or renamed since it resolved", () => {
     handlers.clear();
     invalidateWikilinkCache();
     invoke.mockImplementation(async (cmd: string) =>
-      cmd === "resolve_wikilink" ? (planExists ? "/v/plan.md" : null) : undefined,
+      cmd === "resolve_wikilinks" ? [planExists ? "/v/plan.md" : null] : undefined,
     );
     useSettingsStore.setState({ vaultRoot: "/v" });
     useDocumentStore.setState({ path: "/v/a.md" });
@@ -73,7 +73,7 @@ describe("a wikilink to a note deleted or renamed since it resolved", () => {
 
   it("resolves once for a burst of events", async () => {
     const calls = () =>
-      invoke.mock.calls.filter(([c]) => c === "resolve_wikilink").length;
+      invoke.mock.calls.filter(([c]) => c === "resolve_wikilinks").length;
     const before = calls();
     await act(async () => {
       for (let i = 0; i < 5; i++) handlers.get("activity://file")?.();

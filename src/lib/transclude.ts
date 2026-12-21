@@ -74,7 +74,7 @@ export function isImageTarget(file: string): boolean {
 }
 
 /**
- * Plain-text attachments a wikilink may resolve to (`resolve_wikilink`'s
+ * Plain-text attachments a wikilink may resolve to (`resolve_wikilinks`'s
  * TEXT_EXTENSIONS in src-tauri/src/document.rs). An embed shows their text
  * as written, not read as Markdown.
  */

@@ -35,7 +35,7 @@ describe("an embed of a note changed or deleted since it was read", () => {
     planText = "# Plan\n\nFirst draft.\n";
     invalidateWikilinkCache();
     invoke.mockImplementation(async (cmd: string) => {
-      if (cmd === "resolve_wikilink") return planText === null ? null : "/v/plan.md";
+      if (cmd === "resolve_wikilinks") return [planText === null ? null : "/v/plan.md"];
       if (cmd === "read_markdown_file") {
         if (planText === null) throw "Could not read /v/plan.md: gone";
         return { path: "/v/plan.md", file_name: "plan.md", content: planText, size: 1 };

@@ -41,10 +41,12 @@ beforeEach(() => {
   vault = {};
   invalidateWikilinkCache();
   invoke.mockImplementation(
-    async (cmd: string, args: { target?: string; path?: string }) => {
-      if (cmd === "resolve_wikilink") {
-        const name = [args.target, `${args.target}.md`].find((n) => n && n in vault);
-        return name ? `/v/${name}` : null;
+    async (cmd: string, args: { targets?: string[]; path?: string }) => {
+      if (cmd === "resolve_wikilinks") {
+        return (args.targets ?? []).map((target) => {
+          const name = [target, `${target}.md`].find((n) => n && n in vault);
+          return name ? `/v/${name}` : null;
+        });
       }
       const name = args?.path?.replace("/v/", "") ?? "";
       if (cmd === "read_image_data_url" || cmd === "read_markdown_file") {
@@ -107,8 +109,8 @@ describe("an image embed", () => {
   it("says the image is loading until it has been read", async () => {
     let deliver: (url: string) => void = () => {};
     invoke.mockImplementation((cmd: string) =>
-      cmd === "resolve_wikilink"
-        ? Promise.resolve("/v/slow.png")
+      cmd === "resolve_wikilinks"
+        ? Promise.resolve(["/v/slow.png"])
         : new Promise<string>((resolve) => (deliver = resolve)),
     );
     await renderDoc("![[slow.png]]\n");
@@ -132,7 +134,7 @@ describe("an image embed", () => {
 
   it("names an image that is there but cannot be read", async () => {
     invoke.mockImplementation(async (cmd: string) => {
-      if (cmd === "resolve_wikilink") return "/v/locked.png";
+      if (cmd === "resolve_wikilinks") return ["/v/locked.png"];
       throw "Permission denied (os error 13)";
     });
     await renderDoc("![[locked.png]]\n");
