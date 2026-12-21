@@ -753,10 +753,7 @@ fn append_message(
         }
     }
 
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
+    let ts = unix_ms();
 
     // Millisecond timestamps repeat when an agent saves twice in quick
     // succession, so a per-process sequence number keeps ids unique.
