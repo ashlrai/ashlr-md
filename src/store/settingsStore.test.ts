@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NO_TEMPLATE_ID } from "../lib/exportTemplateIds";
 import { getStoredState } from "../test-setup";
 import {
   isDefaultPromptSnoozed,
   NEVER_ASK_DEFAULT,
-  NO_TEMPLATE_ID,
   useSettingsStore,
 } from "./settingsStore";
 import { useToastStore } from "./toastStore";

@@ -18,8 +18,6 @@ import * as vscode from "vscode";
 import { cliFailureMessage, openViaCli } from "./cli";
 import { buildDeepLink, handoffRefusal, type OpenMode } from "./links";
 
-export { buildDeepLink, isOpenableInAshlr } from "./links";
-
 /**
  * Core command: open the active editor's Markdown file in Ashlr MD, in edit
  * mode when `mode` says so (else when `ashlr-md.openInEditMode` is on).
