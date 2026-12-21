@@ -629,7 +629,7 @@ async fn embed_index_inner(
             idx.file_mtimes.insert(p, mt);
         }
         idx.model = Some(model);
-        idx.last_indexed_ms = mtime_now();
+        idx.last_indexed_ms = crate::ipc::now_ms();
         let total = idx.chunks.len();
         let json = serde_json::to_string(&*idx).ok();
         // Stash counts to return after the lock is dropped.
@@ -650,13 +650,6 @@ async fn embed_index_inner(
         write_index_json(j);
     }
     Ok(result)
-}
-
-fn mtime_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 /// Semantic search: embed `query`, return top-k chunks by cosine similarity.
