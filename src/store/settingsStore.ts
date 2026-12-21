@@ -276,7 +276,7 @@ function checkedSetting(key: string, v: unknown): unknown {
  * (a newer version's) are kept, so they survive the next write, but never
  * one that names an action.
  */
-export function mergePersistedSettings(
+function mergePersistedSettings(
   persisted: unknown,
   current: SettingsState,
 ): SettingsState {
@@ -293,7 +293,7 @@ export function mergePersistedSettings(
 
 /** The localStorage key of the settings, and the version this app writes. */
 export const SETTINGS_KEY = "mdopener-settings";
-export const SETTINGS_VERSION = 8;
+const SETTINGS_VERSION = 8;
 
 /** The version of the settings as last read (0: none, or not readable). */
 let fileVersion = 0;
@@ -339,7 +339,7 @@ function keepUnreadable(ls: Storage, name: string, raw: string): string | null {
  * it used to be written back as version 8, so the newer app, run again,
  * re-ran its migrations over settings already migrated.
  */
-export const settingsStorage: PersistStorage<SettingsState> = {
+const settingsStorage: PersistStorage<SettingsState> = {
   getItem: (name) => {
     fileVersion = 0;
     const ls = settingsLocalStorage();
