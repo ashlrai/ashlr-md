@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NO_TEMPLATE_ID } from "../lib/exportTemplateIds";
 import {
   isDefaultPromptSnoozed,
   NEVER_ASK_DEFAULT,
-  NO_TEMPLATE_ID,
   useSettingsStore,
 } from "./settingsStore";
 
