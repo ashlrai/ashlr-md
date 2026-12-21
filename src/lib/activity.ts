@@ -66,7 +66,7 @@ export function listMarkdownFiles(path: string, limit?: number): Promise<MdFileI
 }
 
 /** {@link listMarkdownFiles} plus whether the walk was cut short. */
-export interface MdFileScan {
+interface MdFileScan {
   /** The newest files found, newest first. */
   files: MdFileInfo[];
   /**

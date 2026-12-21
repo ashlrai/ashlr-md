@@ -9,7 +9,7 @@ import { clamp, counted } from "./values";
 // Types
 // ---------------------------------------------------------------------------
 
-export type CanvasColor = string; // hex "#RRGGBB" OR preset "1".."6"
+type CanvasColor = string; // hex "#RRGGBB" OR preset "1".."6"
 
 export interface CanvasNodeBase {
   id: string;
@@ -20,7 +20,7 @@ export interface CanvasNodeBase {
   color?: CanvasColor;
 }
 
-export interface CanvasTextNode extends CanvasNodeBase {
+interface CanvasTextNode extends CanvasNodeBase {
   type: "text";
   text: string;
 }
@@ -31,12 +31,12 @@ export interface CanvasFileNode extends CanvasNodeBase {
   subpath?: string;
 }
 
-export interface CanvasLinkNode extends CanvasNodeBase {
+interface CanvasLinkNode extends CanvasNodeBase {
   type: "link";
   url: string;
 }
 
-export interface CanvasGroupNode extends CanvasNodeBase {
+interface CanvasGroupNode extends CanvasNodeBase {
   type: "group";
   label?: string;
   background?: string;
@@ -49,8 +49,8 @@ export type CanvasNode =
   | CanvasLinkNode
   | CanvasGroupNode;
 
-export type CanvasSide = "top" | "right" | "bottom" | "left";
-export type CanvasEnd = "none" | "arrow";
+type CanvasSide = "top" | "right" | "bottom" | "left";
+type CanvasEnd = "none" | "arrow";
 
 export interface CanvasEdge {
   id: string;
@@ -76,14 +76,14 @@ export interface Canvas {
  * and top-level `nodes` / `edges` that are present but not arrays (read as
  * empty). All zero / empty for a well-formed canvas.
  */
-export interface CanvasSkipped {
+interface CanvasSkipped {
   nodes: number;
   edges: number;
   danglingEdges: number;
   notArrays: ("nodes" | "edges")[];
 }
 
-export type CanvasParseResult =
+type CanvasParseResult =
   | { ok: true; canvas: Canvas; skipped: CanvasSkipped }
   | { ok: false; error: string };
 
