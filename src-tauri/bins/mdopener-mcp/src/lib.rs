@@ -3762,24 +3762,20 @@ pub fn disk_vault_files(dir: &std::path::Path) -> (Vec<String>, bool) {
 pub fn disk_vault_scan(dir: &std::path::Path) -> DiskVaultScan {
     struct Walk {
         out: Vec<String>,
+        /// `out` as a set: two file symlinks can resolve to one document,
+        /// which is listed once. A `Vec::contains` scan here made a walk of
+        /// 5,000 notes quadratic.
+        seen: std::collections::HashSet<String>,
         depth_cut: bool,
         non_utf8: Vec<String>,
     }
-    /// A Markdown file whose path, or the path it resolves to, is not UTF-8:
-    /// no tool can read it, so it is reported rather than listed.
-    fn non_utf8_markdown(path: &std::path::Path) -> bool {
-        let is_md = |p: &std::path::Path| {
-            let name = p
-                .file_name()
-                .map(|n| n.to_string_lossy())
-                .unwrap_or_default();
-            !name.starts_with('.') && markdown_ext::is_markdown(p)
-        };
-        let real = std::fs::canonicalize(path).ok();
-        match &real {
-            Some(r) if r.to_str().is_none() => is_md(r) && r.is_file(),
-            _ => path.to_str().is_none() && is_md(path),
-        }
+    /// A Markdown name that is not a dotfile.
+    fn is_md(p: &std::path::Path) -> bool {
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default();
+        !name.starts_with('.') && markdown_ext::is_markdown(p)
     }
     fn walk(dir: &std::path::Path, depth: usize, w: &mut Walk) -> bool {
         let Ok(entries) = std::fs::read_dir(dir) else {
@@ -3809,16 +3805,53 @@ pub fn disk_vault_scan(dir: &std::path::Path) -> DiskVaultScan {
                 if walk(&path, depth + 1, w) {
                     return true;
                 }
-            } else if non_utf8_markdown(&path) {
-                // Passed on lossily, such a path named no file: it was
-                // skipped (or, through a symlink, refused) without a word.
-                w.non_utf8.push(path.to_string_lossy().into_owned());
-            } else if let Ok(p) = checked_document_path(&path.to_string_lossy(), "vault") {
-                if std::path::Path::new(&p).is_file() && !w.out.contains(&p) {
-                    if w.out.len() == DISK_VAULT_MAX_FILES {
-                        return true;
+            } else if kind.is_file() && !markdown_ext::is_markdown(&path) {
+                // A regular file (not a link) resolves to its own name, so
+                // one without a Markdown extension can never be listed or
+                // reported; skipping it here saves the three `canonicalize`
+                // calls and the stats below for every image or attachment.
+                continue;
+            } else {
+                // One `canonicalize` and one `lstat` per file. The walk used
+                // to resolve each file three times (here, then twice inside
+                // `checked_document_path`) and stat it three more; the test
+                // `disk_vault_scan_lists_only_checked_documents` pins that
+                // what is listed is still exactly what that check accepts.
+                match std::fs::canonicalize(&path) {
+                    Ok(real) => match real.to_str() {
+                        // A Markdown file whose resolved path is not UTF-8:
+                        // no tool can read it, so it is reported rather than
+                        // listed. Passed on lossily, such a path named no
+                        // file: it was skipped (or, through a symlink,
+                        // refused) without a word.
+                        None => {
+                            if is_md(&real) && real.is_file() {
+                                w.non_utf8.push(path.to_string_lossy().into_owned());
+                            }
+                        }
+                        // The canonical path names no link, so it is judged
+                        // without following one, as `checked_document_path`
+                        // judges it: a regular Markdown file, not a dotfile.
+                        Some(p) => {
+                            let regular =
+                                doc_read::checked_metadata(&real).is_ok_and(|m| m.is_file());
+                            if regular && is_md(&real) && !w.seen.contains(p) {
+                                if w.out.len() == DISK_VAULT_MAX_FILES {
+                                    return true;
+                                }
+                                w.seen.insert(p.to_owned());
+                                w.out.push(p.to_owned());
+                            }
+                        }
+                    },
+                    // A dangling link (or a file gone since `read_dir`) is
+                    // not listed; one with a non-UTF-8 Markdown name is
+                    // still reported.
+                    Err(_) => {
+                        if path.to_str().is_none() && is_md(&path) {
+                            w.non_utf8.push(path.to_string_lossy().into_owned());
+                        }
                     }
-                    w.out.push(p);
                 }
             }
         }
@@ -3826,6 +3859,7 @@ pub fn disk_vault_scan(dir: &std::path::Path) -> DiskVaultScan {
     }
     let mut w = Walk {
         out: Vec::new(),
+        seen: std::collections::HashSet::new(),
         depth_cut: false,
         non_utf8: Vec::new(),
     };
