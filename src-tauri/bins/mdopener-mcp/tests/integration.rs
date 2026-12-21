@@ -19328,3 +19328,88 @@ fn a_damaged_ipc_port_file_names_the_next_step() {
     assert!(msg.contains("does not appear to be running"), "{msg}");
     assert!(msg.contains("quit Ashlr MD and start it again"), "{msg}");
 }
+
+/// The disk vault walk resolves each file once and judges it itself rather
+/// than through `checked_document_path` (which resolved it twice more and
+/// stat'ed it three times: a walk of 4,000 notes and 4,000 attachments took
+/// over a second). What it lists must still be exactly the documents that
+/// check accepts, each once: here against every awkward entry a vault holds.
+#[cfg(unix)]
+#[test]
+fn disk_vault_scan_lists_only_checked_documents() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::Builder::new().prefix("vault-").tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("sub/deeper")).unwrap();
+    std::fs::create_dir(root.join("folder.md")).unwrap();
+    for f in [
+        "a.md",
+        "B.MARKDOWN",
+        "sub/c.md",
+        "sub/deeper/d.mdx",
+        "sub/image.png",
+    ] {
+        std::fs::write(root.join(f), "# x\n").unwrap();
+    }
+    std::fs::write(root.join("notes.txt"), "x").unwrap();
+    // A Markdown-named link to a non-Markdown file, a link without a
+    // Markdown name to a note, two links to one note, a dangling link, and
+    // a dotfile link to a note.
+    symlink(root.join("notes.txt"), root.join("txt-link.md")).unwrap();
+    symlink(root.join("sub/c.md"), root.join("plain-link")).unwrap();
+    symlink(root.join("a.md"), root.join("dup-1.md")).unwrap();
+    symlink(root.join("a.md"), root.join("sub/dup-2.md")).unwrap();
+    symlink(root.join("missing.md"), root.join("dangling.md")).unwrap();
+    symlink(root.join("a.md"), root.join("sub/.hidden-link.md")).unwrap();
+    // A link to a note outside the vault, and to a folder named like a note.
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("far.md"), "# far\n").unwrap();
+    symlink(outside.path().join("far.md"), root.join("far-link.md")).unwrap();
+    symlink(root.join("folder.md"), root.join("dir-link.md")).unwrap();
+    let status = std::process::Command::new("mkfifo")
+        .arg(root.join("pipe.md"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "mkfifo failed");
+
+    // What `checked_document_path` accepts, walking the same entries.
+    fn expected(dir: &std::path::Path, out: &mut Vec<String>) {
+        let mut entries: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let path = e.path();
+            if e.file_type().unwrap().is_dir() {
+                expected(&path, out);
+            } else if let Ok(p) =
+                mdopener_mcp::checked_document_path(&path.to_string_lossy(), "vault")
+            {
+                if std::path::Path::new(&p).is_file() && !out.contains(&p) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    let mut want = Vec::new();
+    expected(root, &mut want);
+
+    let scan = mdopener_mcp::disk_vault_scan(root);
+    assert_eq!(scan.paths, want, "{scan:?}");
+    let canon = std::fs::canonicalize(root).unwrap();
+    let far = std::fs::canonicalize(outside.path().join("far.md")).unwrap();
+    let lossy = |p: std::path::PathBuf| p.to_string_lossy().into_owned();
+    let mut listed = scan.paths.clone();
+    listed.sort();
+    let mut names = vec![
+        lossy(canon.join("a.md")),
+        lossy(canon.join("B.MARKDOWN")),
+        lossy(canon.join("sub/c.md")),
+        lossy(canon.join("sub/deeper/d.mdx")),
+        lossy(far),
+    ];
+    names.sort();
+    assert_eq!(listed, names, "{scan:?}");
+    assert!(!scan.file_cap && !scan.depth_cut && scan.non_utf8.is_empty());
+}
