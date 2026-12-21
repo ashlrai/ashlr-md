@@ -136,6 +136,26 @@ test('ci-local.sh covers every blocking fast CI step, runs scrub.pl, and rejects
   assert.match(badRef.stderr, /base ref 'refs\/does-not-exist-999999' not found/);
 });
 
+test('ci-local.sh names the check that failed and how to re-run it', (t) => {
+  // A fake `bun` that fails makes the first JS check fail; a fake `cargo`
+  // passes so a Rust lane (selected when the tree touches src-tauri) is quick.
+  const bin = tmpDir('ci-local-bin-', t);
+  writeFileSync(join(bin, 'bun'), '#!/bin/sh\necho "fake bun: typecheck error" >&2\nexit 1\n');
+  writeFileSync(join(bin, 'cargo'), '#!/bin/sh\nexit 0\n');
+  chmodSync(join(bin, 'bun'), 0o755);
+  chmodSync(join(bin, 'cargo'), 0o755);
+  const run = spawnSync('bash', ['scripts/ci-local.sh', 'HEAD'], {
+    cwd: root,
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /ci-local: FAIL\. These checks failed/);
+  assert.match(run.stderr, /^ {2}bun run typecheck$/m);
+  assert.match(run.stderr, /re-run that command on its own .* scripts\/ci-local\.sh HEAD again/);
+  assert.doesNotMatch(run.stdout, /ci-local: PASS/);
+});
+
 test('PowerShell setup names the rustc floor and does not prompt', () => {
   const read = (name) => spawnSync('cat', [`scripts/${name}`], { cwd: root, encoding: 'utf8' }).stdout;
   const floor = read('rustc-version.ps1');
