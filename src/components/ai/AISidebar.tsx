@@ -3,7 +3,7 @@
 // Provides: privacy badge, provider label, quick-action buttons, chat
 // transcript grounded in the current document, and a streaming input.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { DOC_ACTIONS } from "../../ai/actions";
 import {
   type AIErrorInfo,
@@ -141,7 +141,9 @@ function unrunNotice(messages: ChatMessage[]): AIErrorInfo | null {
   return last.error;
 }
 
-function MessageBubble({ msg }: { msg: ChatMessage }) {
+// Memoized: a chat message only changes when the store replaces it, and
+// rendering one runs the markdown renderer.
+const MessageBubble = memo(function MessageBubble({ msg }: { msg: ChatMessage }) {
   if (msg.role === "system") return null;
   // A failed or stopped turn with no text shows only its note, not an empty
   // "Assistant" bubble.
@@ -172,7 +174,7 @@ function MessageBubble({ msg }: { msg: ChatMessage }) {
       )}
     </div>
   );
-}
+});
 
 // ---------------------------------------------------------------------------
 // API key entry form (shown when no provider is found)
@@ -329,7 +331,10 @@ export function AISidebar() {
   // so a removed key does not leave the sidebar on the Anthropic tier.
   const hasApiKey = useAIStore((s) => !!s.apiKey);
 
-  const docContent = useDocumentStore((s) => s.content);
+  // Only what the render shows. The text itself is read when a message is
+  // sent: subscribing to it re-rendered the sidebar on every keystroke.
+  const docLength = useDocumentStore((s) => s.content.length);
+  const docHasText = useDocumentStore((s) => s.content.trim() !== "");
   const currentDocType = useUiStore((s) => s.currentDocType);
 
   const [input, setInput] = useState("");
@@ -419,6 +424,7 @@ export function AISidebar() {
 
   // Build system context from current document (truncated to MAX_CONTEXT_CHARS).
   function buildSystemContext(): string {
+    const docContent = useDocumentStore.getState().content;
     const truncated =
       docContent.length > MAX_CONTEXT_CHARS
         ? docContent.slice(0, MAX_CONTEXT_CHARS) +
@@ -577,7 +583,6 @@ export function AISidebar() {
       stopLast,
       dropFailed,
       setBusy,
-      docContent,
       libraryScope,
       runGeneration,
     ],
@@ -592,6 +597,7 @@ export function AISidebar() {
 
       if (retryCount === 0) setRetryState(null);
 
+      const docContent = useDocumentStore.getState().content;
       const truncated =
         docContent.length > MAX_CONTEXT_CHARS
           ? docContent.slice(0, MAX_CONTEXT_CHARS)
@@ -639,7 +645,6 @@ export function AISidebar() {
     [
       resolvedProvider,
       busy,
-      docContent,
       pushMessage,
       updateLast,
       finalizeLast,
@@ -670,7 +675,7 @@ export function AISidebar() {
   // Why the quick actions are disabled, or null when they can run.
   const quickActionBlock = busy
     ? "wait for the current answer to finish, or stop it."
-    : !docContent.trim()
+    : !docHasText
       ? "this document has no text to work on."
       : null;
 
@@ -731,10 +736,10 @@ export function AISidebar() {
 
       {/* The document is cut to MAX_CONTEXT_CHARS before it is sent, which
           used to happen with no word, so answers about its end were guesses. */}
-      {!isNoop && provider && docContent.length > MAX_CONTEXT_CHARS && (
+      {!isNoop && provider && docLength > MAX_CONTEXT_CHARS && (
         <p className="ai-context-note" role="note">
           The AI sees only the first {MAX_CONTEXT_CHARS.toLocaleString("en-US")} of this
-          document's {docContent.length.toLocaleString("en-US")} characters.
+          document's {docLength.toLocaleString("en-US")} characters.
         </p>
       )}
 
@@ -774,7 +779,7 @@ export function AISidebar() {
                 >
                   Ask anything about your document, or use the quick actions above.
                 </div>
-                {docContent && <DocTypeHint docType={currentDocType} />}
+                {docLength > 0 && <DocTypeHint docType={currentDocType} />}
                 <RelatedNotes />
               </>
             )}

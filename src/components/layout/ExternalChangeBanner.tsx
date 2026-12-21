@@ -10,7 +10,6 @@ import { useDocumentStore } from "../../store/documentStore";
 export function ExternalChangeBanner() {
   const accept = useDocumentStore((s) => s.acceptExternalChange);
   const dismiss = useDocumentStore((s) => s.dismissExternalChange);
-  const content = useDocumentStore((s) => s.content);
   const pendingDisk = useDocumentStore((s) => s.pendingDisk);
 
   const openAI = useAIStore((s) => s.open_);
@@ -60,7 +59,10 @@ export function ExternalChangeBanner() {
     }
 
     const action = getAction("explain-diff");
-    const messages = action.buildMessages(content, pendingDisk);
+    const messages = action.buildMessages(
+      useDocumentStore.getState().content,
+      pendingDisk,
+    );
 
     pushMessage({
       role: "user",
