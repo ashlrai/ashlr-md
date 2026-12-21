@@ -16,6 +16,7 @@ import {
   sortedMetricEntries,
   successRate,
 } from "../../../lib/telemetry";
+import { plural } from "../../../lib/values";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -292,7 +293,7 @@ export function AiMetricsSection() {
         </button>
         {hasData && (
           <span className="ai-metrics-footer-hint">
-            {entries.length} provider{entries.length !== 1 ? "s" : ""} tracked
+            {entries.length} provider{plural(entries.length)} tracked
           </span>
         )}
       </div>

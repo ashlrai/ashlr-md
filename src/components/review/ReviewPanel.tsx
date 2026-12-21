@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { isDismissEscape } from "../../lib/keymap";
 import { baseName } from "../../lib/path";
 import { useReturnFocus } from "../../lib/useReturnFocus";
+import { counted } from "../../lib/values";
 import { useReviewStore } from "../../store/reviewStore";
 import "../../styles/review.css";
 
@@ -187,9 +188,8 @@ export function countdownLabel(remainingMs: number): string {
   const total = Math.max(0, Math.floor(remainingMs / 1000));
   const m = Math.floor(total / 60);
   const s = total % 60;
-  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const parts: string[] = [];
-  if (m > 0) parts.push(unit(m, "minute"));
-  if (s > 0 || m === 0) parts.push(unit(s, "second"));
+  if (m > 0) parts.push(counted(m, "minute"));
+  if (s > 0 || m === 0) parts.push(counted(s, "second"));
   return `Time left to review: ${parts.join(" ")}`;
 }

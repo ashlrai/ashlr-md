@@ -3,7 +3,7 @@
 // Dependency-free and pure — no React, no Tauri.
 
 import { errorText } from "./errorText";
-import { clamp } from "./values";
+import { clamp, counted } from "./values";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -268,10 +268,6 @@ export function parseCanvas(raw: string): CanvasParseResult {
   };
 }
 
-function plural(n: number, one: string): string {
-  return `${n} ${one}${n === 1 ? "" : "s"}`;
-}
-
 /**
  * A one-line notice of what a canvas view cannot show, or `null` when it
  * shows everything. The viewer used to drop malformed nodes and edges (and a
@@ -281,10 +277,10 @@ function plural(n: number, one: string): string {
 export function canvasSkippedNotice(skipped: CanvasSkipped): string | null {
   const parts: string[] = [];
   for (const key of skipped.notArrays) parts.push(`\`${key}\` is not a list`);
-  if (skipped.nodes > 0) parts.push(`${plural(skipped.nodes, "node")} malformed`);
-  if (skipped.edges > 0) parts.push(`${plural(skipped.edges, "edge")} malformed`);
+  if (skipped.nodes > 0) parts.push(`${counted(skipped.nodes, "node")} malformed`);
+  if (skipped.edges > 0) parts.push(`${counted(skipped.edges, "edge")} malformed`);
   if (skipped.danglingEdges > 0) {
-    parts.push(`${plural(skipped.danglingEdges, "edge")} to a missing node`);
+    parts.push(`${counted(skipped.danglingEdges, "edge")} to a missing node`);
   }
   if (parts.length === 0) return null;
   return `Not everything in this canvas is shown: ${parts.join(", ")}.`;

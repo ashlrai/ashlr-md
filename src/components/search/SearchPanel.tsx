@@ -14,6 +14,7 @@ import { isDismissEscape } from "../../lib/keymap";
 import { openKeepingView } from "../../lib/openKeepingView";
 import { revealLine } from "../../lib/revealLine";
 import { useReturnFocus } from "../../lib/useReturnFocus";
+import { counted } from "../../lib/values";
 import { useActivityStore } from "../../store/activityStore";
 import { useRecentStore } from "../../store/recentStore";
 import { useUiStore } from "../../store/uiStore";
@@ -134,9 +135,7 @@ export function SearchPanel() {
             ? "Searching…"
             : error
               ? `Couldn’t search the files: ${error}`
-              : `${total} match${total === 1 ? "" : "es"} in ${results.length} file${
-                  results.length === 1 ? "" : "s"
-                }`}
+              : `${total} match${total === 1 ? "" : "es"} in ${counted(results.length, "file")}`}
         </div>
       )}
 

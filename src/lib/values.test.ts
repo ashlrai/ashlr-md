@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clamp, isRecord } from "./values";
+import { clamp, counted, isRecord, plural } from "./values";
 
 describe("clamp", () => {
   it("bounds a value to the range", () => {
@@ -15,5 +15,14 @@ describe("isRecord", () => {
     expect(isRecord([])).toBe(false);
     expect(isRecord(null)).toBe(false);
     expect(isRecord("x")).toBe(false);
+  });
+});
+
+describe("plural and counted", () => {
+  it("adds an s for every count but one", () => {
+    expect([0, 1, 2].map(plural)).toEqual(["s", "", "s"]);
+    expect(counted(1, "node")).toBe("1 node");
+    expect(counted(0, "edge")).toBe("0 edges");
+    expect(counted(12, "file")).toBe("12 files");
   });
 });
