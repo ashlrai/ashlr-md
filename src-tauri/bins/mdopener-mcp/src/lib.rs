@@ -2265,7 +2265,8 @@ pub fn tool_open_file_with(
     }
 }
 
-/// The reason in an app reply of `ok: false` to `/open` or `/present`. A
+/// The reason in an app reply of `ok: false` to `/open`, `/present`,
+/// `/content` or `/edit`. A
 /// reason the app's Rust side made can carry "(os error N)" raw, so it gets
 /// the same fix `errorText` gives it; a window-made reason is already
 /// plain. A reply with no reason at all used to end at "The app could not
@@ -2330,10 +2331,7 @@ fn post_content(id: Value, content: &str, save: bool, ipc: &dyn IpcClient) -> Re
     }
     match ipc.post("/content", body) {
         Ok(v) if v["ok"].as_bool() == Some(false) => {
-            let msg = v["error"]
-                .as_str()
-                .unwrap_or("The app could not replace the document content.");
-            tool_error(id, msg.to_string())
+            tool_error(id, window_refusal(&v, "replace", "the document content"))
         }
         Ok(v) => tool_result(id, v),
         Err(e) => tool_error(id, app_not_running_msg(&e)),
@@ -3396,8 +3394,7 @@ pub fn tool_edit_document(id: Value, args: &Value, ipc: &dyn IpcClient) -> Respo
     match ipc.post("/edit", body) {
         Ok(v) => {
             if v["ok"].as_bool() == Some(false) {
-                let msg = v["error"].as_str().unwrap_or("Edit could not be applied.");
-                return tool_error(id, msg.to_string());
+                return tool_error(id, window_refusal(&v, "apply", "the edit"));
             }
             tool_result(id, v)
         }
@@ -8178,8 +8175,7 @@ pub fn tool_stream_edit(id: Value, args: &Value, ipc: &dyn IpcClient) -> Respons
     match ipc.post("/stream-edit", body) {
         Ok(mut v) => {
             if v["ok"].as_bool() == Some(false) {
-                let msg = v["error"].as_str().unwrap_or("stream-edit preview failed.");
-                let mut resp = tool_error(id, msg.to_string());
+                let mut resp = tool_error(id, window_refusal(&v, "preview", "the stream edit"));
                 // The app's count of `find` (an app that predates it sends
                 // none), beside `content` and `isError`, which stay as they
                 // were. It used to be dropped.
@@ -8255,8 +8251,7 @@ pub fn tool_stream_edit_apply(id: Value, args: &Value, ipc: &dyn IpcClient) -> R
     match ipc.post("/stream-edit-apply", body) {
         Ok(v) => {
             if v["ok"].as_bool() == Some(false) {
-                let msg = v["error"].as_str().unwrap_or("stream-edit-apply failed.");
-                let mut resp = tool_error(id, msg.to_string());
+                let mut resp = tool_error(id, window_refusal(&v, "apply", "the stream edit"));
                 // The window's count of `find`, sent only with a refusal that
                 // searched for it (an app that predates it, or a refusal that
                 // did not search, sends none), beside `content` and `isError`.
@@ -10886,6 +10881,58 @@ mod errmsg_tests {
         let e = window_refusal(&json!({ "ok": false }), "open", "/a.md");
         assert!(e.contains("could not open /a.md"), "{e}");
         assert!(e.contains("check its window"), "{e}");
+    }
+
+    /// `set_content` and `edit_document` refusals go through
+    /// [`window_refusal`] too: one with no reason used to end at "Edit could
+    /// not be applied.", and an OS reason reached the agent raw.
+    #[test]
+    fn content_and_edit_refusals_name_the_next_step() {
+        struct Refuses(Value);
+        impl IpcClient for Refuses {
+            fn get(&self, _path: &str) -> Result<Value, String> {
+                Ok(self.0.clone())
+            }
+            fn post(&self, _path: &str, _body: Value) -> Result<Value, String> {
+                Ok(self.0.clone())
+            }
+        }
+        let text = |r: Response| {
+            r.result.unwrap()["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let content = json!({ "content": "# x" });
+        let silent = Refuses(json!({ "ok": false }));
+        let e = text(tool_set_content(json!(1), &content, &silent));
+        assert_eq!(
+            e,
+            "The app could not replace the document content; check its window for what it \
+             showed, then call the tool again."
+        );
+        let edit = json!({ "find": "a", "replace": "b" });
+        let e = text(tool_edit_document(json!(1), &edit, &silent));
+        let next = "; check its window for what it showed, then call the tool again.";
+        assert_eq!(e, format!("The app could not apply the edit{next}"));
+        // The stream-edit pair used to end at "stream-edit preview failed."
+        let e = text(tool_stream_edit(json!(1), &edit, &silent));
+        assert_eq!(
+            e,
+            format!("The app could not preview the stream edit{next}")
+        );
+        let apply = json!({ "edit_id": "e1", "find": "a", "replace": "b" });
+        let e = text(tool_stream_edit_apply(json!(1), &apply, &silent));
+        assert_eq!(e, format!("The app could not apply the stream edit{next}"));
+
+        let full = Refuses(json!({
+            "ok": false,
+            "error": "Could not save /a.md: No space left on device (os error 28)"
+        }));
+        let e = text(tool_edit_document(json!(1), &edit, &full));
+        assert!(e.contains("Free some space"), "{e}");
+        let e = text(tool_set_content(json!(1), &content, &full));
+        assert!(e.contains("Free some space"), "{e}");
     }
 
     /// An HTTP error from the app whose body held no reason used to be the

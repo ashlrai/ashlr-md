@@ -346,6 +346,10 @@ describe("settingsStore — settings that are not readable", () => {
       vi.advanceTimersByTime(2000);
       expect(notices()).toHaveLength(1);
       expect(notices()[0].message).toContain('"mdopener-settings.bak"');
+      // It says what to do, not only what happened.
+      expect(notices()[0].message).toContain(
+        "Set your preferences again in Preferences",
+      );
       expect(notices()[0].kind).toBe("error");
       // The next launch reads the settings written since: nothing to say.
       await useSettingsStore.persist.rehydrate();

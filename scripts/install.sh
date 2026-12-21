@@ -81,7 +81,7 @@ probe_macos() {
   case "$machine" in
     arm64) info "Mac CPU: Apple Silicon (arm64)." ;;
     x86_64) info "Mac CPU: Intel (x86_64)." ;;
-    *) die "Unrecognized Mac CPU: ${machine}. Ashlr MD ships Apple Silicon (arm64) and Intel (x86_64) builds." ;;
+    *) die "Unrecognized Mac CPU: ${machine}. Ashlr MD ships only Apple Silicon (arm64) and Intel (x86_64) builds. Open a native Terminal (where uname -m prints arm64 or x86_64) and run: bash scripts/install.sh" ;;
   esac
   if ! clt="$(xcode-select -p 2>/dev/null)"; then
     die "Xcode Command Line Tools are not installed. Run: xcode-select --install"
@@ -95,7 +95,7 @@ if [[ "$(uname)" == "Darwin" ]]; then
   IFS='.' read -ra VER_PARTS <<< "$SW_VER"
   MAJOR="${VER_PARTS[0]:-0}" MINOR="${VER_PARTS[1]:-0}"
   if (( MAJOR < 10 || (MAJOR == 10 && MINOR < 15) )); then
-    die "macOS 10.15 Catalina or later required (you have $SW_VER)"
+    die "Ashlr MD needs macOS 10.15 Catalina or later (you have $SW_VER). Update macOS from Apple menu > System Preferences > Software Update, then run: bash scripts/install.sh"
   fi
   info "macOS $SW_VER — OK"
   probe_macos

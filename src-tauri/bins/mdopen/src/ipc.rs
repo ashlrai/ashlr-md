@@ -56,6 +56,29 @@ pub const AUTH_FAILED: &str = "IPC auth failed: Ashlr MD refused the token in \
 ~/.mdopener/ipc-token (HTTP 401), which is stale or belongs to another Ashlr MD instance; quit \
 every Ashlr MD window and start it again, which writes a new token";
 
+/// A window that answered `ok: false` with no reason. It used to stop at
+/// "Ashlr MD could not open the file", naming nothing to check.
+const GAVE_NO_REASON: &str = "Ashlr MD could not open the file and gave no reason; check its \
+     window for a message, then run mdopen again";
+
+/// What to do after a 5xx from the app. The open may still land (the app was
+/// reached), so the first step is to look, not to retry.
+const SERVER_ERROR_NEXT: &str = "It may still open the file, so check its window; if it did \
+     not, quit Ashlr MD, start it again and run mdopen again";
+
+/// A 4xx from the app with no reason in its body. The app's own refusals
+/// all carry one, so a bare code is most likely an `mdopen` and an app from
+/// different releases. It used to stop at "Ashlr MD refused the file (HTTP
+/// 404)".
+fn refused_without_reason(code: u16) -> String {
+    format!(
+        "Ashlr MD refused the file (HTTP {code}) without saying why; mdopen and the running \
+         app may be from different releases, so install the latest of both from {}, then run \
+         mdopen again",
+        crate::RELEASES_URL
+    )
+}
+
 /// Why [`open`] did not open the file.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {
@@ -159,7 +182,7 @@ fn send_open(
                 v["error"]
                     .as_str()
                     .map(str::to_string)
-                    .unwrap_or_else(|| "Ashlr MD could not open the file".to_string()),
+                    .unwrap_or_else(|| GAVE_NO_REASON.to_string()),
             ))),
             _ => Ok(Ok(())),
         },
@@ -170,7 +193,7 @@ fn send_open(
             // The app's error bodies are `{"error": "<reason>"}`.
             let reason = reply()
                 .and_then(|v| v["error"].as_str().map(str::to_string))
-                .unwrap_or_else(|| format!("Ashlr MD refused the file (HTTP {code})"));
+                .unwrap_or_else(|| refused_without_reason(code));
             Ok(Err(Failure::Refused(reason)))
         }
         code => {
@@ -179,7 +202,7 @@ fn send_open(
                 .map(|e| format!(": {e}"))
                 .unwrap_or_default();
             Ok(Err(Failure::Failed(format!(
-                "Ashlr MD failed to handle the open (HTTP {code}){reason}"
+                "Ashlr MD failed to handle the open (HTTP {code}){reason}. {SERVER_ERROR_NEXT}"
             ))))
         }
     }
@@ -406,7 +429,9 @@ mod tests {
         app.join().unwrap();
         assert_eq!(
             err,
-            Failure::Failed("Ashlr MD failed to handle the open (HTTP 500): lock poisoned".into())
+            Failure::Failed(format!(
+                "Ashlr MD failed to handle the open (HTTP 500): lock poisoned. {SERVER_ERROR_NEXT}"
+            ))
         );
 
         let (port, app) = fake_app_with("503 Service Unavailable", "");
@@ -415,8 +440,45 @@ mod tests {
         app.join().unwrap();
         assert_eq!(
             err,
-            Failure::Failed("Ashlr MD failed to handle the open (HTTP 503)".into())
+            Failure::Failed(format!(
+                "Ashlr MD failed to handle the open (HTTP 503). {SERVER_ERROR_NEXT}"
+            ))
         );
+        assert!(SERVER_ERROR_NEXT.contains("check its window"));
+        assert!(SERVER_ERROR_NEXT.contains("start it again and run mdopen again"));
+    }
+
+    /// A refusal or an `ok: false` without a reason used to stop at "Ashlr
+    /// MD refused the file (HTTP 404)" or "Ashlr MD could not open the
+    /// file"; each now names what to do.
+    #[test]
+    fn a_refusal_without_a_reason_names_the_next_step() {
+        let s = Scratch::new("bare-refusal");
+        write(&s, "ipc-token", "tok");
+        let (port, app) = fake_app_with("404 Not Found", "");
+        write(&s, "ipc-port", &port.to_string());
+        let err = open(&s.0, "/a.md", None).unwrap_err();
+        app.join().unwrap();
+        let Failure::Refused(msg) = err else {
+            panic!("expected a refusal, got {err:?}");
+        };
+        assert!(
+            msg.starts_with("Ashlr MD refused the file (HTTP 404) without saying why"),
+            "{msg}"
+        );
+        assert!(msg.contains("different releases"), "{msg}");
+        assert!(
+            msg.contains("https://github.com/ashlrai/ashlr-md/releases"),
+            "{msg}"
+        );
+        assert!(msg.ends_with("then run mdopen again"), "{msg}");
+
+        let (port, app) = fake_app_with("200 OK", r#"{"ok":false}"#);
+        write(&s, "ipc-port", &port.to_string());
+        let err = open(&s.0, "/a.md", None).unwrap_err();
+        app.join().unwrap();
+        assert_eq!(err, Failure::Refused(GAVE_NO_REASON.to_string()));
+        assert!(GAVE_NO_REASON.contains("check its window"));
     }
 
     /// The fake app reads the request and then never answers: it waits for

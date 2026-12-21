@@ -323,7 +323,7 @@ function keepUnreadable(ls: Storage, name: string, raw: string): string | null {
   // change writes readable settings, so a later launch says nothing.
   setTimeout(() => {
     toast.error(
-      `Your settings could not be read, so the defaults are in use. The unreadable copy was kept as "${key}" in the app's storage.`,
+      `Your settings could not be read (the saved copy is damaged), so the defaults are in use. Set your preferences again in Preferences; the unreadable copy was kept as "${key}" in the app's storage.`,
       { timeout: 10000 },
     );
   }, 1500);
