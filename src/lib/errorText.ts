@@ -75,6 +75,14 @@ const OUT_OF_QUOTA: Plain = {
   reason: "your disk quota is used up",
   fix: "Delete something you no longer need, or save to another drive.",
 };
+const SYMLINK_LOOP: Plain = {
+  reason: "a shortcut (symlink) in the path points back at itself",
+  fix: "Fix or remove the link (in a terminal: `ls -l` and the folder's path shows where it goes), then try again.",
+};
+const NETWORK_GONE: Plain = {
+  reason: "the network drive or shared folder did not answer",
+  fix: "Reconnect to it, or copy the file to your Desktop, then try again.",
+};
 const BAD_NAME: Plain = {
   reason: "the file name has a character Windows does not allow",
   fix: 'Rename it without \\ / : * ? " < > |, then try again.',
@@ -96,17 +104,23 @@ function plainOsError(code: number, on: Platform): Plain | null {
     if (code === 206) return NAME_TOO_LONG;
     if (code === 32 || code === 33) return LOCKED;
     if (code === 39 || code === 112) return DISK_FULL;
+    if (code === 53 || code === 64 || code === 67) return NETWORK_GONE;
     return null;
   }
   // macOS answers EPERM for a folder its privacy settings keep the app out of.
   if (code === 1) return on === "mac" ? BLOCKED_BY_MACOS : NO_PERMISSION;
   if (code === 13) return NO_PERMISSION;
   if (code === 5) return IO_ERROR;
+  if (code === 16) return LOCKED;
   if (code === 20) return NOT_A_FOLDER;
   if (code === 21) return IS_FOLDER;
   if (code === 24 || code === 23) return TOO_MANY_OPEN;
   if (code === (on === "mac" ? 63 : 36)) return NAME_TOO_LONG;
   if (code === (on === "mac" ? 69 : 122)) return OUT_OF_QUOTA;
+  if (code === (on === "mac" ? 62 : 40)) return SYMLINK_LOOP;
+  if (code === (on === "mac" ? 60 : 110) || code === (on === "mac" ? 70 : 116)) {
+    return NETWORK_GONE;
+  }
   if (code === 28) return DISK_FULL;
   if (code === 30) return READ_ONLY;
   return null;

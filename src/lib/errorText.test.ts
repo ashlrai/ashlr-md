@@ -21,6 +21,38 @@ function on(platform: string): void {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("errorText", () => {
+  it("explains busy files, symlink loops and unreachable network drives", () => {
+    on("MacIntel");
+    expect(errorText("Could not save /a.md: Resource busy (os error 16)")).toBe(
+      "Could not save /a.md: another app has it open and locked. Close it there, then try again.",
+    );
+    expect(
+      errorText(
+        "Could not read /a.md: Too many levels of symbolic links (os error 62)",
+      ),
+    ).toContain("points back at itself");
+    expect(
+      errorText("Could not read /Volumes/s/a.md: Operation timed out (os error 60)"),
+    ).toBe(
+      "Could not read /Volumes/s/a.md: the network drive or shared folder did not answer. Reconnect to it, or copy the file to your Desktop, then try again.",
+    );
+    on("Linux x86_64");
+    expect(
+      errorText(
+        "Could not read /a.md: Too many levels of symbolic links (os error 40)",
+      ),
+    ).toContain("points back at itself");
+    expect(
+      errorText("Could not read /mnt/a.md: Stale file handle (os error 116)"),
+    ).toContain("did not answer");
+    on("Win32");
+    expect(
+      errorText(
+        "Could not read \\\\h\\s\\a.md: The network path was not found. (os error 53)",
+      ),
+    ).toContain("did not answer");
+  });
+
   it("says a missing file is gone, on every platform", () => {
     const want =
       "Could not read /n/a.md: it is not there (moved, renamed or deleted). Check where it is now, then try again.";
