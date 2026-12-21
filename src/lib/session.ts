@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { tabHoldsPath, useDocumentStore, type ViewMode } from "../store/documentStore";
 import { type SavedTab, useSessionStore } from "../store/sessionStore";
 import { baseName } from "./path";
+import { counted } from "./values";
 
 const VIEW_MODES: readonly ViewMode[] = ["read", "edit", "source"];
 
@@ -72,9 +73,7 @@ export function capRestoredTabs(
 export function sessionRestoreMessage(r: SessionRestore): string | null {
   const parts: string[] = [];
   if (r.opened >= 1) {
-    parts.push(
-      `Reopened ${r.opened} document${r.opened > 1 ? "s" : ""} from your last session.`,
-    );
+    parts.push(`Reopened ${counted(r.opened, "document")} from your last session.`);
   }
   if (r.capped > 0) {
     parts.push(

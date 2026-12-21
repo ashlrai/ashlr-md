@@ -3,12 +3,10 @@ import { detectDocKind } from "../../lib/agent-detect";
 import { parseCanvas } from "../../lib/canvas";
 import { formatShortcut } from "../../lib/keymap";
 import { useSettledContent } from "../../lib/settledContent";
+import { counted, plural } from "../../lib/values";
 import { computeDocStats } from "../../lib/wordcount";
 import { useDocumentStore } from "../../store/documentStore";
 import { THEMES, useSettingsStore } from "../../store/settingsStore";
-
-/** The plural ending for a count: "1 word", "2 words". */
-const plural = (n: number) => (n === 1 ? "" : "s");
 
 export function StatusBar() {
   const path = useDocumentStore((s) => s.path);
@@ -44,7 +42,7 @@ export function StatusBar() {
         <span className="status-item">
           Canvas
           {canvasInfo
-            ? ` · ${canvasInfo.nodes} node${plural(canvasInfo.nodes)} · ${canvasInfo.edges} edge${plural(canvasInfo.edges)}`
+            ? ` · ${counted(canvasInfo.nodes, "node")} · ${counted(canvasInfo.edges, "edge")}`
             : ""}
         </span>
       ) : (
