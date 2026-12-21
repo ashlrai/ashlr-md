@@ -168,6 +168,7 @@ pub fn run() {
             secrets::get_ai_key,
             secrets::delete_ai_key,
             search::search_files,
+            search::search_files_terms,
             embed::embed_available,
             embed::embed_index,
             embed::embed_search,

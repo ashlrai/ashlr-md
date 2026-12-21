@@ -47,3 +47,25 @@ export async function searchFiles(
     return [];
   }
 }
+
+/**
+ * Search `paths` for each of `terms` in one pass (Rust reads every file once,
+ * not once per term). Entry `i` is the result for `terms[i]`, as
+ * {@link searchFiles} would return it; a failed search is no matches for all.
+ */
+export async function searchFilesTerms(
+  paths: string[],
+  terms: string[],
+  limit?: number,
+): Promise<FileSearchResult[][]> {
+  if (terms.length === 0 || paths.length === 0) return terms.map(() => []);
+  try {
+    return await invoke<FileSearchResult[][]>("search_files_terms", {
+      paths,
+      queries: terms,
+      limit,
+    });
+  } catch {
+    return terms.map(() => []);
+  }
+}

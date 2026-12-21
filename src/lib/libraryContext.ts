@@ -5,7 +5,7 @@
  * by retrieving the most relevant excerpts and citing their source files. The
  * compounding data moat: every doc an agent drops in makes answers better.
  *
- * Retrieval runs in Rust (`search_files`) over keyword terms extracted from the
+ * Retrieval runs in Rust (`search_files_terms`) over keyword terms extracted from the
  * question — fully local, works for every provider. (Semantic embeddings are a
  * future enhancement; keyword retrieval is the dependency-free baseline.)
  */
@@ -14,7 +14,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
 import { useRecentStore } from "../store/recentStore";
-import { searchFiles } from "./crossSearch";
+import { searchFilesTerms } from "./crossSearch";
 import { embedAvailable, embedSearch, type SemanticMatch } from "./embedSearch";
 import { effectiveVaultRoot } from "./vault";
 
@@ -160,14 +160,12 @@ export async function retrieveLibraryContext(
   const terms = keywords(query);
   if (terms.length === 0) return { block: "", citations: [] };
 
-  // Search all terms concurrently (independent), then aggregate by file.
+  // Search all terms in one pass over the files, then aggregate by file.
   const byFile = new Map<
     string,
     { fileName: string; snippets: string[]; score: number }
   >();
-  const perTerm = await Promise.all(
-    terms.map((term) => searchFiles(pathList, term, 50)),
-  );
+  const perTerm = await searchFilesTerms(pathList, terms, 50);
   for (const results of perTerm) {
     for (const r of results) {
       const entry = byFile.get(r.path) ?? {

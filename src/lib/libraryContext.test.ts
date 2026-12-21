@@ -35,7 +35,9 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 const searchFilesMock = vi.fn();
 vi.mock("./crossSearch", () => ({
-  searchFiles: (...args: unknown[]) => searchFilesMock(...args),
+  // One call per term keeps the per-term mock below; the real one is one pass.
+  searchFilesTerms: (paths: string[], terms: string[], limit?: number) =>
+    Promise.all(terms.map((t) => searchFilesMock(paths, t, limit))),
 }));
 
 const embedAvailableMock = vi.fn();

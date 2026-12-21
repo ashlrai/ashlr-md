@@ -61,6 +61,29 @@ pub async fn search_files(
         .map_err(|e| format!("The search could not finish ({e}). Search again to retry."))
 }
 
+/// [`search_files`] for several queries (the words of a question): the files
+/// are read once and checked against each, so the cost does not grow with the
+/// number of words. Entry `i` is the result for `queries[i]`.
+#[tauri::command]
+pub async fn search_files_terms(
+    paths: Vec<String>,
+    queries: Vec<String>,
+    limit: Option<usize>,
+) -> Result<Vec<Vec<FileSearchResult>>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        search_terms_with(
+            paths,
+            &queries,
+            limit,
+            |p| p.as_str(),
+            |p| read_document_following(Path::new(p), MAX_DOCUMENT_BYTES),
+        )
+        .0
+    })
+    .await
+    .map_err(|e| format!("The search could not finish ({e}). Search again to retry."))
+}
+
 #[cfg(test)]
 thread_local! {
     /// How many searches ran on this thread, so a test can tell where one ran.
@@ -112,16 +135,36 @@ fn search_with<T>(
     path_of: impl Fn(&T) -> &str,
     read: impl Fn(&T) -> Result<String, String>,
 ) -> (Vec<FileSearchResult>, Vec<UnreadFile>) {
-    let needle = query.trim().to_lowercase();
-    if needle.is_empty() {
-        return (Vec::new(), Vec::new());
+    let (mut per_term, unread) = search_terms_with(items, &[query], limit, path_of, read);
+    (per_term.pop().unwrap_or_default(), unread)
+}
+
+/// [`search_with`] for several queries at once: each item is read one time and
+/// checked against every query, so a library search over k terms costs one
+/// pass over the files, not k. Entry `i` of the result is what a search for
+/// `queries[i]` alone returns (its own `limit`, its own order); a query that
+/// is blank gets nothing.
+fn search_terms_with<T>(
+    items: Vec<T>,
+    queries: &[String],
+    limit: Option<usize>,
+    path_of: impl Fn(&T) -> &str,
+    read: impl Fn(&T) -> Result<String, String>,
+) -> (Vec<Vec<FileSearchResult>>, Vec<UnreadFile>) {
+    let needles: Vec<String> = queries.iter().map(|q| q.trim().to_lowercase()).collect();
+    let mut results: Vec<Vec<FileSearchResult>> = needles.iter().map(|_| Vec::new()).collect();
+    let mut unread = Vec::new();
+    if needles.iter().all(|n| n.is_empty()) {
+        return (results, unread);
     }
     let cap = limit.unwrap_or(200);
-    let mut results = Vec::new();
-    let mut unread = Vec::new();
 
     for item in items {
-        if results.len() >= cap {
+        // Stop once every query that can still match has its `cap` files.
+        let open = |i: usize, found: &[Vec<FileSearchResult>]| {
+            !needles[i].is_empty() && found[i].len() < cap
+        };
+        if !(0..needles.len()).any(|i| open(i, &results)) {
             break;
         }
         let content = match read(&item) {
@@ -139,47 +182,26 @@ fn search_with<T>(
         };
 
         // For ASCII text and an ASCII needle, lower-casing is one cheap pass
-        // over the file, and most files lack the needle: one search over the
-        // whole text then skips them, where lower-casing every line cost an
-        // allocation per line. Other text takes the per-line path below.
-        let mut lower_lines = None;
-        if needle.is_ascii() && content.is_ascii() {
-            let lower = content.to_ascii_lowercase();
-            if !lower.contains(&needle) {
+        // over the file (shared by every needle), and most files lack the
+        // needle: one search over the whole text then skips them, where
+        // lower-casing every line cost an allocation per line. Other text
+        // takes the per-line path in `scan`.
+        let ascii_lower = content.is_ascii().then(|| content.to_ascii_lowercase());
+        for i in 0..needles.len() {
+            if !open(i, &results) {
                 continue;
             }
-            lower_lines = Some(lower);
-        }
-        // ASCII lower-casing keeps every byte offset, so the lower-cased text
-        // splits into lines exactly where `content` does.
-        let mut lower_lines = lower_lines.as_deref().map(line_breaks::lines);
-
-        let mut matches = Vec::new();
-        // `\r`, `\n` and `\r\n` each end a line, as the editor numbers them.
-        for (i, line) in line_breaks::lines(&content).enumerate() {
-            if matches.len() >= MAX_MATCHES_PER_FILE {
-                break;
+            let matches = scan(&content, ascii_lower.as_deref(), &needles[i]);
+            if matches.is_empty() {
+                continue;
             }
-            let hit = match lower_lines.as_mut() {
-                Some(lower) => lower.next().is_some_and(|l| l.contains(&needle)),
-                None => line.to_lowercase().contains(&needle),
-            };
-            if hit {
-                matches.push(SearchMatch {
-                    line_no: i + 1,
-                    snippet: make_snippet(line, &needle),
-                });
-            }
-        }
-
-        if !matches.is_empty() {
             let path = path_of(&item).to_string();
             let file_name = Path::new(&path)
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or(path.as_str())
                 .to_string();
-            results.push(FileSearchResult {
+            results[i].push(FileSearchResult {
                 path,
                 file_name,
                 matches,
@@ -188,6 +210,39 @@ fn search_with<T>(
     }
 
     (results, unread)
+}
+
+/// The matching lines of `content` for the lower-cased `needle`;
+/// `ascii_lower` is `content` ASCII-lower-cased when it is all ASCII.
+fn scan(content: &str, ascii_lower: Option<&str>, needle: &str) -> Vec<SearchMatch> {
+    let mut lower_lines = None;
+    if let Some(lower) = ascii_lower.filter(|_| needle.is_ascii()) {
+        if !lower.contains(needle) {
+            return Vec::new();
+        }
+        // ASCII lower-casing keeps every byte offset, so the lower-cased text
+        // splits into lines exactly where `content` does.
+        lower_lines = Some(line_breaks::lines(lower));
+    }
+
+    let mut matches = Vec::new();
+    // `\r`, `\n` and `\r\n` each end a line, as the editor numbers them.
+    for (i, line) in line_breaks::lines(content).enumerate() {
+        if matches.len() >= MAX_MATCHES_PER_FILE {
+            break;
+        }
+        let hit = match lower_lines.as_mut() {
+            Some(lower) => lower.next().is_some_and(|l| l.contains(needle)),
+            None => line.to_lowercase().contains(needle),
+        };
+        if hit {
+            matches.push(SearchMatch {
+                line_no: i + 1,
+                snippet: make_snippet(line, needle),
+            });
+        }
+    }
+    matches
 }
 
 /// Build a snippet of `line` centered on the first case-insensitive occurrence
@@ -326,6 +381,78 @@ mod tests {
         // A non-ASCII needle against ASCII text finds nothing, as before.
         let res = search_paths(vec![temp_md("fast-nonascii", "cafe")], "café".into(), None);
         assert!(res.is_empty());
+    }
+
+    /// One pass over the files answers every term as a search for that term
+    /// alone would: same hits, same order, its own `limit`, blank terms empty.
+    #[test]
+    fn several_terms_in_one_pass_match_one_search_each() {
+        let docs: Vec<String> = (0..6)
+            .map(|i| {
+                let body = format!(
+                    "Alpha {i}\ncaf\u{e9} beta\n\u{212a}ey line\n{}",
+                    if i % 2 == 0 { "gamma gamma" } else { "none" }
+                );
+                temp_md(&format!("terms-{i}"), &body)
+            })
+            .collect();
+        let terms: Vec<String> = ["alpha", "gamma", "  ", "key", "caf\u{e9}", "absent"]
+            .iter()
+            .map(|t| t.to_string())
+            .collect();
+        for limit in [None, Some(2)] {
+            let (together, unread) = search_terms_with(
+                docs.clone(),
+                &terms,
+                limit,
+                |p| p.as_str(),
+                |p| read_document_following(Path::new(p), MAX_DOCUMENT_BYTES),
+            );
+            assert!(unread.is_empty());
+            assert_eq!(together.len(), terms.len());
+            for (term, got) in terms.iter().zip(&together) {
+                let alone = search_paths(docs.clone(), term.clone(), limit);
+                let key = |r: &[FileSearchResult]| {
+                    r.iter()
+                        .map(|f| {
+                            let lines: Vec<_> = f
+                                .matches
+                                .iter()
+                                .map(|m| (m.line_no, m.snippet.clone()))
+                                .collect();
+                            (f.path.clone(), lines)
+                        })
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(key(got), key(&alone), "term {term:?}, limit {limit:?}");
+            }
+            assert!(together[2].is_empty(), "a blank term finds nothing");
+            assert!(!together[3].is_empty(), "Kelvin sign matches `key`");
+        }
+    }
+
+    /// Files are read once, however many terms; an unreadable one is
+    /// reported once.
+    #[test]
+    fn several_terms_read_each_file_once() {
+        let reads = std::cell::Cell::new(0);
+        let (hits, unread) = search_terms_with(
+            vec!["a.md".to_string(), "/no/such/ever.md".to_string()],
+            &["one".into(), "two".into(), "three".into()],
+            None,
+            |p| p.as_str(),
+            |p| {
+                reads.set(reads.get() + 1);
+                if p == "a.md" {
+                    Ok("one two".into())
+                } else {
+                    Err("unreadable".into())
+                }
+            },
+        );
+        assert_eq!(reads.get(), 2);
+        assert_eq!(hits.iter().map(Vec::len).collect::<Vec<_>>(), vec![1, 1, 0]);
+        assert!(unread.is_empty(), "a path that does not exist is skipped");
     }
 
     #[test]

@@ -29,6 +29,7 @@ import {
   type SearchMatch,
   searchFiles,
   searchFilesOrThrow,
+  searchFilesTerms,
 } from "./crossSearch";
 import {
   embedAvailable,
@@ -601,5 +602,31 @@ describe("searchFiles — empty result contract", () => {
     const roundTripped = JSON.parse(JSON.stringify(out)) as FileSearchResult[];
     expect(roundTripped).toEqual([]);
     expect(roundTripped.flatMap((f) => f.matches)).toHaveLength(0);
+  });
+});
+
+describe("searchFilesTerms", () => {
+  it("asks Rust for every term in one call", async () => {
+    const hit = [makeFileResult("/a.md", "a.md", [makeMatch(1, "alpha")])];
+    invokeMock.mockResolvedValue([hit, []]);
+    const out = await searchFilesTerms(["/a.md"], ["alpha", "beta"], 50);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith("search_files_terms", {
+      paths: ["/a.md"],
+      queries: ["alpha", "beta"],
+      limit: 50,
+    });
+    expect(out).toEqual([hit, []]);
+  });
+
+  it("answers an empty list without asking", async () => {
+    expect(await searchFilesTerms([], ["alpha"])).toEqual([[]]);
+    expect(await searchFilesTerms(["/a.md"], [])).toEqual([]);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("takes a failed search as no matches for every term", async () => {
+    invokeMock.mockRejectedValue(new Error("boom"));
+    expect(await searchFilesTerms(["/a.md"], ["alpha", "beta"])).toEqual([[], []]);
   });
 });
