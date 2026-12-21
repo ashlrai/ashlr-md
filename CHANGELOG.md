@@ -17,6 +17,7 @@ Released 2026-12-19. [Release notes and downloads](https://github.com/ashlrai/as
 ### Changed
 
 - A note with many `[[wikilinks]]` opens without reading the whole vault once per link. The links a document shows are now looked up together, in one pass over the vault's folders, and that pass no longer checks each file on disk to see whether it is a folder. In a vault of 4,000 notes, a note linking to 50 others by name took about 2.9 s to mark its links as found or broken, and took it again after every change on disk; it now takes about 27 ms. Which file each link resolves to is unchanged.
+- Searching a big folder is faster. A file that does not contain the search words, which is nearly every file, is now skipped after one pass over its text instead of a case change on every line. On 4,000 notes of 12 kB each, a search for a word that appears nowhere took about 43 ms of that work and now takes about 7 ms. Results are the same.
 
 ### Fixed
 
