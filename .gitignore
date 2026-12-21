@@ -38,6 +38,14 @@ vitest-results.json
 # Private local release-assembly output
 /.release-staging/
 
+# `tauri icon` output for targets the app does not ship (Windows Store,
+# Android, iOS). tauri.conf.json bundles only the icons it lists.
+/src-tauri/icons/64x64.png
+/src-tauri/icons/Square*Logo.png
+/src-tauri/icons/StoreLogo.png
+/src-tauri/icons/android/
+/src-tauri/icons/ios/
+
 # Rust build output (src-tauri and standalone script crates)
 target/
 

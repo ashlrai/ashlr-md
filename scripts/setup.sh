@@ -7,13 +7,11 @@ set -euo pipefail
 
 BOLD=$'\033[1m'
 GREEN=$'\033[0;32m'
-YELLOW=$'\033[0;33m'
 RED=$'\033[0;31m'
 RESET=$'\033[0m'
 
 info()    { echo "${BOLD}[ashlr-md]${RESET} $*"; }
 success() { echo "${GREEN}${BOLD}[ashlr-md]${RESET}${GREEN} $*${RESET}"; }
-warn()    { echo "${YELLOW}${BOLD}[ashlr-md]${RESET}${YELLOW} $* ${RESET}" >&2; }
 die()     { echo "${RED}${BOLD}[ashlr-md] ERROR:${RESET}${RED} $*${RESET}" >&2; exit 1; }
 
 case "$(uname -s)" in
