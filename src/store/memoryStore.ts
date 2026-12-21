@@ -11,7 +11,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { uniqueId } from "../lib/uniqueId";
 
-export interface MemoryItem {
+interface MemoryItem {
   id: string;
   text: string;
   /** Where it came from — typed by the user, or suggested by the AI. */

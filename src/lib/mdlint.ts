@@ -26,7 +26,7 @@ import {
 // ── Types ────────────────────────────────────────────────────────────────────
 
 /** A single text position (0-based character offset). */
-export interface LintPosition {
+interface LintPosition {
   /** 0-based character offset from start of document. */
   offset: number;
   /** 1-based line number. */
@@ -42,7 +42,7 @@ export interface LintRange {
 }
 
 /** Severity level for a violation. */
-export type LintSeverity = "error" | "warning" | "info";
+type LintSeverity = "error" | "warning" | "info";
 
 /** A single rule violation. */
 export interface LintViolation {
@@ -61,7 +61,7 @@ export interface LintViolation {
 }
 
 /** Context available to every rule during a lint run. */
-export interface LintContext {
+interface LintContext {
   /** Full document text. */
   doc: string;
   /** Lines split from doc (without trailing \n). */
@@ -74,7 +74,7 @@ export interface LintContext {
 }
 
 /** A lint rule definition. */
-export interface LintRule {
+interface LintRule {
   id: string;
   /** Short label shown in the settings panel. */
   label: string;
@@ -693,7 +693,7 @@ export const LINTER_DEFAULT_ENABLED_RULES: readonly string[] = [
 
 // ── Linter engine ─────────────────────────────────────────────────────────────
 
-export interface LintOptions {
+interface LintOptions {
   /** Rules to run. Defaults to BUILTIN_RULES. */
   rules?: LintRule[];
   /** Rule IDs that are disabled (from settingsStore). */
