@@ -6,7 +6,7 @@
  * a failed turn.
  */
 import { act, createElement, Fragment } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -48,12 +48,11 @@ vi.mock("../../ai/registry", async (importOriginal) => {
 });
 
 import { describeAIError } from "../../ai/errors";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useAIStore } from "../../store/aiStore";
 import { useDocumentStore } from "../../store/documentStore";
 import { AISidebar } from "../ai/AISidebar";
 import { ExternalChangeBanner } from "./ExternalChangeBanner";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("the change banner's Explain changes", () => {
   let host: HTMLDivElement;
@@ -62,9 +61,7 @@ describe("the change banner's Explain changes", () => {
   beforeEach(() => {
     run.signal = undefined;
     run.fail = undefined;
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useAIStore.setState({
       open: true,
       messages: [],
@@ -76,8 +73,7 @@ describe("the change banner's Explain changes", () => {
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   async function explain(): Promise<void> {

@@ -5,7 +5,7 @@
  * text. It now resolves and reads the note again.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let planText: string | null = "# Plan\n\nFirst draft.\n";
@@ -15,12 +15,12 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { invalidateWikilinkCache } from "../../lib/wikilink";
 import { useDocumentStore } from "../../store/documentStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { WikiEmbed } from "./WikiEmbed";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver ??= class {
   observe() {}
   disconnect() {}
@@ -44,16 +44,13 @@ describe("an embed of a note changed or deleted since it was read", () => {
     });
     useSettingsStore.setState({ vaultRoot: "/v" });
     useDocumentStore.setState({ path: "/v/a.md" });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     await act(async () => root.render(createElement(WikiEmbed, { target: "plan" })));
     await vi.waitFor(() => expect(host.textContent).toContain("First draft."));
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   it("shows the note's new text after it changes on disk", async () => {

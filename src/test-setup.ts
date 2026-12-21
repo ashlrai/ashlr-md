@@ -19,6 +19,8 @@
  *     clipboard error-path tests don't produce real clipboard errors.
  *   - Installs a ClipboardItem stub class for tests that construct items.
  *   - Ensures DOMException is available on globalThis.
+ *   - Sets IS_REACT_ACT_ENVIRONMENT, which React needs before it flushes
+ *     act() updates, so no suite sets it for itself.
  *   - Registers a `beforeEach` hook that clears localStorage and sessionStorage
  *     before every test so stores always start from a blank slate.
  *   - Exports `getStoredState(key)` — a typed helper tests can use to inspect
@@ -27,6 +29,12 @@
 
 import { beforeEach } from "vitest";
 import { createMockLocalStorage, createMockSessionStorage } from "./lib/test-utils";
+
+// ---------------------------------------------------------------------------
+// React act() environment
+// ---------------------------------------------------------------------------
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // ---------------------------------------------------------------------------
 // DOMException polyfill

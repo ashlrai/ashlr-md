@@ -16,8 +16,6 @@ vi.mock("@tauri-apps/api/event", () => ({
 import { Renderer } from "../components/viewer/Renderer";
 import { blockForLine, revealLine } from "./revealLine";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const DOC =
   "# Title\n\nPara one.\n\n## Goals\n\n```js\nconst a = 1;\nconst b = 2;\n```\n\nEnd.\n";
 

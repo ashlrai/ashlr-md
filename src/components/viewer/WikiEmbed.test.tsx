@@ -5,7 +5,7 @@
  * rendered through the Renderer, as the app renders it.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -14,12 +14,12 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { invalidateWikilinkCache } from "../../lib/wikilink";
 import { useDocumentStore } from "../../store/documentStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { Renderer } from "./Renderer";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver ??= class {
   observe() {}
   disconnect() {}
@@ -60,14 +60,11 @@ beforeEach(() => {
   );
   useSettingsStore.setState({ vaultRoot: "/v" });
   useDocumentStore.setState({ path: "/v/host.md" });
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
 });
 
 describe("an image embed", () => {

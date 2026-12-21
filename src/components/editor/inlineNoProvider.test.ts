@@ -5,7 +5,7 @@
  */
 import { EditorView } from "@codemirror/view";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -24,10 +24,9 @@ vi.mock("../../ai/inline", async (importOriginal) => {
 
 import { NO_PROVIDER_MESSAGE } from "../../ai/errors";
 import { getSourceView } from "../../lib/sourceSearchBridge";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useAIStore } from "../../store/aiStore";
 import { SourceEditor } from "./SourceEditor";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("source editor: inline AI with no provider", () => {
   let host: HTMLDivElement;
@@ -42,15 +41,12 @@ describe("source editor: inline AI with no provider", () => {
       right: 20,
     });
     useAIStore.setState({ open: false });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   it("offers a button that opens the AI sidebar", async () => {

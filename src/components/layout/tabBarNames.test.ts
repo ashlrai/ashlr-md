@@ -3,15 +3,14 @@
  * apart: two README.md tabs looked identical.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve()) }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { type Tab, useDocumentStore } from "../../store/documentStore";
 import { TabBar } from "./TabBar";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function tab(id: string, path: string): Tab {
   return {
@@ -39,14 +38,11 @@ describe("tab names", () => {
   let root: Root;
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   it("show the folder only where file names collide", () => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useDocumentStore.setState({
       tabs: [
         tab("a", "/w/api/README.md"),

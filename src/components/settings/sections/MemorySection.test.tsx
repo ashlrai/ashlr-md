@@ -3,27 +3,23 @@
  * or all. Enter adds, but not the Enter that commits an IME composition.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mountRoot, unmountRoot } from "../../../lib/test-react";
 import { useMemoryStore } from "../../../store/memoryStore";
 import { MemorySection } from "./MemorySection";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(async () => {
   useMemoryStore.setState({ items: [] });
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
   await act(async () => root.render(createElement(MemorySection)));
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
 });
 
 const input = () => host.querySelector<HTMLInputElement>("input")!;

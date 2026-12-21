@@ -20,11 +20,10 @@ vi.mock("../../lib/export", () => ({
   exportWithProfile: vi.fn(),
 }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useDocumentStore } from "../../store/documentStore";
 import { useUiStore } from "../../store/uiStore";
 import { ExportDialog } from "./ExportDialog";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("ExportDialog", () => {
   let host: HTMLDivElement;
@@ -35,14 +34,11 @@ describe("ExportDialog", () => {
     exportHtml.mockReset();
     useDocumentStore.setState({ fileName: "notes.md" });
     useUiStore.setState({ exportOpen: true });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
     vi.clearAllTimers();
     vi.useRealTimers();
   });

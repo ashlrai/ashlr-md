@@ -4,7 +4,7 @@
  * and the chat now name the language it translates into.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -29,10 +29,9 @@ vi.mock("../../ai/registry", async (importOriginal) => {
 });
 
 import { DEFAULT_TRANSLATE_LANGUAGE } from "../../ai/actions";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useAIStore } from "../../store/aiStore";
 import { SelectionPopover } from "./SelectionPopover";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("the selection popover's Translate button", () => {
   let host: HTMLDivElement;
@@ -44,17 +43,14 @@ describe("the selection popover's Translate button", () => {
     doc.className = "markdown-body";
     doc.textContent = "Hello there";
     document.body.appendChild(doc);
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useAIStore.setState({ open: true, messages: [], busy: false, providerId: "fake" });
     run.mockReset();
     run.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
     doc.remove();
   });
 

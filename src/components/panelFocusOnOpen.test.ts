@@ -4,7 +4,7 @@
  * had to hunt for the panel; on close focus goes back (useReturnFocus).
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -17,13 +17,12 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn().mockResolvedValue(null),
 }));
 
+import { mountRoot } from "../lib/test-react";
 import { useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
 import { useUiStore } from "../store/uiStore";
 import { ActivityDrawer } from "./ActivityDrawer";
 import { Outline } from "./Outline";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // happy-dom has no IntersectionObserver (the outline's scrollspy).
 class NoopObserver {
@@ -42,9 +41,7 @@ describe("side panels take focus when opened", () => {
   beforeEach(() => {
     trigger = document.createElement("button");
     document.body.appendChild(trigger);
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useUiStore.setState({ outlineOpen: false, activityOpen: false, searchOpen: false });
   });
 

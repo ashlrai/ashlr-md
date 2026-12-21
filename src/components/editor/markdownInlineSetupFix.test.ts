@@ -9,7 +9,7 @@
 import { TextSelection } from "@milkdown/kit/prose/state";
 import { EditorView as ProseView } from "@milkdown/kit/prose/view";
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -28,11 +28,10 @@ vi.mock("../../ai/inline", async (importOriginal) => {
 });
 
 import { runInlineTransform } from "../../ai/inline";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { pollUntil } from "../../lib/test-utils";
 import { useUiStore } from "../../store/uiStore";
 import { MarkdownEditor } from "./MarkdownEditor";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("WYSIWYG editor: inline AI failures a retry cannot fix", () => {
   let host: HTMLDivElement;
@@ -57,15 +56,12 @@ describe("WYSIWYG editor: inline AI failures a retry cannot fix", () => {
       right: 20,
     });
     useUiStore.setState({ settingsOpen: false });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   async function failRewrite(err: Error): Promise<HTMLElement> {

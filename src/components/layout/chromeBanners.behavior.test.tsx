@@ -16,25 +16,21 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { detectReviewDoc } from "../../lib/reviewDoc";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useDocumentStore } from "../../store/documentStore";
 import { ReviewSummaryCard } from "../viewer/ReviewSummaryCard";
 import { Breadcrumb } from "./Breadcrumb";
 import { MissingFileBanner } from "./MissingFileBanner";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
   vi.restoreAllMocks();
 });
 

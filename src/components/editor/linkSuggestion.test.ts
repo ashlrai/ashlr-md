@@ -11,8 +11,6 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn().mockResolvedValue("Example"),
 }));
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 /** Paste a bare URL into "Before  after." in a mounted editor, move the cursor away, and run `scenario` once the suggestion shows. */
 async function withPastedUrl(
   scenario: (ctx: {

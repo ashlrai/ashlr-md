@@ -6,7 +6,7 @@
  * why, and the entry leaves the list.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const MISSING = "Could not read /w/gone.md: No such file or directory (os error 2)";
@@ -19,13 +19,12 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn().mockResolvedValue(null),
 }));
 
+import { mountRoot, unmountRoot } from "../lib/test-react";
 import { useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
 import { useToastStore } from "../store/toastStore";
 import { useUiStore } from "../store/uiStore";
 import { ActivityDrawer } from "./ActivityDrawer";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const file = (name: string) => ({
   path: `/w/${name}`,
@@ -64,9 +63,7 @@ describe("an Agent Activity entry whose file is gone", () => {
       watchedDir: "/w",
       files: [file("gone.md"), file("here.md")],
     });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     await act(async () => root.render(createElement(ActivityDrawer)));
     await act(async () => {
       useActivityStore.setState({ files: [file("gone.md"), file("here.md")] });
@@ -74,8 +71,7 @@ describe("an Agent Activity entry whose file is gone", () => {
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
     for (const t of useDocumentStore.getState().tabs) {
       useDocumentStore.getState().closeTab(t.id);
     }

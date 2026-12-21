@@ -7,16 +7,15 @@
  * back keeps the path as written.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useDocumentStore } from "../../store/documentStore";
 import { MarkdownEditor } from "./MarkdownEditor";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const DATA_URL = "data:image/png;base64,AA==";
 // Booting Milkdown cold takes ~4.5s on a quiet machine, so the 5s default
@@ -39,14 +38,11 @@ describe("WYSIWYG editor: images", () => {
       return Promise.resolve(undefined);
     });
     useDocumentStore.setState({ path: "/v/notes/doc.md" });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   async function srcs(content: string): Promise<string[]> {

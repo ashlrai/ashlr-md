@@ -11,6 +11,7 @@ vi.mock("../viewer/Renderer", () => ({
   Renderer: ({ content }: { content: string }) => createElement("p", null, content),
 }));
 
+import { unmountRoot } from "../../lib/test-react";
 import { useDocumentStore } from "../../store/documentStore";
 import { CanvasViewer } from "./CanvasViewer";
 
@@ -32,7 +33,6 @@ const board = {
   plugin: ["keep"],
 };
 const content = JSON.stringify(board);
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("canvas editing and write back", () => {
   let host: HTMLDivElement;
@@ -67,8 +67,7 @@ describe("canvas editing and write back", () => {
     surface.releasePointerCapture = vi.fn();
   });
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
   const button = (label: string) =>
     [...host.querySelectorAll("button")].find((b) => b.textContent === label)!;

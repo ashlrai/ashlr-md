@@ -6,7 +6,7 @@
  * says when it still finds nothing, and the key button reads "Save key".
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -32,19 +32,16 @@ vi.mock("../../ai/registry", async (importOriginal) => {
   return { ...real, detectProvider: detect, getCachedProvider: () => null };
 });
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useAIStore } from "../../store/aiStore";
 import { AISidebar } from "./AISidebar";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("the setup panel's Check again", () => {
   let host: HTMLDivElement;
   let root: Root;
 
   beforeEach(async () => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useAIStore.setState({ open: true, messages: [], apiKey: null, providerId: null });
     detect.mockReset();
     detect.mockResolvedValue(noop);
@@ -52,8 +49,7 @@ describe("the setup panel's Check again", () => {
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   function checkAgain(): HTMLButtonElement {

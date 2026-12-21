@@ -6,7 +6,7 @@
  * standing in for the editor.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The model a transform streams from. Each test says what it sends.
@@ -27,6 +27,7 @@ import {
   NoProviderError,
   runInlineTransform,
 } from "../../ai/inline";
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useAIStore } from "../../store/aiStore";
 import { useUiStore } from "../../store/uiStore";
 import {
@@ -38,8 +39,6 @@ import {
   inlineFailurePhase,
   useInlineTransform,
 } from "./inlineAi";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const errorPhase = (e: unknown, retry: (() => void) | null = null) => {
   const phase = inlineFailurePhase(e, retry);
@@ -134,14 +133,11 @@ describe("InlineAiOverlay", () => {
     vi.clearAllMocks();
     useUiStore.setState({ settingsOpen: false });
     useAIStore.setState({ open: false });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   function show(phase: InlinePhase, anchor: { top: number; left: number } | null) {
@@ -290,16 +286,13 @@ describe("useInlineTransform", () => {
     doc = "one two three";
     range = { from: 4, to: 7 };
     settled = [];
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     act(() => root.render(createElement(Probe)));
     act(() => api.setAnchor({ top: 120, left: 40 }));
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   it("replaces the selection with the output as it grows, then closes the overlay", async () => {

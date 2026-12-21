@@ -5,7 +5,7 @@
  * aria-label (on a plain span) was never read.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -16,10 +16,9 @@ vi.mock("@tauri-apps/api/core", () => ({
   ),
 }));
 
+import { mountRoot } from "../../lib/test-react";
 import { type Tab, useDocumentStore } from "../../store/documentStore";
 import { DOCUMENT_PANEL_ID, TabBar, tabElementId } from "./TabBar";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function tab(id: string, isDirty = false): Tab {
   return {
@@ -47,9 +46,7 @@ describe("tab bar keyboard", () => {
   let root: Root;
 
   beforeEach(() => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useDocumentStore.setState({
       tabs: [tab("a"), tab("b", true), tab("c")],
       activeId: "a",

@@ -4,7 +4,7 @@
  * of the same document, and say so when that heading is not there.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -13,12 +13,11 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { invalidateWikilinkCache } from "../../lib/wikilink";
 import { useDocumentStore } from "../../store/documentStore";
 import { useToastStore } from "../../store/toastStore";
 import { Wikilink } from "./Wikilink";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("clicking a wikilink", () => {
   let host: HTMLDivElement;
@@ -41,14 +40,11 @@ describe("clicking a wikilink", () => {
     };
     useToastStore.getState().clear();
     useDocumentStore.setState({ path: "/v/a.md", openPath });
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
   });
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   async function render(target: string, alias?: string, inDoc = false) {

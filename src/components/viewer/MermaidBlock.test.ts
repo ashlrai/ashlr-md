@@ -21,17 +21,15 @@ mermaidRender.mockImplementation(
     }),
 );
 
+import { unmountRoot } from "../../lib/test-react";
 import { MermaidBlock } from "./MermaidBlock";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("MermaidBlock", () => {
   let root: Root;
   const host = document.createElement("div");
 
   afterEach(() => {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   });
 
   it("is marked as loading, with its source, until the diagram is drawn", async () => {

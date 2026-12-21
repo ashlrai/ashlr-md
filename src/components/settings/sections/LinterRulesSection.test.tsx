@@ -5,8 +5,6 @@ import { BUILTIN_RULES } from "../../../lib/mdlint";
 import { useSettingsStore } from "../../../store/settingsStore";
 import { LinterRulesSection } from "./LinterRulesSection";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 it("lists every rule once and preserves saved choices when toggling a rule", () => {
   const host = document.createElement("div");
   const root = createRoot(host);

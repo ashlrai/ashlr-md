@@ -9,8 +9,6 @@ import { useDocumentStore } from "../store/documentStore";
 import { DOC_TYPE_TYPING_DELAY_MS } from "./docTypeSync";
 import { useSettledContent } from "./settledContent";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 let root: Root;
 const seen: string[] = [];
 

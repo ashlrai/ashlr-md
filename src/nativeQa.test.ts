@@ -11,8 +11,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { Renderer } from "./components/viewer/Renderer";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+import { unmountRoot } from "./lib/test-react";
 
 const source = readFileSync("scripts/native-qa.py", "utf8");
 const script = source.match(/DOM_SCRIPT = r"""\n([\s\S]*?)\n"""/)?.[1];
@@ -34,8 +33,7 @@ it("reads actual renderer content without its copy-link control or changing DOM"
     expect(observe()).toEqual({ heading, text });
     expect(host.querySelector("button.heading-anchor")?.textContent).toBe("#");
   } finally {
-    act(() => root.unmount());
-    host.remove();
+    unmountRoot(host, root);
   }
 });
 

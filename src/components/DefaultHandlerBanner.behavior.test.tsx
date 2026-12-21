@@ -7,7 +7,7 @@
  * boundary the way the app does.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -17,10 +17,9 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import type { DefaultHandlerStatus } from "../lib/defaultHandler";
+import { mountRoot, unmountRoot } from "../lib/test-react";
 import { NEVER_ASK_DEFAULT, useSettingsStore } from "../store/settingsStore";
 import { DefaultHandlerBanner } from "./DefaultHandlerBanner";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
 let root: Root;
@@ -58,14 +57,11 @@ const button = (label: string) =>
 beforeEach(() => {
   useSettingsStore.setState({ defaultPromptSnoozedUntil: null });
   invoke.mockReset();
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
   useSettingsStore.setState({ defaultPromptSnoozedUntil: null });
 });
 

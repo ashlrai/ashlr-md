@@ -6,7 +6,7 @@
  * write (telemetry.test.ts covers the recording side).
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -14,9 +14,8 @@ import {
   type ProviderMetricEntry,
   recordSuccess,
 } from "../../../lib/telemetry";
+import { mountRoot, unmountRoot } from "../../../lib/test-react";
 import { AiMetricsSection } from "./AiMetricsSection";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
 let root: Root;
@@ -70,14 +69,11 @@ function tableRow(provider: string): HTMLElement {
 }
 
 beforeEach(() => {
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
 });
 
 async function render() {

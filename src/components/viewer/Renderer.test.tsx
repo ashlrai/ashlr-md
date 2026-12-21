@@ -5,7 +5,7 @@
  * other Renderer tests cover links, embeds, tasks and remote images.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn().mockResolvedValue(null));
@@ -26,10 +26,9 @@ vi.mock("mermaid", () => ({
   default: { initialize: vi.fn(), render: mermaidRender },
 }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useDocumentStore } from "../../store/documentStore";
 import { Renderer } from "./Renderer";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
 let root: Root;
@@ -38,14 +37,11 @@ beforeEach(() => {
   invoke.mockReset().mockResolvedValue(null);
   mermaidRender.mockClear();
   useDocumentStore.setState({ path: "/notes/doc.md", content: "" });
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
   useDocumentStore.setState({ path: null, content: "" });
 });
 

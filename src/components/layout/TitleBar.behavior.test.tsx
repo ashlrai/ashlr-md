@@ -5,7 +5,7 @@
  * on the stores those controls drive.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -18,13 +18,12 @@ vi.mock("@tauri-apps/api/event", () => ({
 const { pickAndOpen } = vi.hoisted(() => ({ pickAndOpen: vi.fn() }));
 vi.mock("../../lib/openFile", () => ({ pickAndOpen }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useAIStore } from "../../store/aiStore";
 import { useDocumentStore } from "../../store/documentStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useUiStore } from "../../store/uiStore";
 import { TitleBar } from "./TitleBar";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
 let root: Root;
@@ -44,14 +43,11 @@ beforeEach(() => {
   useUiStore.setState({ exportOpen: false, settingsOpen: false });
   useAIStore.setState({ open: false });
   useSettingsStore.setState({ theme: "paper" });
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
   useDocumentStore.setState(documentAtStart, true);
   useUiStore.setState(uiAtStart, true);
   useAIStore.setState({ open: aiAtStart });

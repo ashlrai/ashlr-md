@@ -4,17 +4,16 @@
  * the page.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn().mockResolvedValue([]),
 }));
 
+import { mountRoot } from "../../lib/test-react";
 import { useUiStore } from "../../store/uiStore";
 import { SearchPanel } from "./SearchPanel";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 describe("search panel focus", () => {
   let host: HTMLDivElement;
@@ -24,9 +23,7 @@ describe("search panel focus", () => {
   beforeEach(() => {
     trigger = document.createElement("button");
     document.body.appendChild(trigger);
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+    ({ host, root } = mountRoot());
     useUiStore.setState({ searchOpen: false });
     act(() => root.render(createElement(SearchPanel)));
   });

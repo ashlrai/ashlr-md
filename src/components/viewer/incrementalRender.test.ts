@@ -13,8 +13,6 @@ import { loadKindRegistry } from "../../lib/renderers/kind-registry";
 import { useDocumentStore } from "../../store/documentStore";
 import { Renderer } from "./Renderer";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 it("updates classification and task counts after cached prose edits", async () => {
   const host = document.createElement("div");
   const root = createRoot(host);

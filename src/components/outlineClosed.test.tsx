@@ -30,14 +30,13 @@ vi.mock("../lib/agent-detect", async (actual) => {
 });
 
 import { DOC_TYPE_TYPING_DELAY_MS } from "../lib/docTypeSync";
+import { unmountRoot } from "../lib/test-react";
 import { useActivationStore } from "../store/activationStore";
 import { useActivityStore } from "../store/activityStore";
 import { useDocumentStore } from "../store/documentStore";
 import { useUiStore } from "../store/uiStore";
 import { ActivationBanner } from "./ActivationBanner";
 import { Outline } from "./Outline";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PLAN = "# Plan\n\n- [ ] one\n- [ ] two\n- [ ] three\n";
 let host: HTMLDivElement;
@@ -62,8 +61,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
   useActivationStore.setState(activationAtStart, true);
 });
 

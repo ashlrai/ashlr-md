@@ -23,6 +23,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 // Now import the modules under test.
 // ---------------------------------------------------------------------------
 
+import { makeErrorResponse, makeSSEStream } from "../lib/test-utils";
 import { useAIStore } from "../store/aiStore";
 import { detectProvider, HOSTED_API_URL, NOOP_PROVIDER_ID } from "./registry";
 
@@ -43,33 +44,6 @@ function resetStore() {
     preferredTier: null,
     libraryScope: false,
   });
-}
-
-/** Build a minimal SSE stream from an array of text deltas. */
-function makeSSEStream(deltas: string[], status = 200): Response {
-  const lines: string[] = deltas
-    .map((d) => `data: ${JSON.stringify({ choices: [{ delta: { content: d } }] })}\n\n`)
-    .concat(["data: [DONE]\n\n"]);
-
-  const body = new ReadableStream<Uint8Array>({
-    start(controller) {
-      const encoder = new TextEncoder();
-      for (const line of lines) {
-        controller.enqueue(encoder.encode(line));
-      }
-      controller.close();
-    },
-  });
-
-  return new Response(body, {
-    status,
-    headers: { "Content-Type": "text/event-stream" },
-  });
-}
-
-/** Build a plain (non-streaming) error Response. */
-function makeErrorResponse(status: number): Response {
-  return new Response(JSON.stringify({ error: "fail" }), { status });
 }
 
 // ---------------------------------------------------------------------------

@@ -4,7 +4,7 @@
  * heading), or a plain `#slug` when it has not been saved anywhere.
  */
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import {
   afterEach,
   beforeEach,
@@ -22,11 +22,10 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
 
+import { mountRoot, unmountRoot } from "../../lib/test-react";
 import { useDocumentStore } from "../../store/documentStore";
 import { useToastStore } from "../../store/toastStore";
 import { Renderer } from "./Renderer";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root;
 let host: HTMLElement;
@@ -42,15 +41,12 @@ async function anchors(path: string | null, content: string) {
 }
 
 beforeEach(() => {
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ host, root } = mountRoot());
   write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
+  unmountRoot(host, root);
   useDocumentStore.setState({ path: null });
   vi.useRealTimers();
   vi.restoreAllMocks();
