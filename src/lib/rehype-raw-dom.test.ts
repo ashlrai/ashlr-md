@@ -158,17 +158,213 @@ describe("rehypeRawDom", () => {
   });
 
   it("leaves a tree without raw nodes untouched", () => {
+    // The plugin was never run on the tree this compared: it passed whatever
+    // the plugin did.
     const processor = unified()
       .use(remarkParse)
       .use(remarkRehype, { allowDangerousHtml: true });
-    const tree = processor.runSync(processor.parse("# plain\n\ntext only\n")) as Root;
+    const plain = "# plain\n\ntext *only* ![i](a.png)\n\n- [x](y.md)\n";
+    const tree = processor.runSync(processor.parse(plain)) as Root;
     const before = JSON.stringify(tree);
-    rawFixed("# plain\n\ntext only\n");
+    rehypeRawDom()(tree);
     expect(JSON.stringify(tree)).toBe(before);
+    expect(JSON.stringify(rawFixed(plain))).toBe(before);
   });
 
   it("decodes entities in raw HTML the way the platform parser does", () => {
     const tree = rawFixed("<p>caf&eacute; &amp; co</p>\n");
     expect(text(tree)).toContain("café & co");
+  });
+
+  it("keeps Markdown text between split tags as text, not HTML", () => {
+    // The text is serialized for the reparse: a `<` or `&` in it must come
+    // back as the character, never as a tag or a decoded reference.
+    const tree = rawFixed("<b>1 \\< 2, \\<i\\>, &amp;amp; and `<u>`</b> a < b\n");
+    expect(elements(tree, "i")).toEqual([]);
+    expect(elements(tree, "u")).toEqual([]);
+    const [b] = elements(tree, "b");
+    expect(text(b)).toBe("1 < 2, <i>, &amp; and <u>");
+    expect(text(tree)).toBe("1 < 2, <i>, &amp; and <u> a < b");
+  });
+
+  it("keeps a Markdown link or image inside split tags as its own node", () => {
+    const processor = unified()
+      .use(remarkParse)
+      .use(remarkRehype, { allowDangerousHtml: true });
+    const source =
+      '<span>see [a "q" & b](x.md?a=1&b=2 "ti\\"tle") ![alt](a.png)  \nnext</span>\n';
+    const tree = processor.runSync(processor.parse(source)) as Root;
+    const [link] = elements(tree, "a");
+    const [img] = elements(tree, "img");
+    const before = { link: { ...link.properties }, img: { ...img.properties } };
+    rehypeRawDom()(tree);
+    const [span] = elements(tree, "span");
+    // The same nodes, inside the span the raw tags made, untouched.
+    expect(elements(span, "a")).toEqual([link]);
+    expect(elements(span, "a")[0]).toBe(link);
+    expect(elements(span, "img")[0]).toBe(img);
+    expect(link.properties).toEqual(before.link);
+    expect(link.properties).toMatchObject({ href: "x.md?a=1&b=2", title: 'ti"tle' });
+    expect(img.properties).toEqual(before.img);
+    expect(link.position?.start.line).toBe(1);
+    expect(text(link)).toBe('a "q" & b');
+    expect(elements(span, "br")).toHaveLength(1);
+    expect(text(span)).toBe('see a "q" & b \nnext');
+  });
+
+  it("gives each element the line of its own tag, past text that only looks like tags", () => {
+    const tree = rawFixed(
+      [
+        "<div title='a > b' data-x=\"</div><p>\">", // 1
+        "<!-- <p>not one</p> -->", // 2
+        "<p>one</p>", // 3
+        "<br/>", // 4
+        "1 < 2 <p>two</p>", // 5
+        "</div>", // 6
+        "",
+      ].join("\n"),
+    );
+    const [div] = elements(tree, "div");
+    expect(div.position?.start).toMatchObject({ line: 1, column: 1, offset: 0 });
+    expect(div.properties.title).toBe("a > b");
+    expect(div.properties.dataX).toBe("</div><p>");
+    const ps = elements(div, "p");
+    expect(ps.map((p) => text(p))).toEqual(["one", "two"]);
+    expect(ps.map((p) => p.position?.start.line)).toEqual([3, 5]);
+    expect(ps[1].position?.start.column).toBe(7);
+    expect(elements(div, "br")[0].position?.start.line).toBe(4);
+  });
+
+  it("does not count a tag written inside a script or style as an element", () => {
+    const tree = rawFixed(
+      "<div>\n<style>\np > a::before { content: '<p>' }\n</style>\n<p>real</p>\n</div>\n",
+    );
+    const ps = elements(tree, "p");
+    expect(ps.map((p) => text(p))).toEqual(["real"]);
+    expect(ps[0].position?.start.line).toBe(5);
+    expect(text(elements(tree, "style")[0])).toContain("content: '<p>'");
+  });
+
+  it("parses a closed block alone: a stray end tag swallows nothing", () => {
+    const tree = rawFixed(
+      "<div>box</div></p></section>\n\nafter *this*\n\n<br>\n\nend\n",
+    );
+    const top = tree.children.filter((c): c is Element => c.type === "element");
+    expect(top.map((c) => c.tagName)).toEqual(["div", "p", "br", "p"]);
+    expect(text(top[0])).toBe("box");
+    expect(top[1].position?.start.line).toBe(3);
+    expect(top[3].position?.start.line).toBe(7);
+  });
+
+  it("lets an element left open take in what follows, at any depth", () => {
+    const tree = rawFixed("- <details><summary>More</summary>\n\n  inside\n\n- next\n");
+    const [first, second] = elements(tree, "li");
+    const [details] = elements(first, "details");
+    expect(text(elements(details, "summary")[0])).toBe("More");
+    expect(text(details)).toContain("inside");
+    // The item's own end closes it: the next item is not swallowed.
+    expect(text(details)).not.toContain("next");
+    expect(text(second)).toContain("next");
+    expect(second.position?.start.line).toBe(5);
+  });
+
+  it("writes a tree by hand the same way: comments, doctypes and raw-text elements", () => {
+    const script: Element = {
+      type: "element",
+      tagName: "script",
+      properties: {},
+      children: [{ type: "text", value: "if (a < b && c) { d('</i>') }" }],
+    };
+    const kept: Element = {
+      type: "element",
+      tagName: "a",
+      properties: { href: 'x?a=1&b="2"', className: ["one", "two"], download: true },
+      children: [{ type: "text", value: "link" }],
+      position: {
+        start: { line: 9, column: 1, offset: 90 },
+        end: { line: 9, column: 5, offset: 94 },
+      },
+    };
+    const tree: Root = {
+      type: "root",
+      children: [
+        { type: "raw", value: "<section>" },
+        { type: "doctype" },
+        { type: "comment", value: " the document's own " },
+        kept,
+        script,
+        { type: "raw", value: "</section>" },
+      ],
+    };
+    rehypeRawDom()(tree);
+    expect(tree.children.map((c) => c.type)).toEqual(["element"]);
+    const [section] = elements(tree, "section");
+    expect(section.children).toEqual([kept, script]);
+    expect(section.children[0]).toBe(kept);
+    expect(kept.properties).toMatchObject({
+      href: 'x?a=1&b="2"',
+      className: ["one", "two"],
+    });
+    expect(kept.position?.start.line).toBe(9);
+    // A script's text is written as it is, not as HTML character data.
+    expect(text(script)).toBe("if (a < b && c) { d('</i>') }");
+    // A raw node with no position still makes elements, at the top.
+    expect(section.position?.start).toMatchObject({ line: 1, column: 1, offset: 0 });
+  });
+
+  it("writes a bare attribute as parse5 did: true for an HTML boolean, else empty", () => {
+    const tree: Root = {
+      type: "root",
+      children: [
+        {
+          type: "element",
+          tagName: "details",
+          properties: { open: true, dataFold: true, hidden: false, title: "t" },
+          children: [],
+        },
+      ],
+    };
+    rehypeRawDom()(tree);
+    expect(elements(tree, "details")[0].properties).toEqual({
+      open: true,
+      dataFold: "",
+      hidden: false,
+      title: "t",
+    });
+    const raw = rawFixed('<input type="checkbox" checked disabled data-on>\n');
+    expect(elements(raw, "input")[0].properties).toMatchObject({
+      type: "checkbox",
+      checked: true,
+      disabled: true,
+      dataOn: "",
+    });
+  });
+
+  it("gives the same tree on every run, whatever the run's markers", () => {
+    const source =
+      "# T <kbd>k</kbd>\n\n<div>\n\n> a <b>b\n\n- c</b> <!-- note -->\n\n</div>\n";
+    const strip = (tree: Root) => JSON.stringify(tree).replace(/[\uE000\uE001]/g, "!");
+    const first = strip(rawFixed(source));
+    expect(strip(rawFixed(source))).toBe(first);
+    // No marker reaches the tree.
+    expect(first).not.toContain("!");
+    expect(JSON.stringify(rawFixed(source))).not.toMatch(/"type":"(raw|comment)"/);
+  });
+
+  it("does nothing where there is no DOM to parse with", () => {
+    const processor = unified()
+      .use(remarkParse)
+      .use(remarkRehype, { allowDangerousHtml: true });
+    const tree = processor.runSync(processor.parse("a <em>b</em>\n")) as Root;
+    const before = JSON.stringify(tree);
+    const g = globalThis as { document?: Document };
+    const doc = g.document as Document;
+    delete g.document;
+    try {
+      expect(() => rehypeRawDom()(tree)).not.toThrow();
+    } finally {
+      g.document = doc;
+    }
+    expect(JSON.stringify(tree)).toBe(before);
   });
 });

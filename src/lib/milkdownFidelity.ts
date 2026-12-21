@@ -31,7 +31,9 @@
  * setext heading stays setext (with its underline) and `## x ##` keeps its
  * closing `##`, a block that ends lines with two spaces for a hard break
  * keeps doing so, and `&nbsp;`, `&copy;` and other character references stay
- * as they were written ({@link keepSpellings}). An edited code block keeps
+ * as they were written ({@link keepSpellings}), with no backslash the
+ * serializer adds that changes nothing: `[[Note]]`, `snake_case` and `*.md`
+ * stay so ({@link keepUnescaped}). An edited code block keeps
  * its fence (`~~~` or backticks, at its length) and its whole info string
  * ({@link codeBlockText}), and an indented one stays indented. An edited
  * table keeps its rows' padding and its delimiter row where they still
@@ -408,7 +410,12 @@ export function spliceEdited<N extends PmNode<N>>(input: SpliceInput<N>): string
   }
   let after = "";
   let coveredEnd = tailStart;
-  if (m > 0) {
+  // The empty paragraph the editor adds after a last list, table or code
+  // block, when it is there as the document loads (under a heading it is),
+  // has no text to keep apart from the run: kept apart, every edit of that
+  // last block ended the file with two more blank lines.
+  const emptyTail = tailBlock !== null && tailBlock.start === tailBlock.end;
+  if (m > 0 && !emptyTail) {
     const gap = lastReplaced
       ? keptGap(map, original, lastReplaced.end, tailStart)
       : null;
@@ -434,7 +441,7 @@ export function spliceEdited<N extends PmNode<N>>(input: SpliceInput<N>): string
   const parts = [middle, ...kept].filter((p) => p !== "");
   if (parts.length === 0) {
     // Blocks deleted, nothing written in their place.
-    if (k === 0 || m === 0) return head + tail;
+    if (k === 0 || m === 0 || emptyTail) return head + tail;
     return head + before + tail;
   }
   return head + before + parts.join("\n\n") + after + tail;
@@ -524,9 +531,10 @@ function separates(gap: string): boolean {
 function sourceKeeper(ctx: Ctx, original: string): (written: string) => string {
   let initial: ProseNode;
   let map: ReturnType<typeof sourceRanges>;
+  let tree: MdNode;
   try {
     initial = ctx.get(editorViewCtx).state.doc;
-    const tree: MdNode = ctx.get(remarkCtx).parse(original);
+    tree = ctx.get(remarkCtx).parse(original);
     const types: string[] = [];
     initial.forEach((node) => {
       types.push(node.type.name);
@@ -537,7 +545,7 @@ function sourceKeeper(ctx: Ctx, original: string): (written: string) => string {
   }
   if (!map) return (written) => written;
   const blocks = map;
-  const styled = styledSerializer(ctx, original);
+  const styled = styledSerializer(ctx, original, labelled(tree, original));
   return (written) => {
     try {
       const current = ctx.get(editorViewCtx).state.doc;
@@ -1236,6 +1244,7 @@ function isMdastRoot(node: MarkdownNode): node is MarkdownNode & Root {
 function styledSerializer(
   ctx: Ctx,
   original: string,
+  definitions: string,
 ): (doc: ProseNode, source: MdNode) => string {
   const copies = new Map<string, RemarkParser>();
   return (doc, source) => {
@@ -1268,8 +1277,94 @@ function styledSerializer(
         keepNestedMarkers(tree, listMarkers(original, source));
     }
     if (!isMdastRoot(tree)) return ctx.get(serializerCtx)(doc);
-    return restyled(processor.stringify(tree), original, source);
+    const parser = processor;
+    const written = keepUnescaped(
+      parser.stringify(tree),
+      r ? original.slice(r.start, r.end) : "",
+      // Read with the document's definitions: `[x]` is a link where the
+      // document defines `[x]:`, and text where it does not.
+      (text) => parser.parse(`${text}\n\n${definitions}`),
+    );
+    return restyled(written, original, source);
   };
+}
+
+/**
+ * The link reference and footnote definitions of `tree` (the body
+ * `original` parsed), as they were written: what decides whether `[x]` or
+ * `[^1]` in a block is a reference.
+ */
+function labelled(tree: MdNode, original: string): string {
+  const out: string[] = [];
+  const walk = (node: MdNode) => {
+    if (node.type === "definition" || node.type === "footnoteDefinition") {
+      const r = range(node);
+      if (r) out.push(original.slice(r.start, r.end));
+    }
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(tree);
+  return out.join("\n\n");
+}
+
+/** A backslash escape of an ASCII punctuation character. */
+const ESCAPE = /\\([!-/:-@[-`{-~])/g;
+
+/**
+ * `written` (a block as the serializer wrote it) without the backslashes
+ * the serializer added that change nothing: it escapes every `_`, `*` and
+ * `[` that could start something, so one character typed in a paragraph
+ * made its `[[Note]]` `\[\[Note]]` (no wikilink to Obsidian), its
+ * `snake_case` `snake\_case` and its `*.md` `\*.md`. A character's
+ * escapes go when `source` (the block as it was) escaped it nowhere, and
+ * the block reads the same without them: `parse` gives the tree a text is
+ * read as, and the two are compared less their positions. A block that
+ * wrote `snake\_case` keeps writing it, and a `\#` or `\*` that is
+ * holding text back from being a heading or emphasis stays.
+ */
+export function keepUnescaped(
+  written: string,
+  source: string,
+  parse: (text: string) => unknown,
+): string {
+  // Where each character is escaped, when the source escaped it nowhere.
+  const escaped = new Map<string, number[]>();
+  for (const m of written.matchAll(ESCAPE)) {
+    if (source.includes(m[0])) continue;
+    const at = escaped.get(m[1]) ?? [];
+    at.push(m.index);
+    escaped.set(m[1], at);
+  }
+  if (escaped.size === 0) return written;
+  const read = (text: string) =>
+    JSON.stringify(parse(text), (key, value) =>
+      key === "position" ? undefined : value,
+    );
+  /** `written` less the backslashes at `drop`. */
+  const without = (drop: readonly number[]) => {
+    let out = "";
+    let from = 0;
+    for (const i of [...drop].sort((a, b) => a - b)) {
+      out += written.slice(from, i);
+      from = i + 1;
+    }
+    return out + written.slice(from);
+  };
+  try {
+    const want = read(written);
+    const all = [...escaped.values()].flat();
+    if (read(without(all)) === want) return without(all);
+    // Some escape is needed. A character is written one way through the
+    // block: all its backslashes go, or none (`*a\*` for `\*a\*` reads the
+    // same, and is neither spelling).
+    const drop: number[] = [];
+    for (const at of escaped.values()) {
+      if (read(without([...drop, ...at])) === want) drop.push(...at);
+    }
+    return without(drop);
+  } catch {
+    return written;
+  }
 }
 
 /**

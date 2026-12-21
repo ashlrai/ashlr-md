@@ -30,6 +30,9 @@ import { Crepe } from "@milkdown/crepe";
 import { editorViewCtx, serializerCtx } from "@milkdown/kit/core";
 import { TextSelection } from "@milkdown/kit/prose/state";
 import { addColumnAfter } from "@milkdown/kit/prose/tables";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 import {
   inLineBreaks,
   joinFrontmatter,
@@ -48,6 +51,7 @@ import {
   keepSpellings,
   keepTableLayout,
   keepTaskItemText,
+  keepUnescaped,
   listSpread,
   type MdNode,
   type PmNode,
@@ -268,6 +272,40 @@ describe("WYSIWYG round trip: an edit inside a block rewrites only that block", 
     expect(ed.saved()).toBe("Setext\n======\n\n+ plus\n+ list\n");
   });
 
+  it("an edit of a last list, table or code block under a heading adds nothing after it", async () => {
+    // Under a heading the editor's empty last paragraph is there as the
+    // document loads: it was kept apart from the edited block, so each
+    // edit of that block ended the file with two more blank lines.
+    for (const raw of [
+      "## About\n\n- a EDIT\n- b\n",
+      "## About\n\n- a EDIT\n- b",
+      "## About\n\n- a EDIT\n- b\n\n\n",
+      "## About\n\n| a | b |\n|---|---|\n| EDIT | c |\n",
+      "## About\n\n```js\nlet EDIT;\n```\n",
+      "## About EDIT\n\n1. one EDIT\n\n[ref]: https://example.com\n",
+    ]) {
+      const ed = await open(raw);
+      const count = raw.split("EDIT").length - 1;
+      for (let i = count - 1; i >= 0; i--) typeAfterNth(ed.crepe, "EDIT", i, "X");
+      settle(ed);
+      expect(ed.saved()).toBe(raw.replaceAll("EDIT", "EDITX"));
+      await editors.pop()?.destroy();
+      document.body.innerHTML = "";
+    }
+  });
+
+  it("deleting a last list under a heading leaves the file's end as it was", async () => {
+    const ed = await open("## About\n\nKeep.\n\n- a\n- b\n");
+    ed.crepe.editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      const doc = view.state.doc;
+      const from = doc.child(0).nodeSize + doc.child(1).nodeSize;
+      view.dispatch(view.state.tr.delete(from, from + doc.child(2).nodeSize));
+    });
+    settle(ed);
+    expect(ed.saved()).toBe("## About\n\nKeep.\n");
+  });
+
   it("an edit before a last list, table or rule leaves that block as it was", async () => {
     // The editor adds an empty paragraph after such a block on the first
     // edit, which made the edit reach the end: the rule was written `***`.
@@ -300,6 +338,27 @@ describe("WYSIWYG round trip: an edit inside a block rewrites only that block", 
       "paragraph[]",
       "paragraph[text]",
     ]);
+  });
+
+  it("leaves [x] text and a [^1] reference as they are, by the document's definitions", async () => {
+    // `[^2]` has no definition: it is text, and needs no backslash. `[^1]`
+    // has one: it is still the reference, not text that looks like it.
+    const raw = "A [^1] note, [^2] and [x] EDIT\n\n[^1]: The note.\n";
+    const ed = await open(raw);
+    typeAfterNth(ed.crepe, "EDIT", 0, "X");
+    settle(ed);
+    expect(ed.saved()).toBe(raw.replace("EDIT", "EDITX"));
+  });
+
+  it("escapes what is typed where it would start a heading or emphasis", async () => {
+    const raw = "Intro.\n\nplain [[Note]] EDIT\n";
+    const ed = await open(raw);
+    typeAfterNth(ed.crepe, "EDIT", 0, " *not em* and a_b");
+    typeInto(ed.crepe, "plain", 0, "# ");
+    settle(ed);
+    // Still one paragraph of text: the `#` and the `*`s keep their
+    // backslashes, the wikilink and the `_` get none.
+    expect(ed.saved()).toBe("Intro.\n\n\\# plain [[Note]] EDIT \\*not em\\* and a_b\n");
   });
 
   it("undoing the only edit saves the file as it was", async () => {
@@ -684,6 +743,48 @@ describe("sourceRanges / spliceEdited", () => {
     expect(keepTableLayout("| a\\|b | c! |\n| - | - |", "|a\\|b|c|\n|-|-|")).toBe(
       "|a\\|b|c!|\n|-|-|",
     );
+  });
+
+  it("drops only the backslashes the block reads the same without", () => {
+    const parser = unified().use(remarkParse).use(remarkGfm);
+    const parse = (text: string) => parser.parse(text);
+    // Every escape the serializer added goes when the source wrote none.
+    expect(
+      keepUnescaped(
+        "See \\[\\[Note]], snake\\_case and \\*.md\n",
+        "See [[Note]], snake_case and *.md",
+        parse,
+      ),
+    ).toBe("See [[Note]], snake_case and *.md\n");
+    // A character the source escaped somewhere stays escaped everywhere.
+    expect(keepUnescaped("a\\_b \\[\\[N]]\n", "a\\_b [[N]]", parse)).toBe(
+      "a\\_b [[N]]\n",
+    );
+    // An escape that is holding text back stays; the others still go.
+    expect(keepUnescaped("\\# a\\_b \\*c\\* d\\_e\n", "a_b", parse)).toBe(
+      "\\# a_b \\*c\\* d_e\n",
+    );
+    expect(keepUnescaped("1\\. one\n", "one", parse)).toBe("1\\. one\n");
+    // A backslash in code is the code's own.
+    expect(keepUnescaped("`a\\_b` c\\_d\n", "`a\\_b` c_d", parse)).toBe(
+      "`a\\_b` c\\_d\n",
+    );
+    expect(keepUnescaped("`x\\[y` c\\_d\n", "c_d", parse)).toBe("`x\\[y` c_d\n");
+    // Nothing to drop, or nothing escaped: as written.
+    expect(keepUnescaped("plain text\n", "plain", parse)).toBe("plain text\n");
+  });
+
+  it("reads an escape by the document's definitions, and keeps what it cannot read", () => {
+    const parser = unified().use(remarkParse).use(remarkGfm);
+    // `[x]` is a link here, `[y]` is text.
+    const defined = (text: string) =>
+      parser.parse(`${text}\n\n[x]: https://example.com`);
+    expect(keepUnescaped("\\[x] and a\\_b\n", "", defined)).toBe("\\[x] and a_b\n");
+    expect(keepUnescaped("\\[y] and a\\_b\n", "", defined)).toBe("[y] and a_b\n");
+    const failing = () => {
+      throw new Error("no parser");
+    };
+    expect(keepUnescaped("a\\_b\n", "a_b", failing)).toBe("a\\_b\n");
   });
 
   it("reads Milkdown's string spread as remark's boolean", () => {
