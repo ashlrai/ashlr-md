@@ -138,13 +138,33 @@ fn search_with<T>(
             }
         };
 
+        // For ASCII text and an ASCII needle, lower-casing is one cheap pass
+        // over the file, and most files lack the needle: one search over the
+        // whole text then skips them, where lower-casing every line cost an
+        // allocation per line. Other text takes the per-line path below.
+        let mut lower_lines = None;
+        if needle.is_ascii() && content.is_ascii() {
+            let lower = content.to_ascii_lowercase();
+            if !lower.contains(&needle) {
+                continue;
+            }
+            lower_lines = Some(lower);
+        }
+        // ASCII lower-casing keeps every byte offset, so the lower-cased text
+        // splits into lines exactly where `content` does.
+        let mut lower_lines = lower_lines.as_deref().map(line_breaks::lines);
+
         let mut matches = Vec::new();
         // `\r`, `\n` and `\r\n` each end a line, as the editor numbers them.
         for (i, line) in line_breaks::lines(&content).enumerate() {
             if matches.len() >= MAX_MATCHES_PER_FILE {
                 break;
             }
-            if line.to_lowercase().contains(&needle) {
+            let hit = match lower_lines.as_mut() {
+                Some(lower) => lower.next().is_some_and(|l| l.contains(&needle)),
+                None => line.to_lowercase().contains(&needle),
+            };
+            if hit {
                 matches.push(SearchMatch {
                     line_no: i + 1,
                     snippet: make_snippet(line, &needle),
@@ -285,6 +305,27 @@ mod tests {
         let found: Vec<_> = res.iter().map(|r| r.file_name.as_str()).collect();
         assert_eq!(found, vec!["small.md"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ASCII text takes a faster path (one lower-case pass, whole-file
+    /// pre-check); it must find what the per-line path finds, line numbers
+    /// included, and text with non-ASCII characters must still match by
+    /// Unicode lower-casing (`K` is the Kelvin sign, which lower-cases to `k`).
+    #[test]
+    fn ascii_fast_path_agrees_with_the_unicode_path() {
+        let ascii = "Alpha\r\nNEEDLE one\rnone\nnoodle Needle\n\nlast needle";
+        let res = search_paths(vec![temp_md("fast-ascii", ascii)], "Needle".into(), None);
+        let lines: Vec<_> = res[0].matches.iter().map(|m| m.line_no).collect();
+        assert_eq!(lines, vec![2, 4, 6]);
+        let absent = temp_md("fast-absent", "alpha\nbeta");
+        assert!(search_paths(vec![absent], "needle".into(), None).is_empty());
+
+        let kelvin = temp_md("fast-kelvin", "caf\u{e9}\n\u{212a}ey");
+        let res = search_paths(vec![kelvin], "key".into(), None);
+        assert_eq!(res[0].matches[0].line_no, 2);
+        // A non-ASCII needle against ASCII text finds nothing, as before.
+        let res = search_paths(vec![temp_md("fast-nonascii", "cafe")], "café".into(), None);
+        assert!(res.is_empty());
     }
 
     #[test]
