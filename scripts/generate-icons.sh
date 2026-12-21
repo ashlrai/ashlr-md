@@ -131,12 +131,11 @@ fi
 # ---------------------------------------------------------------------------
 # 5. Delegate everything else to `bun run tauri icon`
 #
-#    tauri icon <source.png> generates:
+#    tauri icon <source.png> writes the bundle icons into src-tauri/icons/:
 #      32x32.png, 128x128.png, 128x128@2x.png,
-#      icon.icns  (macOS),  icon.ico  (Windows),
-#      Square*Logo.png  (Windows Store),
-#      StoreLogo.png, AppIcon.appiconset (iOS), etc.
-#    All written to src-tauri/icons/ automatically.
+#      icon.icns  (macOS),  icon.ico  (Windows).
+#    It also writes Windows Store, Android and iOS sets that this desktop
+#    app never bundles; .gitignore keeps those out of the commit.
 # ---------------------------------------------------------------------------
 echo ""
 info "Running: bun run tauri icon \"$PNG_SOURCE\""
