@@ -8544,7 +8544,7 @@ pub fn strip_markdown(content: &str) -> String {
             && markdown_lines::atx_heading(text).is_none()
             && !definitions[idx]
         {
-            let cells = table_cells(row).len();
+            let cells = table_cell_count(row);
             in_table = row_of(idx + 1).and_then(delimiter_cells) == Some(cells);
             table_delimiter = idx + 1;
             table_contained = contained[idx];
@@ -8707,12 +8707,51 @@ fn delimiter_cells(line: &str) -> Option<usize> {
 
 /// Whether `trimmed` (a text line, trimmed) is a thematic break: three or
 /// more `-`, `*` or `_`, all the same, with only spaces or tabs between.
+/// One scan, nothing built: this runs for every line a document has, and
+/// collecting the line's non-whitespace characters into a `String` per line
+/// was most of the rule's cost on a large document.
 fn is_thematic_break(trimmed: &str) -> bool {
-    let no_space: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
-    no_space.len() >= 3
-        && (no_space.chars().all(|c| c == '-')
-            || no_space.chars().all(|c| c == '*')
-            || no_space.chars().all(|c| c == '_'))
+    let mut marker = '\0';
+    let mut count = 0usize;
+    for c in trimmed.chars() {
+        if c.is_whitespace() {
+            continue;
+        }
+        if c != '-' && c != '*' && c != '_' {
+            return false;
+        }
+        if count == 0 {
+            marker = c;
+        } else if c != marker {
+            return false;
+        }
+        count += 1;
+    }
+    count >= 3
+}
+
+/// How many cells [`table_cells`] splits `row` into, without building them:
+/// the header-row check runs for every paragraph line a document has, and a
+/// `Vec<String>` of cells per line (most lines are not tables) was most of
+/// that check's cost on a large document.
+fn table_cell_count(row: &str) -> usize {
+    let row = row.strip_prefix('|').unwrap_or(row);
+    let row = match row.strip_suffix('|') {
+        Some(r) if !r.ends_with('\\') => r,
+        _ => row,
+    };
+    let mut cells = 1;
+    let mut chars = row.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                chars.next();
+            }
+            '|' => cells += 1,
+            _ => {}
+        }
+    }
+    cells
 }
 
 /// The cells of a table row, outer pipes dropped and `\|` read as a pipe.
