@@ -206,6 +206,10 @@ test('conflicting doc hunks keep main version; unknown files stay for a human', 
     assert.equal(help.status, 1, `expected src.ts left over: ${help.stdout}`);
     assert.match(help.stdout, /resolved\s+README\.md \(main's version \+ 0\/1 PR hunks/);
     assert.match(help.stdout, /skipped\s+src\.ts/);
+    assert.match(
+      help.stdout,
+      /1 path\(s\) still need a human\. Edit each one .* `git add <path>`, then `git rebase --continue`/,
+    );
     const body = fx.read('README.md');
     assert.match(body, /main tagline/, "main's version must stand");
     assert.doesNotMatch(body, /pr tagline/);
@@ -213,6 +217,47 @@ test('conflicting doc hunks keep main version; unknown files stay for a human', 
     assert.doesNotMatch(fx.git(['status', '--porcelain']).stdout, /UU README\.md/);
     assert.match(fx.git(['status', '--porcelain']).stdout, /UU src\.ts/);
     fx.must(fx.git(['rebase', '--abort']), 'cleanup rebase');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('a misspelled --dry-run is refused before anything is staged', () => {
+  const fx = fixture();
+  try {
+    initRepo(fx);
+    fx.write('README.md', '# App\n\nold tagline\n');
+    diverge(
+      fx,
+      () => fx.write('README.md', '# App\n\nmain tagline\n'),
+      () => fx.write('README.md', '# App\n\npr tagline\n'),
+    );
+    assert.notEqual(fx.git(['rebase', 'main']).status, 0);
+    const help = spawnSync('node', [SCRIPT, '--dryrun'], { cwd: fx.dir, env: fx.env, encoding: 'utf8' });
+    assert.equal(help.status, 2);
+    assert.equal(
+      help.stderr,
+      'Unknown argument --dryrun: --dry-run is the only one. Nothing was changed.\n'
+        + 'Usage: bun run resolve-conflicts [--dry-run]\n',
+    );
+    assert.match(fx.git(['status', '--porcelain']).stdout, /UU README\.md/, 'still conflicted');
+    fx.must(fx.git(['rebase', '--abort']), 'cleanup rebase');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('outside a git worktree the helper says where to run it, without a stack trace', () => {
+  const fx = fixture();
+  try {
+    const help = spawnSync('node', [SCRIPT], {
+      cwd: fx.dir,
+      env: { ...fx.env, GIT_CEILING_DIRECTORIES: dirname(fx.dir) },
+      encoding: 'utf8',
+    });
+    assert.equal(help.status, 1);
+    assert.match(help.stderr, /^Not inside a git worktree \(.*\)\. Run this from your ashlr-md checkout while a rebase or merge is stopped on conflicts\.\n$/s);
+    assert.doesNotMatch(help.stderr, /\n\s+at /);
   } finally {
     fx.cleanup();
   }

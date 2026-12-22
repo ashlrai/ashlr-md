@@ -10,6 +10,7 @@ import {
   headingSlugs,
   linkTargets,
   main,
+  parseArgs,
   report,
   scan,
   slug,
@@ -281,6 +282,36 @@ test('main() scans the whole repository by default and reports broken links', as
   });
   assert.equal(await main(root), 1);
   rmSync(root, { recursive: true });
+});
+
+test('parseArgs() refuses a typo instead of checking nothing and passing', () => {
+  const root = fixture({ 'README.md': '# R\n', 'docs/a.md': '# A\n', 'package.json': '{}\n' });
+  const usage = '\nUsage: bun run check:doc-links [--external] [path ...]';
+  assert.deepEqual(parseArgs(root, []), { dirs: ['.'], external: false });
+  assert.deepEqual(parseArgs(root, ['docs', '--external', 'README.md']), {
+    dirs: ['docs', 'README.md'],
+    external: true,
+  });
+  assert.throws(() => parseArgs(root, ['--externl']), {
+    message: `Unknown option --externl: --external is the only one.${usage}`,
+  });
+  assert.throws(() => parseArgs(root, ['doc']), {
+    message: `No such path: doc. Paths are relative to the repository root (${root}), for example docs or README.md.${usage}`,
+  });
+  assert.throws(() => parseArgs(root, ['package.json']), {
+    message: `package.json is not a Markdown file or a directory, so it has no links to check.${usage}`,
+  });
+  rmSync(root, { recursive: true });
+});
+
+test('the command line exits 1 on a mistyped path, with the message and no stack trace', () => {
+  const run = spawnSync(process.execPath, [join(REPO_ROOT, 'scripts/check-doc-links.mjs'), 'nosuchdir'], {
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 1);
+  assert.equal(run.stdout, '');
+  assert.match(run.stderr, /^No such path: nosuchdir\. /);
+  assert.doesNotMatch(run.stderr, /\n\s+at /);
 });
 
 test('every relative link in this repository resolves', () => {

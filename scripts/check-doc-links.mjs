@@ -500,13 +500,39 @@ export async function main(root, { dirs = ['.'], external = false } = {}) {
   return failed ? 1 : 0;
 }
 
+const USAGE = 'Usage: bun run check:doc-links [--external] [path ...]';
+
+/**
+ * `{dirs, external}` for the command-line `args`. Throws, naming the fix, on
+ * an option other than `--external` and on a path that is missing or is a
+ * file that is not Markdown: `docFiles` skips both, so a typo would otherwise
+ * check nothing and pass.
+ */
+export function parseArgs(root, args) {
+  const dirs = [];
+  let external = false;
+  for (const arg of args) {
+    if (arg === '--external') external = true;
+    else if (arg.startsWith('-'))
+      throw new Error(`Unknown option ${arg}: --external is the only one.\n${USAGE}`);
+    else dirs.push(arg);
+  }
+  for (const d of dirs) {
+    const abs = resolve(root, d);
+    if (!existsSync(abs))
+      throw new Error(
+        `No such path: ${d}. Paths are relative to the repository root (${root}), for example docs or README.md.\n${USAGE}`,
+      );
+    if (!statSync(abs).isDirectory() && !MARKDOWN.test(abs))
+      throw new Error(`${d} is not a Markdown file or a directory, so it has no links to check.\n${USAGE}`);
+  }
+  return { dirs: dirs.length ? dirs : ['.'], external };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = resolve(fileURLToPath(import.meta.url), '..', '..');
-  const args = process.argv.slice(2);
-  const external = args.includes('--external');
-  const dirs = args.filter((a) => a !== '--external');
   try {
-    process.exitCode = await main(root, { dirs: dirs.length ? dirs : ['.'], external });
+    process.exitCode = await main(root, parseArgs(root, process.argv.slice(2)));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

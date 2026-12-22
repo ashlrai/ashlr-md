@@ -287,20 +287,31 @@ function classify(path) {
   return null;
 }
 
-export function cli() {
-  let top;
+const USAGE = 'Usage: bun run resolve-conflicts [--dry-run]';
+
+export function cli(args = process.argv.slice(2)) {
+  // A misspelled --dry-run must not fall through to a run that stages files.
+  const unknown = args.find((a) => a !== '--dry-run');
+  if (unknown !== undefined) {
+    console.error(`Unknown argument ${unknown}: --dry-run is the only one. Nothing was changed.\n${USAGE}`);
+    return 2;
+  }
+  let root;
+  let paths;
   try {
-    top = git(['rev-parse', '--show-toplevel']);
+    const top = git(['rev-parse', '--show-toplevel']);
+    if (top.status !== 0) {
+      console.error(
+        `Not inside a git worktree (${top.stderr.trim()}). Run this from your ashlr-md checkout while a rebase or merge is stopped on conflicts.`,
+      );
+      return 1;
+    }
+    root = top.stdout.trim();
+    paths = unmerged(root);
   } catch (err) {
     console.error(err.message);
     return 1;
   }
-  if (top.status !== 0) {
-    console.error(`not inside a git worktree: ${top.stderr.trim()}`);
-    return 1;
-  }
-  const root = top.stdout.trim();
-  const paths = unmerged(root);
   if (paths.length === 0) {
     console.log('no unmerged paths');
     return 0;
@@ -321,7 +332,10 @@ export function cli() {
       console.log(`${dryRun ? 'would resolve' : 'resolved'}   ${path} (${outcome})`);
     }
   }
-  if (bad) console.log(`${bad} path(s) still need a human — finish them, then re-run or continue`);
+  if (bad)
+    console.log(
+      `${bad} path(s) still need a human. Edit each one to remove its conflict markers, run \`git add <path>\`, then \`git rebase --continue\` (or \`git merge --continue\`).`,
+    );
   return bad ? 1 : 0;
 }
 
