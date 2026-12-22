@@ -50,7 +50,7 @@ pub fn reviews_dir() -> Option<PathBuf> {
 /// (so ids that were already file-name safe keep their file), and every
 /// other byte of the UTF-8 id is written as `%XX`. `%` itself is escaped, so
 /// `a.b` (`a%2Eb.json`) and `a_b` (`a_b.json`) no longer share a file, and no
-/// id can produce a separator, `..` or a dotfile.
+/// id, even an empty one, can produce a separator, `..` or a dotfile.
 // Read by mdopener-mcp's session tools; the app never writes session files.
 #[allow(dead_code)]
 pub fn session_file_stem(session_id: &str) -> String {
@@ -61,6 +61,11 @@ pub fn session_file_stem(session_id: &str) -> String {
         } else {
             safe.push_str(&format!("%{b:02X}"));
         }
+    }
+    // An empty id would make the dotfile `.json`; `%` alone is a stem no
+    // other id produces (its own `%` is written `%25`).
+    if safe.is_empty() {
+        safe.push('%');
     }
     safe
 }
@@ -163,5 +168,29 @@ mod tests {
             );
             assert_eq!(&*expand_home("~"), home.to_string_lossy().as_ref());
         }
+    }
+
+    /// Every file lives under `<home>/.mdopener`; no home means no path.
+    #[test]
+    fn files_live_under_the_dot_mdopener_of_the_home() {
+        let home = PathBuf::from("/home/me");
+        assert_eq!(
+            file_in(Some(home.clone()), "ipc-token"),
+            Some(home.join(".mdopener").join("ipc-token"))
+        );
+        assert_eq!(file_in(None, "ipc-token"), None);
+    }
+
+    /// Ids outside ASCII are escaped byte by byte (UTF-8), so they stay one
+    /// safe file name and different ids never collide; the empty id is still
+    /// a name that is not a dotfile.
+    #[test]
+    fn non_ascii_and_empty_session_ids_stay_safe_file_names() {
+        assert_eq!(session_file_stem("café"), "caf%C3%A9");
+        assert_ne!(session_file_stem("é"), session_file_stem("e"));
+        assert_eq!(session_file_stem("a b"), "a%20b");
+        assert_eq!(session_file_name(""), "%.json");
+        assert!(!session_file_name("").starts_with('.'));
+        assert_eq!(legacy_session_file_name("é"), "é.json");
     }
 }

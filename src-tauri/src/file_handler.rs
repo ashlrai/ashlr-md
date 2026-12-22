@@ -74,12 +74,7 @@ fn launch_paths(args: impl IntoIterator<Item = std::ffi::OsString>) -> Vec<Strin
 /// forward. `mdopener://` URLs in that argv are forwarded to the deep-link
 /// plugin's `on_open_url` by the single-instance plugin itself.
 pub fn handle_second_instance(app: &AppHandle, argv: &[String], cwd: &str) {
-    let cwd = std::path::Path::new(cwd);
-    let paths: Vec<String> = argv
-        .iter()
-        .skip(1)
-        .filter_map(|a| cli_arg_to_path_in(a, cwd))
-        .collect();
+    let paths = second_instance_paths(argv, cwd);
 
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
@@ -92,6 +87,16 @@ pub fn handle_second_instance(app: &AppHandle, argv: &[String], cwd: &str) {
     }
     app.state::<PendingFiles>().queue(paths.clone());
     let _ = tauri::Emitter::emit(app, "file-opened", paths);
+}
+
+/// The files a second launch's `argv` (program name first) names, resolved
+/// against its `cwd`.
+fn second_instance_paths(argv: &[String], cwd: &str) -> Vec<String> {
+    let cwd = std::path::Path::new(cwd);
+    argv.iter()
+        .skip(1)
+        .filter_map(|a| cli_arg_to_path_in(a, cwd))
+        .collect()
 }
 
 /// The file a launch argument names, as an absolute path. Accepts a plain path
@@ -137,7 +142,47 @@ pub fn pending_files_listening(state: tauri::State<PendingFiles>) -> Vec<String>
 
 #[cfg(test)]
 mod tests {
-    use super::{cli_arg_to_path, cli_arg_to_path_in, launch_paths};
+    use super::{cli_arg_to_path, cli_arg_to_path_in, launch_paths, second_instance_paths};
+
+    /// A second launch (Linux/Windows) hands over its argv and its own cwd:
+    /// the program name is not a file, relative names resolve against that
+    /// cwd, file URIs work, and flags, deep links and missing files are
+    /// dropped without hiding the files beside them, in argv order.
+    #[test]
+    fn a_second_launch_opens_its_files_in_order_against_its_own_cwd() {
+        let dir = std::env::temp_dir().join(format!("md-second-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let canon = |name: &str| {
+            std::fs::write(dir.join(name), "# hi").unwrap();
+            std::fs::canonicalize(dir.join(name))
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        };
+        let (a, b) = (canon("a.md"), canon("b.md"));
+        let uri = tauri::Url::from_file_path(dir.join("b.md"))
+            .unwrap()
+            .to_string();
+
+        // argv[0] names a real file here, and still is not opened.
+        let argv: Vec<String> = [
+            dir.join("a.md").to_str().unwrap(),
+            "b.md",
+            "--new-window",
+            "mdopener://open?path=%2Fx.md",
+            "missing.md",
+            &uri,
+            "a.md",
+        ]
+        .map(String::from)
+        .into();
+        let paths = second_instance_paths(&argv, dir.to_str().unwrap());
+        assert_eq!(paths, vec![b.clone(), b, a]);
+
+        assert!(second_instance_paths(&argv[..1], dir.to_str().unwrap()).is_empty());
+        assert!(second_instance_paths(&[], "").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn launch_args_accept_paths_and_file_uris() {

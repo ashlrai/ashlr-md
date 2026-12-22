@@ -153,4 +153,34 @@ mod tests {
         lock.lock().unwrap();
         assert!(s.0.join(".lock").exists());
     }
+
+    /// A failure says which step failed, so a caller can report it in its own
+    /// words: a path under a regular file cannot be created.
+    #[test]
+    fn a_directory_that_cannot_be_made_reports_the_create_step() {
+        let s = Scratch::new("create-fails");
+        let file = s.0.join("plain");
+        std::fs::write(&file, "x").unwrap();
+        let err = create_private_dir(&file.join("sub")).unwrap_err();
+        assert!(matches!(err, PrivateDirError::Create(_)), "{err:?}");
+        assert!(err.to_string().starts_with("cannot create the directory: "));
+        assert!(std::error::Error::source(&err).is_some());
+        assert!(!file.join("sub").exists());
+        assert!(
+            PrivateDirError::Permissions(std::io::Error::other("denied"))
+                .to_string()
+                .starts_with("cannot make the directory private: denied")
+        );
+    }
+
+    /// A rewrite replaces the content whole: a shorter token leaves no tail
+    /// of the old one.
+    #[test]
+    fn a_rewrite_shorter_than_the_old_content_leaves_no_tail() {
+        let s = Scratch::new("truncate");
+        let f = s.0.join("token");
+        write_private_file(&f, b"long-old-token-value").unwrap();
+        write_private_file(&f, b"new").unwrap();
+        assert_eq!(std::fs::read(&f).unwrap(), b"new");
+    }
 }
