@@ -16,6 +16,7 @@ import { remarkBlockIds } from "../lib/remark-block-ids";
 import { remarkCallouts } from "../lib/remark-callouts";
 import { remarkComments } from "../lib/remark-comments";
 import { remarkHighlights } from "../lib/remark-highlights";
+import { remarkLazyAutolinks } from "../lib/remark-lazy-autolinks";
 import { remarkWikilinks } from "../lib/remark-wikilinks";
 import { SANITIZE_SCHEMA } from "../lib/sanitizeSchema";
 import { walk } from "../lib/walk";
@@ -23,23 +24,32 @@ import { walk } from "../lib/walk";
 // Same order as the read view: untrusted HTML must be sanitized BEFORE KaTeX,
 // which is added last once it is loaded (see ../lib/math).
 // Slugs are assigned across all chunks later so duplicate headings stay unique.
-const processor = unified()
-  .use(remarkParse)
-  .use(remarkFrontmatter)
-  .use(remarkGfm)
-  .use(remarkComments)
-  .use(remarkHighlights)
-  .use(remarkWikilinks)
-  .use(remarkMath)
-  .use(remarkCallouts)
-  .use(remarkBlockIds)
-  .use(remarkRehype, { allowDangerousHtml: true })
-  .use(rehypeRawDom)
-  .use(rehypeSanitize, SANITIZE_SCHEMA)
-  .use(rehypeTaskLines)
-  .use(rehypeSourceLines);
+function buildProcessor() {
+  return unified()
+    .use(remarkParse)
+    .use(remarkFrontmatter)
+    .use(remarkGfm)
+    .use(remarkLazyAutolinks)
+    .use(remarkComments)
+    .use(remarkHighlights)
+    .use(remarkWikilinks)
+    .use(remarkMath)
+    .use(remarkCallouts)
+    .use(remarkBlockIds)
+    .use(remarkRehype, { allowDangerousHtml: true })
+    .use(rehypeRawDom)
+    .use(rehypeSanitize, SANITIZE_SCHEMA)
+    .use(rehypeTaskLines)
+    .use(rehypeSourceLines);
+}
 
-// The same pipeline with KaTeX last, built once KaTeX is loaded.
+const processor = buildProcessor();
+
+// The same pipeline with KaTeX last, built once KaTeX is loaded. Built anew,
+// not as a copy (`processor()`): a copy of a processor that has parsed keeps
+// its syntax extensions and registers them again, so every parse with KaTeX
+// tried each GFM, math and front-matter construct twice and ran remark-gfm's
+// transforms twice.
 let mathProcessor: typeof processor | undefined;
 
 // The classes rehype-katex renders.
@@ -60,7 +70,7 @@ export function mathUnrendered(tree: Root): boolean {
 
 export function parseMarkdown(source: string): Root {
   const math = mathRuntime();
-  if (math) mathProcessor ??= processor().use(math.rehypeKatex);
+  if (math) mathProcessor ??= buildProcessor().use(math.rehypeKatex);
   const run = (math && mathProcessor) || processor;
   const tree = run.runSync(run.parse(source), { value: source });
   // Preserve react-markdown's default URL policy in addition to the sanitizer.

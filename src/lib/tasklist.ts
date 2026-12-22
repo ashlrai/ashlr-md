@@ -11,7 +11,7 @@
  * Line numbers are 1-based, as unist positions are.
  */
 
-import { markdownLines } from "./outline";
+import { type MarkdownLine, markdownLines } from "./outline";
 
 /** A task checkbox on a line, from {@link taskMarks}. */
 interface TaskMark {
@@ -35,9 +35,13 @@ interface TaskMark {
  * more text, or ends a line the paragraph goes on after (`- [ ]`, then
  * `  more`); `- [ ]` alone is text, and so is a checkbox whose paragraph is
  * a setext heading. The rule of mdopener-mcp's `task_list::task_marks`.
+ *
+ * `lines` is `markdownLines(content)`, for a caller that has it already.
  */
-export function taskMarks(content: string): (TaskMark | null)[] {
-  const lines = markdownLines(content);
+export function taskMarks(
+  content: string,
+  lines: MarkdownLine[] = markdownLines(content),
+): (TaskMark | null)[] {
   return lines.map((l, i) => {
     if (l.kind !== "text" || !l.first) return null;
     const text = l.content;
