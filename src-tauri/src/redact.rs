@@ -94,9 +94,13 @@ pub fn url_secrets(base: &str) -> Vec<String> {
             .map(|c| c.into_owned())
             .unwrap_or_default()
     });
-    if let Some(pass) = &pass {
-        out.push(basic_credential(&user, pass));
-        out.push(pass.clone());
+    // reqwest sends Basic for a user name alone too (`user:`), so a token
+    // written as the user name has a base64 spelling to redact as well.
+    if pass.is_some() || !user.is_empty() {
+        out.push(basic_credential(&user, pass.as_deref().unwrap_or("")));
+    }
+    if let Some(pass) = pass {
+        out.push(pass);
     }
     if !user.is_empty() {
         out.push(user);
@@ -144,6 +148,41 @@ mod tests {
         assert!(s.contains(&basic_credential("user", "p@ssword123")));
         assert!(s.contains(&"tok123456789".to_string()));
         assert!(s.contains(&"val987654321".to_string()));
+    }
+
+    /// A user name with no password still goes out as `Basic base64("user:")`,
+    /// and a URL that does not parse is treated as one secret whole.
+    #[test]
+    fn url_secrets_cover_a_user_name_alone_and_an_unparseable_url() {
+        let s = url_secrets("https://tokenCANARY12345@gw.example/v1");
+        assert!(s.contains(&"tokenCANARY12345".to_string()));
+        assert!(s.contains(&basic_credential("tokenCANARY12345", "")));
+        // No credentials, so no Basic value: only the path segment.
+        assert_eq!(url_secrets("https://gw.example/v1"), vec!["v1".to_string()]);
+        assert_eq!(url_secrets("not a url"), vec!["not a url".to_string()]);
+    }
+
+    /// Several secrets, adjacent echoes and non-ASCII text redact per
+    /// character, leaving the text between them.
+    #[test]
+    fn redaction_handles_several_secrets_and_unicode() {
+        let s = vec!["AAAAAAAA1111".to_string(), "BBBBBBBB2222".to_string()];
+        assert_eq!(
+            redact("x AAAAAAAA1111 y BBBBBBBB2222 z", &s),
+            "x [redacted] y [redacted] z"
+        );
+        assert_eq!(redact("AAAAAAAA1111BBBBBBBB2222", &s), "[redacted]");
+        let u = vec!["clé-secrète-é".to_string()];
+        assert_eq!(redact("erreur: clé-secrète-é!", &u), "erreur: [redacted]!");
+        assert_eq!(redact("short", &s), "short");
+        assert_eq!(redact("anything", &[]), "anything");
+        // The cut body is redacted before it is cut, never after.
+        let body = format!("{}{}", "x".repeat(295), "AAAAAAAA1111");
+        let cut = error_body(&body, &s);
+        assert_eq!(cut.chars().count(), MAX_BODY_CHARS);
+        assert!(!cut.contains("AAAAAAAA"), "{cut}");
+        let fits = format!("{}{}", "x".repeat(290), "AAAAAAAA1111");
+        assert!(error_body(&fits, &s).ends_with("x[redacted]"));
     }
 
     #[test]

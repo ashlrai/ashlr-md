@@ -422,4 +422,151 @@ mod tests {
         .unwrap();
         assert_eq!(trimmed.model, "llama3");
     }
+
+    /// Off-machine servers need both the opt-in and https; loopback never
+    /// does. Lookalike hosts (a loopback name as a subdomain or prefix) are
+    /// remote, so the opt-in rule applies to them.
+    #[test]
+    fn a_remote_host_needs_the_opt_in_and_https() {
+        let refuse = |raw: &str, allow: bool| {
+            validate_local_base_url(raw, allow)
+                .map(|u| u.base_url)
+                .map_err(LocalUrlRefusal::code)
+        };
+        assert_eq!(
+            refuse("https://gpu.example.com/v1", false),
+            Err("remote-not-allowed")
+        );
+        assert_eq!(
+            refuse("http://gpu.example.com/v1", false),
+            Err("remote-not-allowed")
+        );
+        assert_eq!(
+            refuse("http://gpu.example.com/v1", true),
+            Err("remote-requires-https")
+        );
+        assert_eq!(
+            refuse("HTTPS://GPU.Example.com:8443/v1/", true),
+            Ok("https://gpu.example.com:8443/v1".to_string())
+        );
+        for lookalike in [
+            "http://localhost.evil.com",
+            "http://127.0.0.1.evil.com",
+            "http://localhost.:80",
+        ] {
+            assert!(refuse(lookalike, false).is_err(), "{lookalike}");
+        }
+        assert_eq!(
+            refuse("http://localhost.evil.com", false),
+            Err("remote-not-allowed")
+        );
+        // Loopback is flagged as such; a remote one is not.
+        assert!(
+            validate_local_base_url("http://LOCALHOST", false)
+                .unwrap()
+                .loopback
+        );
+        assert!(
+            !validate_local_base_url("https://gpu.example.com", true)
+                .unwrap()
+                .loopback
+        );
+    }
+
+    /// `offline` beats `allowRemote` in the parsed block, so a config that
+    /// sets both still refuses every remote server.
+    #[test]
+    fn offline_wins_over_allow_remote_when_parsing() {
+        let remote = json!({"provider": "openai-compat", "baseUrl": "https://gpu.example.com/v1", "allowRemote": true});
+        let ok = parse_local_inference(Some(&remote)).unwrap().unwrap();
+        assert!(!ok.loopback && ok.allow_remote && !ok.offline);
+
+        let mut both = remote.clone();
+        both["offline"] = json!(true);
+        let err = parse_local_inference(Some(&both)).unwrap_err();
+        assert_eq!(err, "localInference.baseUrl: remote-not-allowed");
+
+        let loop_offline = json!({"provider": "ollama", "allowRemote": true, "offline": true});
+        let cfg = parse_local_inference(Some(&loop_offline)).unwrap().unwrap();
+        assert!(cfg.offline && !cfg.allow_remote && cfg.loopback);
+    }
+
+    /// The offline guarantee fails closed: a typo such as `"offline": "no"`
+    /// counts as offline, absent or null as online, and offline forces
+    /// `allowRemote` off.
+    #[test]
+    fn the_offline_flag_fails_closed() {
+        let root = |v: serde_json::Value| json!({ "localInference": v });
+        assert!(!offline_from(None));
+        assert!(!offline_from(Some(&json!({}))));
+        assert!(!offline_from(Some(&root(json!({})))));
+        assert!(!offline_from(Some(&root(json!({"offline": null})))));
+        assert!(!offline_from(Some(&root(json!({"offline": false})))));
+        assert!(offline_from(Some(&root(json!({"offline": true})))));
+        for typo in [json!("no"), json!("false"), json!(0), json!([]), json!({})] {
+            assert!(
+                offline_from(Some(&root(json!({ "offline": typo })))),
+                "{typo}"
+            );
+        }
+
+        assert!(effective_allow_remote(Some(&root(
+            json!({"allowRemote": true})
+        ))));
+        assert!(!effective_allow_remote(Some(&root(
+            json!({"allowRemote": "yes"})
+        ))));
+        assert!(!effective_allow_remote(Some(&root(
+            json!({"allowRemote": true, "offline": true})
+        ))));
+        assert!(!effective_allow_remote(Some(&root(
+            json!({"allowRemote": true, "offline": "x"})
+        ))));
+        assert!(!effective_allow_remote(None));
+    }
+
+    /// Offline mode lets only an exact loopback URL through, with a message
+    /// that says nothing was sent and how to turn it off; online it is a
+    /// no-op even for a URL that would otherwise be refused.
+    #[test]
+    fn offline_mode_dials_only_loopback() {
+        for ok in [
+            "http://127.0.0.1:11434",
+            "http://[::1]:8000/v1",
+            "http://localhost",
+        ] {
+            assert_eq!(ensure_offline_loopback(true, ok), Ok(()), "{ok}");
+        }
+        for bad in [
+            "https://api.example.com",
+            "http://localhost.evil.com",
+            "http://127.0.0.2",
+            "not a url",
+            "",
+        ] {
+            let err = ensure_offline_loopback(true, bad).unwrap_err();
+            assert!(err.contains("No request was sent"), "{bad}: {err}");
+            assert!(err.contains("\"offline\": false"), "{bad}: {err}");
+            assert_eq!(ensure_offline_loopback(false, bad), Ok(()), "{bad}");
+        }
+        let err = ensure_offline_loopback(true, "https://api.example.com").unwrap_err();
+        assert!(err.contains("remote-not-allowed"), "{err}");
+        assert!(!OFFLINE_REFUSAL.contains("http"));
+    }
+
+    #[test]
+    fn model_names_without_refusals_are_the_only_ones_allowed() {
+        for bad in [
+            "llama3-abliterated",
+            "Dolphin-UNCENSORED:7b",
+            "x-abliterate",
+        ] {
+            assert!(is_abliterated_model(bad), "{bad}");
+        }
+        for ok in ["qwen3.8:27b", "llama3", ""] {
+            assert!(!is_abliterated_model(ok), "{ok}");
+        }
+        assert!(is_loopback_host("LocalHost") && is_loopback_host("[::1]"));
+        assert!(!is_loopback_host("::1") && !is_loopback_host("localhost."));
+    }
 }
