@@ -159,7 +159,10 @@ export default class AshlrMdPlugin extends Plugin {
 	private openActiveFile(): void {
 		const file = this.app.workspace.getActiveFile();
 		if (!file) {
-			new Notice("Open in Ashlr MD: no active file.");
+			new Notice(
+				"Open in Ashlr MD: no active file.\n" +
+					"Open a Markdown note first, then run the command again."
+			);
 			return;
 		}
 		if (!isOpenableInAshlr(file)) {

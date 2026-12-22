@@ -367,7 +367,7 @@ describe("the ribbon icon", () => {
 		plugin.ribbon[0].click();
 		assert.deepEqual(opened, []);
 		assert.equal(notices.length, 2);
-		assert.match(notices[0], /no active file/);
+		assert.match(notices[0], /no active file\.\nOpen a Markdown note first, then run the command again\./);
 		assert.match(notices[1], /opens only Markdown notes \(\.md, \.markdown, \.mdown, \.mkd, \.mdx\)/);
 	});
 });

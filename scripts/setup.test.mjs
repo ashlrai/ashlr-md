@@ -266,6 +266,48 @@ test('PowerShell setup and install errors name the fix', () => {
   assert.match(install, /installer exited.*Run it by hand to see why it failed/);
 });
 
+test('PowerShell network and installer failures say why and what to run', () => {
+  const read = (name) => readFileSync(join(root, 'scripts', name), 'utf8');
+  const install = read('install.ps1');
+  const setup = read('setup.ps1');
+  // Each cause of a failed release lookup has its own next step.
+  assert.match(install, /rejected the token in GITHUB_TOKEN \(HTTP 401\).*Remove-Item Env:GITHUB_TOKEN/);
+  assert.match(install, /refused the release lookup \(HTTP \$Status\).*hourly limit.*Wait an hour.*\$manual/);
+  assert.match(install, /no published release \(HTTP 404\).*Remove-Item Env:ASHLR_GITHUB_REPO/);
+  assert.match(install, /Could not reach api\.github\.com.*Test-NetConnection api\.github\.com -Port 443.*\$manual/);
+  assert.match(install, /answered the release lookup with HTTP \$Status.*githubstatus\.com.*\$manual/);
+  assert.match(install, /\$manual = "download the installer yourself: https:\/\/github\.com\/\$Repo\/releases\/latest"/);
+  // "Run the install again" is the documented one-liner, written out.
+  assert.match(
+    install,
+    /AshlrInstallCommand = 'irm https:\/\/raw\.githubusercontent\.com\/ashlrai\/ashlr-md\/main\/scripts\/install\.ps1 \| iex'/,
+  );
+  assert.match(read('../docs/INSTALL.md'), /^irm https:\/\/raw\.githubusercontent\.com\/ashlrai\/ashlr-md\/main\/scripts\/install\.ps1 \| iex$/m);
+  assert.match(install, /Could not download \$\(\$Installer\.Name\).*disk has room.*AshlrInstallCommand.*\$\(\$Installer\.Url\)/);
+  assert.match(install, /would not start the installer.*delete \$dest.*AshlrInstallCommand/);
+  assert.match(install, /download URL did not answer.*releases page/);
+  // msiexec's "installed, restart needed" is a success; "another install is running" has a fix.
+  assert.match(install, /\$ExitCode -eq 0 -or \$ExitCode -eq 3010\) \{ return \$null \}/);
+  assert.match(install, /Installation complete\. Restart Windows to finish it\./);
+  assert.match(install, /Another installation is already running \(installer exit 1618\).*AshlrInstallCommand/);
+  assert.match(setup, /Could not download \$What from \$Uri.*install it from \$Site, then run scripts\/setup\.ps1 again/);
+  assert.match(setup, /-What 'the rustup installer' -Site 'https:\/\/rustup\.rs'/);
+  assert.match(setup, /-What 'the Bun installer' -Site 'https:\/\/bun\.sh'/);
+  // No web request is left to fail with PowerShell's raw exception: each one
+  // opens a try block whose catch names the fix (or, for the HEAD probe, falls
+  // back to a ranged GET).
+  for (const [name, source] of [['install.ps1', install], ['setup.ps1', setup]]) {
+    const lines = source.split('\n').filter((line) => line.trim() && !line.trim().startsWith('#'));
+    lines.forEach((line, i) => {
+      if (!/^\s*(\$\w+ = )?Invoke-(WebRequest|RestMethod)\b/.test(line)) return;
+      assert.match(lines[i - 1], /^\s*try \{$/, `${name}: ${line.trim()}`);
+    });
+    const count = (ch) => source.split(ch).length - 1;
+    assert.equal(count('{'), count('}'), `${name}: braces balance`);
+    assert.equal(count('('), count(')'), `${name}: parentheses balance`);
+  }
+});
+
 test('rustc 1.85.1 without rustup is refused before cargo', () => {
   const dir = tmpDir('ashlr-rustc-');
   const bin = join(dir, 'bin');
