@@ -1022,6 +1022,26 @@ mod redaction_tests {
         assert!(found.is_empty(), "{found:#?}");
     }
 
+    /// A token written as the URL's user name (`https://TOKEN@host`, no
+    /// password) is sent as `Basic base64("TOKEN:")`; a gateway echoing the
+    /// request must not give it back in either spelling.
+    #[tokio::test]
+    async fn a_token_as_the_url_user_name_is_not_echoed_back() {
+        const TOKEN: &str = "utokCANARYd4F8g2H6j9K3mNp";
+        let client = crate::local_inference::client().unwrap();
+        let root = serve(Mode::Echo401);
+        let base = root.replace("http://", &format!("http://{TOKEN}@"));
+        let err = send_ollama_chat(&client, &base, &body())
+            .await
+            .expect_err("401");
+        assert!(err.contains("401"), "did not reach the stub: {err}");
+        let basic = crate::redact::basic_credential(TOKEN, "");
+        for (name, secret) in [("user name", TOKEN), ("Basic credential", basic.as_str())] {
+            let n = leaked_windows(&err, secret).len();
+            assert_eq!(n, 0, "{name}: {n} windows leaked in {err}");
+        }
+    }
+
     #[tokio::test]
     async fn ollama_detection_errors_never_carry_url_credentials_or_tokens() {
         let mut found = Vec::new();
