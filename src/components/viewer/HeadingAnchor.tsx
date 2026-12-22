@@ -1,7 +1,7 @@
 /**
  * HeadingAnchor.tsx — a hover-revealed "copy link" affordance on every heading.
  *
- * Reuses the `rehype-slug` id already present on the heading. Copies a
+ * Reuses the slug id the renderer already put on the heading. Copies a
  * `mdopener://` deep link to the file at that heading when the document is
  * saved, or a plain `#slug` fragment for unsaved documents.
  */
