@@ -11,6 +11,22 @@ if ($PSScriptRoot) {
     throw 'Run scripts/setup.ps1 from a checkout: pwsh -File scripts/setup.ps1'
 }
 
+# Download an installer for setup. PowerShell's own failure ("The remote name
+# could not be resolved") names neither what was being fetched nor a next step.
+function Save-AshlrDownload {
+    param(
+        [Parameter(Mandatory = $true)][string]$Uri,
+        [Parameter(Mandatory = $true)][string]$OutFile,
+        [Parameter(Mandatory = $true)][string]$What,
+        [Parameter(Mandatory = $true)][string]$Site
+    )
+    try {
+        Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing
+    } catch {
+        throw "Could not download $What from $Uri ($($_.Exception.Message)). Check your internet connection or proxy, or install it from $Site, then run scripts/setup.ps1 again."
+    }
+}
+
 function Test-AshlrWindows {
     if ($PSVersionTable.PSEdition -eq 'Desktop') { return $true }
     return [bool]$IsWindows
@@ -31,7 +47,7 @@ if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
         Write-Host '[ashlr-md] Installing rustup (non-interactive)...'
         if (Test-AshlrWindows) {
             $init = Join-Path ([System.IO.Path]::GetTempPath()) 'rustup-init.exe'
-            Invoke-WebRequest -Uri 'https://win.rustup.rs/x86_64' -OutFile $init -UseBasicParsing
+            Save-AshlrDownload -Uri 'https://win.rustup.rs/x86_64' -OutFile $init -What 'the rustup installer' -Site 'https://rustup.rs'
             & $init -y --default-toolchain none
             if ($LASTEXITCODE -ne 0) { throw "rustup-init failed (exit $LASTEXITCODE). Fix the error above, or install Rust from https://rustup.rs, then run scripts/setup.ps1 again." }
         } else {
@@ -52,7 +68,7 @@ if (-not (Get-Command bun -ErrorAction SilentlyContinue)) {
         Write-Host '[ashlr-md] Installing Bun (non-interactive)...'
         if (Test-AshlrWindows) {
             $bunInstaller = Join-Path ([System.IO.Path]::GetTempPath()) 'ashlr-bun-install.ps1'
-            Invoke-WebRequest -Uri 'https://bun.sh/install.ps1' -OutFile $bunInstaller -UseBasicParsing
+            Save-AshlrDownload -Uri 'https://bun.sh/install.ps1' -OutFile $bunInstaller -What 'the Bun installer' -Site 'https://bun.sh'
             & $bunInstaller
             if ($LASTEXITCODE -ne 0) { throw "The Bun installer failed (exit $LASTEXITCODE). Fix the error above, or install Bun from https://bun.sh, then run scripts/setup.ps1 again." }
         } else {

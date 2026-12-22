@@ -22,6 +22,7 @@ Released 2026-12-19. [Release notes and downloads](https://github.com/ashlrai/as
 
 ### Fixed
 
+- The one-command Windows install (`irm …/scripts/install.ps1 | iex`) says why it failed and what to run. A release lookup GitHub refused, a dropped download or an installer Windows would not start ended on PowerShell's own exception text; each now names its cause (rate limit, rejected `GITHUB_TOKEN`, no release, no connection) and the next command. An MSI install that finished but needs a restart (exit 3010) is reported as complete, not as a failure, and `scripts/setup.ps1` says which download failed and where to get it by hand.
 - Typing in a paragraph in the editor no longer adds backslashes to the rest of it. A wikilink was saved as `\[\[Note]]`, which Obsidian does not read as a link, `snake_case` as `snake\_case` and `*.md` as `\*.md`. A backslash is now written only where the text would read differently without it, and a block that already wrote `snake\_case` keeps it.
 - Editing the last list, table or code block of a document that starts with a heading no longer adds two blank lines to the end of the file on each edit.
 - On Windows, a link or image written from the root (`[x](/shared/x.md)`) now opens on the drive or share of the document that holds it, not on the drive the app runs from.
