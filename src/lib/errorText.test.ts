@@ -212,7 +212,7 @@ describe("commandError", () => {
   it("names the command title in quotes, then the reason", () => {
     on("MacIntel");
     expect(commandError("Copy as HTML", new Error("no markdown-body"))).toBe(
-      'Could not run "Copy as HTML": no markdown-body',
+      'Could not run "Copy as HTML": no markdown-body. Try it again, or restart Ashlr MD if it keeps failing.',
     );
     // An OS reason is rewritten just like errorText's.
     expect(commandError("Export PDF", "No such file or directory (os error 2)")).toBe(

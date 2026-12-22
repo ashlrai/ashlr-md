@@ -342,6 +342,8 @@ describe("handleImagePaste", () => {
     await handleImagePaste(dt);
     const call = toastErrorMock.mock.calls[0][0] as string;
     expect(call).toContain("permission denied");
+    // A non-OS reason still ends on a next step.
+    expect(call).toMatch(/Retry the paste/);
   });
 
   it("says a full disk in plain words, with the next step", async () => {

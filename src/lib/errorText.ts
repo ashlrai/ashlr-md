@@ -202,7 +202,7 @@ export function launchOpenError(e: unknown): string {
  * named so the failure is not a bare "a shortcut failed".
  */
 export function commandError(title: string, e: unknown): string {
-  return `Could not run "${title}": ${errorText(e)}`;
+  return `Could not run "${title}": ${failureText(e, "Try it again, or restart Ashlr MD if it keeps failing.")}`;
 }
 
 /**
