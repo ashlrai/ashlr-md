@@ -7,8 +7,7 @@
  */
 
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
-import { clipboardError } from "../../lib/errorText";
-import { toast } from "../../store/toastStore";
+import { useCopied } from "../../lib/useCopied";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -35,10 +34,9 @@ interface CodeActionsProps {
 // ---------------------------------------------------------------------------
 
 export function CodeActions({ code, lang, onRun }: CodeActionsProps) {
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopied();
   const [confirming, setConfirming] = useState(false);
   const [running, setRunning] = useState(false);
-  const copyTimer = useRef<number | undefined>(undefined);
   const runRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const asked = useRef(false);
@@ -47,17 +45,7 @@ export function CodeActions({ code, lang, onRun }: CodeActionsProps) {
 
   // ── Copy ──────────────────────────────────────────────────────────────────
 
-  const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      window.clearTimeout(copyTimer.current);
-      copyTimer.current = window.setTimeout(() => setCopied(false), 1400);
-    } catch (e) {
-      // A refused copy used to do nothing at all: say why.
-      toast.error(clipboardError(e));
-    }
-  }, [code]);
+  const handleCopy = useCallback(() => copy(code), [code, copy]);
 
   // ── Run (confirm phase) ───────────────────────────────────────────────────
 

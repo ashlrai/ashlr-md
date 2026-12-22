@@ -1,11 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
-import { clipboardError, errorText } from "../../../lib/errorText";
-import { toast } from "../../../store/toastStore";
+import { errorText } from "../../../lib/errorText";
+import { useCopied } from "../../../lib/useCopied";
 import { CheckIcon, CopyIcon, SpinnerIcon } from "../icons";
-
-/** Tracks whether the "Copy" button for the MCP command has been clicked. */
-type CopyStatus = "idle" | "copied";
 
 type ConnectStatus =
   | { kind: "idle" }
@@ -43,7 +40,7 @@ export function McpSection() {
   const [mcpCmd, setMcpCmd] = useState<string>(
     "claude mcp add --scope user ashlr-md '/Applications/Ashlr MD.app/Contents/Resources/mdopener-mcp'",
   );
-  const [copyStatus, setCopyStatus] = useState<CopyStatus>("idle");
+  const [copied, copy] = useCopied(2000);
 
   useEffect(() => {
     invoke<{ claude: boolean; codex: boolean; cursor: boolean }>("detect_agent_clis")
@@ -68,16 +65,6 @@ export function McpSection() {
       set({ kind: "ok", message: msg });
     } catch (e) {
       set({ kind: "error", message: errorText(e) });
-    }
-  }
-
-  async function copyCommand() {
-    try {
-      await navigator.clipboard.writeText(mcpCmd);
-      setCopyStatus("copied");
-      setTimeout(() => setCopyStatus("idle"), 2000);
-    } catch (e) {
-      toast.error(clipboardError(e));
     }
   }
 
@@ -196,13 +183,13 @@ export function McpSection() {
         <code className="settings-mcp-command">{mcpCmd}</code>
         <button
           type="button"
-          className={`settings-copy-btn${copyStatus === "copied" ? " copied" : ""}`}
-          onClick={copyCommand}
-          aria-label={copyStatus === "copied" ? "Copied!" : "Copy command"}
-          title={copyStatus === "copied" ? "Copied!" : "Copy to clipboard"}
+          className={`settings-copy-btn${copied ? " copied" : ""}`}
+          onClick={() => void copy(mcpCmd)}
+          aria-label={copied ? "Copied!" : "Copy command"}
+          title={copied ? "Copied!" : "Copy to clipboard"}
         >
-          {copyStatus === "copied" ? <CheckIcon /> : <CopyIcon />}
-          <span>{copyStatus === "copied" ? "Copied" : "Copy"}</span>
+          {copied ? <CheckIcon /> : <CopyIcon />}
+          <span>{copied ? "Copied" : "Copy"}</span>
         </button>
       </div>
       <p className="settings-mcp-note">
