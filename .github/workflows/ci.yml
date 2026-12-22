@@ -306,6 +306,13 @@ jobs:
       - name: Rust tests (workspace)
         run: cargo test --workspace --manifest-path src-tauri/Cargo.toml -- --test-threads=2
 
+      # Source-only: compiles the std-only MCP command formatter, PATH search
+      # and sidecar lookup with bare rustc and evaluates install.sh sections
+      # with every build command mocked. Nothing else runs it, so a module
+      # split that breaks its standalone builds would go unnoticed.
+      - name: MCP setup helper regressions
+        run: python3 scripts/test-mcp-setup.py
+
       - name: Install Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
