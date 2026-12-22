@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Source-only MCP setup checks; never run the installer or agent CLIs.
 
-Compiles only the dependency-free command formatters, sidecar path lookup and
-agent CLI PATH search.
+Compiles only the std-only command formatters, sidecar path lookup and agent
+CLI PATH search, each with the sibling modules it imports.
 Installer branch fixtures evaluate only its sidecar-build section, with all build commands mocked and an
 isolated, empty PATH, and its mdopen-link section, with `ln` mocked and HOME in a temp dir. No app, Swift build, or MCP registration is executed.
 """
@@ -16,12 +16,25 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "src-tauri/src"
 
 
-def run_rust_tests(module, binary):
+def mount(*names):
+    """Crate-root lines that mount src-tauri/src modules by path.
+
+    The modules reach their siblings through `crate::` paths (`crate::os_hint`,
+    `crate::test_stub`), so each one compiles under a small root that declares
+    those siblings the way lib.rs does, not as a crate of its own.
+    """
+    return "".join(f"#[path = {json.dumps(str(SRC / f'{name}.rs'))}] mod {name};\n" for name in names)
+
+
+def run_rust_tests(binary, *modules):
+    root = binary.parent / f"{binary.name}-root.rs"
+    root.write_text(mount(*modules))
     subprocess.run([
         "rustc", "--edition", "2021", "-A", "dead_code", "--test",
-        str(module), "-o", str(binary),
+        str(root), "-o", str(binary),
     ], check=True)
     subprocess.run([str(binary)], check=True)
 
@@ -32,13 +45,11 @@ class CommandTests(unittest.TestCase):
         cls.scratch = tempfile.TemporaryDirectory(prefix="md-mcp-command-")
         cls.addClassCleanup(cls.scratch.cleanup)
         cls.directory = Path(cls.scratch.name)
-        module = ROOT / "src-tauri/src/mcp_command.rs"
-        unit = cls.directory / "formatter-tests"
-        run_rust_tests(module, unit)
+        run_rust_tests(cls.directory / "formatter-tests", "os_hint", "mcp_command")
         wrapper = cls.directory / "formatter.rs"
         wrapper.write_text(
-            f"#[path = {json.dumps(str(module))}] mod mcp_command;\n"
-            "fn main() {\n"
+            mount("os_hint", "mcp_command")
+            + "fn main() {\n"
             "    let args: Vec<String> = std::env::args().collect();\n"
             "    if args[1] == \"--hook\" { println!(\"{}\", mcp_command::hook_command(&args[2])); }\n"
             "    else { println!(\"{}\", mcp_command::mcp_command(&args[1])); }\n"
@@ -92,10 +103,8 @@ class CommandTests(unittest.TestCase):
 class AgentCliPathTests(unittest.TestCase):
     def test_path_search_unit_tests_cover_pathext_and_execute_bits(self):
         # Pure std-only module: fixtures are synthetic files that are never run.
-        module = ROOT / "src-tauri/src/path_search.rs"
         with tempfile.TemporaryDirectory(prefix="md-path-search-") as directory:
-            unit = Path(directory) / "path-search-tests"
-            run_rust_tests(module, unit)
+            run_rust_tests(Path(directory) / "path-search-tests", "test_stub", "path_search")
 
     def test_detection_and_connect_no_longer_shell_out_to_which(self):
         agent = (ROOT / "src-tauri/src/agent_setup.rs").read_text()
@@ -118,10 +127,8 @@ class SidecarPathTests(unittest.TestCase):
         # Pure std-only module: fixture files live in a temporary directory and
         # are never executed. Its tests also read the tauri.*.conf.json overlays.
         # Tauri-only entry points are unused in this standalone test binary.
-        module = ROOT / "src-tauri/src/sidecar_path.rs"
         with tempfile.TemporaryDirectory(prefix="md-sidecar-path-") as directory:
-            unit = Path(directory) / "sidecar-path-tests"
-            run_rust_tests(module, unit)
+            run_rust_tests(Path(directory) / "sidecar-path-tests", "test_stub", "sidecar_path")
 
     def test_agent_setup_resolves_through_suffix_aware_module(self):
         agent = (ROOT / "src-tauri/src/agent_setup.rs").read_text()

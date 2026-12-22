@@ -187,7 +187,7 @@ node --test scripts/package-scripts.test.mjs  # npm scripts point at files that 
 node --test scripts/ignore-scripts.test.mjs scripts/install-macos-probe.test.mjs scripts/patched-deps.test.mjs scripts/tauri-plugins-sync.test.mjs scripts/sonar-q9.test.mjs scripts/updater-tmpdir.test.mjs  # repo guards no CI job runs
 node --test scripts/ci/*.test.mjs scripts/setup.test.mjs  # CI, release gate and setup script regressions
 python3 scripts/test-apt-dependency-plan.py && python3 scripts/test-apt-https-sources.py && python3 scripts/test-prefetch-tauri-bundler-tools.py && python3 scripts/ci/apt-budget.test.py && python3 scripts/test-connect-cursor.py  # dependency plan parser and Cursor connect regressions
-python3 scripts/test-mcp-setup.py  # MCP setup helper (needs rustc; no CI job runs it)
+python3 scripts/test-mcp-setup.py  # MCP setup helper (needs rustc; CI runs it only on main and daily)
 bun run test:select      # tests for scripts/ci/select.mjs, the diff classifier ci-local.sh uses (fails open to every gate)
 bun run test:conflicts   # fixture-rebase tests for scripts/resolve-conflicts.mjs
 bun run test:freshness && bun run fresh:check  # generated release blocks (`bun run fresh:sync` rewrites them)
