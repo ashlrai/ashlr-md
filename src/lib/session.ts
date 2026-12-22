@@ -8,7 +8,12 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import { tabHoldsPath, useDocumentStore, type ViewMode } from "../store/documentStore";
+import {
+  type MarkdownFile,
+  tabHoldsPath,
+  useDocumentStore,
+  type ViewMode,
+} from "../store/documentStore";
 import { type SavedTab, useSessionStore } from "../store/sessionStore";
 import { baseName } from "./path";
 import { counted } from "./values";
@@ -129,13 +134,22 @@ export async function restoreSession(): Promise<SessionRestore> {
   // file watch for each.
   let opened = 0;
   let lastId: string | null = null;
-  for (const t of toOpen) {
+  // Start every read now, open the tabs in saved order as each arrives: the
+  // reads overlap (the command runs off the main thread) instead of queueing.
+  const reads = toOpen.map((t) => {
+    const read = invoke<MarkdownFile>("read_markdown_file", { path: t.path });
+    read.catch(() => {}); // the failure is handled when its tab's turn comes
+    return read;
+  });
+  for (const [i, t] of toOpen.entries()) {
     // A file that is there but cannot be opened (unreadable, too large, not
     // text) gets no tab. Recents keep their order: reopening is not opening
     // anew.
-    const failed = await useDocumentStore
-      .getState()
-      .openPath(t.path, { addRecent: false, background: { viewMode: t.viewMode } });
+    const failed = await useDocumentStore.getState().openPath(t.path, {
+      addRecent: false,
+      background: { viewMode: t.viewMode },
+      read: reads[i],
+    });
     if (failed !== null) continue;
     opened += 1;
     lastId =

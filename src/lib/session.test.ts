@@ -315,6 +315,39 @@ describe("restoreSession", () => {
     });
   });
 
+  it("starts every tab's read before the first one finishes, and opens tabs in saved order", async () => {
+    const paths = ["/v/a.md", "/v/b.md", "/v/c.md"];
+    useSessionStore.getState().save(
+      paths.map((path) => ({ path, viewMode: "read" as const })),
+      null,
+    );
+    let inFlight = 0;
+    let peak = 0;
+    invokeMock.mockImplementation(
+      async (cmd: string, args?: { path?: string; paths?: string[] }) => {
+        if (cmd === "filter_existing") return args?.paths ?? [];
+        if (cmd !== "read_markdown_file") return undefined;
+        const p = args?.path ?? "";
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        // The first file is the slowest: arrival order is not saved order.
+        await new Promise((r) => setTimeout(r, p === paths[0] ? 20 : 1));
+        inFlight -= 1;
+        return {
+          path: p,
+          file_name: p.split("/").pop(),
+          content: p,
+          size: 1,
+          version: "v",
+          canonical_path: p,
+        };
+      },
+    );
+    expect((await restoreSession()).opened).toBe(3);
+    expect(peak).toBe(3);
+    expect(useDocumentStore.getState().tabs.map((t) => t.path)).toEqual(paths);
+  });
+
   it("keeps the session when the existence check fails", async () => {
     invokeMock.mockRejectedValue(new Error("ipc down"));
     useSessionStore.getState().save([{ path: "/v/a.md", viewMode: "read" }], "/v/a.md");
