@@ -9,20 +9,34 @@
 //! `src/components/settings/sections/CliSection.tsx`) calls it:
 //! ```ts
 //! import { invoke } from "@tauri-apps/api/core";
-//! const path = await invoke<string>("install_cli");
+//! const { path, pathNote } = await invoke<CliInstalled>("install_cli");
 //! ```
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use crate::agent_setup::{
-    posix_single_quote, resolve_sidecar_binary, sidecar_file_name,
-};
+use serde::Serialize;
+
+use crate::agent_setup::{posix_single_quote, resolve_sidecar_binary, sidecar_file_name};
+
+/// Where **Install mdopen** put `mdopen`, and what the user still has to do
+/// for a terminal to find it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CliInstalled {
+    /// The absolute path of the link or copy.
+    path: String,
+    /// How to put the install folder on `PATH`, when it may not be there
+    /// ([`path_note`]); `None` when `mdopen` already runs from a terminal.
+    path_note: Option<String>,
+}
 
 /// Attempt to install the `mdopen` sidecar as a CLI tool on `$PATH`.
 ///
-/// Returns the absolute path where the binary was linked/copied on success.
+/// Returns where the binary was linked/copied on success, with a note when
+/// that folder may not be on `PATH`.
 #[tauri::command]
-pub fn install_cli(app: tauri::AppHandle) -> Result<String, String> {
+pub fn install_cli(app: tauri::AppHandle) -> Result<CliInstalled, String> {
     // Same lookup as Settings' agent setup, so Windows finds `mdopen.exe`.
     let sidecar_path = PathBuf::from(resolve_sidecar_binary(&app, "mdopen")?);
     let file_name = sidecar_file_name("mdopen");
@@ -32,7 +46,13 @@ pub fn install_cli(app: tauri::AppHandle) -> Result<String, String> {
         // A leading `~` is the home directory (shared with mdopener-mcp).
         let dir = PathBuf::from(&*crate::mdopener_dir::expand_home(dir_str));
         match try_install(&sidecar_path, &dir, &file_name) {
-            Ok(dest) => return Ok(dest.to_string_lossy().into_owned()),
+            Ok(dest) => {
+                let path_var = std::env::var_os("PATH");
+                return Ok(CliInstalled {
+                    path: dest.to_string_lossy().into_owned(),
+                    path_note: path_note(&dir, path_var.as_deref(), Host::current()),
+                });
+            }
             Err(e) => refused.push(format!("{}: {e}", dir.display())),
         }
     }
@@ -70,6 +90,99 @@ fn install_dirs(windows: bool) -> &'static [&'static str] {
         &["~/.local/bin"]
     } else {
         &["/usr/local/bin", "~/.local/bin"]
+    }
+}
+
+/// The platform the path note is written for.
+#[derive(Clone, Copy)]
+enum Host {
+    MacOs,
+    Windows,
+    OtherUnix,
+}
+
+impl Host {
+    fn current() -> Self {
+        if cfg!(windows) {
+            Host::Windows
+        } else if cfg!(target_os = "macos") {
+            Host::MacOs
+        } else {
+            Host::OtherUnix
+        }
+    }
+}
+
+/// What the user must do before `mdopen` runs from a terminal, when `dir`
+/// (where it was installed) may not be on their `PATH`. The install used to
+/// report only "Installed at …": on Windows, and on a Mac with no writable
+/// `/usr/local/bin`, it lands in `~/.local/bin`, which a stock `PATH` lacks,
+/// so `mdopen` then said "command not found" (`scripts/install.sh` already
+/// warned about this; the app did not).
+///
+/// `/usr/local/bin` is on every stock macOS and Linux shell `PATH`, so it
+/// needs no note, although an app started from the Dock or Finder has a
+/// shorter `PATH` without it. Any other folder needs one unless `path_var`
+/// (the app's `PATH`) lists it. On macOS that `PATH` is launchd's, which
+/// lists none of the user's folders, so a Mac install there always gets the
+/// note; it says "if it isn't already" for that reason.
+fn path_note(dir: &Path, path_var: Option<&OsStr>, host: Host) -> Option<String> {
+    if !matches!(host, Host::Windows) && dir == Path::new("/usr/local/bin") {
+        return None;
+    }
+    let listed = path_var
+        .map(|v| std::env::split_paths(v).any(|p| same_dir(&p, dir, host)))
+        .unwrap_or(false);
+    if listed {
+        return None;
+    }
+    let shown = dir.display();
+    Some(match host {
+        Host::Windows => format!(
+            "{shown} is not on your PATH yet. Add it to your user Path (Start, \"Edit \
+             environment variables for your account\"), then open a new terminal and run \
+             `mdopen --help`."
+        ),
+        Host::MacOs | Host::OtherUnix => {
+            let rc = if matches!(host, Host::MacOs) {
+                "~/.zshrc"
+            } else {
+                "~/.bashrc"
+            };
+            // Inside the single-quoted `echo` argument, a folder with no
+            // shell-special characters is written as is; any other is
+            // spliced in quoted, so the line still writes it literally.
+            let raw = dir.to_string_lossy();
+            let plain = raw
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "/._-+@".contains(c));
+            let spliced = if plain {
+                raw.into_owned()
+            } else {
+                format!("'{}'", posix_single_quote(&raw))
+            };
+            format!(
+                "Add {shown} to your PATH if it isn't already: run \
+                 `echo 'export PATH=\"{spliced}:$PATH\"' >> {rc}`, then open a new \
+                 terminal and run `mdopen --help`."
+            )
+        }
+    })
+}
+
+/// Whether two `PATH` entries name the same folder: a trailing separator
+/// does not count, and Windows compares without regard to case.
+fn same_dir(entry: &Path, dir: &Path, host: Host) -> bool {
+    if matches!(host, Host::Windows) {
+        let norm = |p: &Path| {
+            p.to_string_lossy()
+                .trim_end_matches(['\\', '/'])
+                .replace('/', "\\")
+                .to_lowercase()
+        };
+        norm(entry) == norm(dir)
+    } else {
+        entry == dir
     }
 }
 
@@ -128,11 +241,117 @@ mod tests {
             assert!(msg.contains("folder on your PATH"), "{msg}");
         } else {
             assert!(
-                msg.contains("sudo install -m 755 '/opt/Ashlr MD/bin/mdopen' /usr/local/bin/mdopen"),
+                msg.contains(
+                    "sudo install -m 755 '/opt/Ashlr MD/bin/mdopen' /usr/local/bin/mdopen"
+                ),
                 "{msg}"
             );
             assert!(msg.ends_with("`mdopen --help`."), "{msg}");
         }
+    }
+
+    fn path_of(dirs: &[&str]) -> std::ffi::OsString {
+        std::env::join_paths(dirs).unwrap()
+    }
+
+    /// The bug: an install into `~/.local/bin` (always on Windows, and on a
+    /// Mac with no writable `/usr/local/bin`) reported only "Installed at",
+    /// and `mdopen` then said "command not found". Such an install now says
+    /// how to put the folder on `PATH`; one into `/usr/local/bin`, or into a
+    /// folder the `PATH` lists, says nothing more.
+    #[test]
+    fn an_install_off_path_says_how_to_put_it_on_path() {
+        let local = Path::new("/home/u/.local/bin");
+        let stock = path_of(&["/usr/bin", "/bin"]);
+
+        let mac = path_note(local, Some(&stock), Host::MacOs).expect("note on macOS");
+        assert!(
+            mac.starts_with("Add /home/u/.local/bin to your PATH"),
+            "{mac}"
+        );
+        assert!(
+            mac.contains("`echo 'export PATH=\"/home/u/.local/bin:$PATH\"' >> ~/.zshrc`"),
+            "{mac}"
+        );
+        assert!(mac.ends_with("run `mdopen --help`."), "{mac}");
+        let linux = path_note(local, Some(&stock), Host::OtherUnix).expect("note on Linux");
+        assert!(linux.contains(">> ~/.bashrc`"), "{linux}");
+        assert!(path_note(local, None, Host::OtherUnix).is_some());
+
+        // On PATH already (a trailing slash does not matter): no note.
+        let with_local = path_of(&["/usr/bin", "/home/u/.local/bin/"]);
+        assert_eq!(path_note(local, Some(&with_local), Host::OtherUnix), None);
+        // `/usr/local/bin` is on every stock shell PATH, even when the app's
+        // own PATH (launchd's, from the Dock) leaves it out.
+        let usr_local = Path::new("/usr/local/bin");
+        assert_eq!(path_note(usr_local, Some(&stock), Host::MacOs), None);
+        assert_eq!(path_note(usr_local, None, Host::OtherUnix), None);
+    }
+
+    /// Windows: the user Path is edited in a dialog, and `PATH` entries
+    /// match without regard to case or a trailing backslash.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_install_off_path_names_the_user_path_setting() {
+        let dir = Path::new(r"C:\Users\u\.local\bin");
+        let note = path_note(dir, Some(&path_of(&[r"C:\Windows"])), Host::Windows).unwrap();
+        assert!(
+            note.starts_with(r"C:\Users\u\.local\bin is not on your PATH yet."),
+            "{note}"
+        );
+        assert!(
+            note.contains("Edit environment variables for your account"),
+            "{note}"
+        );
+        let listed = path_of(&[r"C:\Windows", r"c:\users\U\.local\bin\"]);
+        assert_eq!(path_note(dir, Some(&listed), Host::Windows), None);
+    }
+
+    /// The shell line in the note, pasted into a terminal, writes the
+    /// folder exactly, also when its name has a space or an apostrophe.
+    #[cfg(unix)]
+    #[test]
+    fn the_suggested_shell_line_writes_the_folder_literally() {
+        let root = std::env::temp_dir().join(format!("md-cli-note-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        for dir in [
+            "/home/u/.local/bin",
+            "/Users/Jo Smith/.local/bin",
+            "/home/o'neil/bin",
+        ] {
+            let note = path_note(Path::new(dir), None, Host::OtherUnix).unwrap();
+            let line = note.split('`').nth(1).expect("a command in backticks");
+            let rc = root.join("rc");
+            let _ = fs::remove_file(&rc);
+            let line = line.replace("~/.bashrc", &posix_single_quote(&rc.to_string_lossy()));
+            let ok = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(&line)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "{line}");
+            assert_eq!(
+                fs::read_to_string(&rc).unwrap(),
+                format!("export PATH=\"{dir}:$PATH\"\n"),
+                "{line}"
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The window reads the result as `{ path, pathNote }`.
+    #[test]
+    fn the_result_reaches_the_window_in_camel_case() {
+        let done = CliInstalled {
+            path: "/home/u/.local/bin/mdopen".into(),
+            path_note: Some("Add it".into()),
+        };
+        assert_eq!(
+            serde_json::to_value(&done).unwrap(),
+            serde_json::json!({ "path": "/home/u/.local/bin/mdopen", "pathNote": "Add it" })
+        );
     }
 
     #[test]

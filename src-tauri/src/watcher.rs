@@ -307,6 +307,68 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// The real watcher, on every platform, for what the window relies on:
+    /// an edit to the file, and an editor's atomic save (a temp file renamed
+    /// over it, which replaces the inode), each read as a change and never as
+    /// a rename away; an edit to another file in the folder, as nothing.
+    #[test]
+    fn edits_and_atomic_saves_are_changes_and_a_neighbour_is_not() {
+        use std::time::{Duration, Instant};
+        let root = std::env::temp_dir().join(format!("md-watch-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let root = std::fs::canonicalize(&root).unwrap();
+        let doc = root.join("doc.md");
+        std::fs::write(&doc, "one").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx = Mutex::new(tx);
+        let slot = Mutex::new(None);
+        start_watch(&slot, &doc, move |seen| {
+            let _ = tx.lock().unwrap().send(seen);
+        })
+        .unwrap();
+        // What arrives within `wait`, once events stop for 300 ms.
+        let collect = |wait: Duration| {
+            let deadline = Instant::now() + wait;
+            let mut seen = Vec::new();
+            while Instant::now() < deadline {
+                match rx.recv_timeout(Duration::from_millis(300)) {
+                    Ok(s) => seen.push(s),
+                    Err(_) if !seen.is_empty() => break,
+                    Err(_) => {}
+                }
+            }
+            seen
+        };
+        // Let the watch settle (FSEvents can report the setup writes late).
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = collect(Duration::from_millis(600));
+
+        std::fs::write(root.join("other.md"), "neighbour").unwrap();
+        assert_eq!(
+            collect(Duration::from_millis(1500)),
+            vec![],
+            "a neighbour's edit"
+        );
+
+        std::fs::write(&doc, "two").unwrap();
+        let seen = collect(Duration::from_secs(10));
+        assert!(seen.contains(&Seen::Changed), "an edit: {seen:?}");
+
+        let tmp = root.join(".doc.md.tmp");
+        std::fs::write(&tmp, "three").unwrap();
+        std::fs::rename(&tmp, &doc).unwrap();
+        let seen = collect(Duration::from_secs(10));
+        assert!(seen.contains(&Seen::Changed), "an atomic save: {seen:?}");
+        assert!(
+            !seen.iter().any(|s| matches!(s, Seen::Renamed(_))),
+            "an atomic save is not a rename: {seen:?}"
+        );
+
+        *slot.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A watch that cannot start drops the one held before and says why:
     /// the old one stayed, watching the file the window showed before.
     #[test]
