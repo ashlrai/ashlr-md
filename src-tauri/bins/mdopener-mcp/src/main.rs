@@ -84,7 +84,7 @@ USAGE:
                                pull command and config block; downloads and writes nothing
 
 Pass --debug to include full stack traces on internal errors (hidden by default).
-Other arguments are ignored with a warning on stderr.
+Other arguments are ignored: the server still starts and names them on stderr.
 
 Register it with your MCP client by its full path, for example:
     claude mcp add --scope user ashlr-md /path/to/mdopener-mcp
