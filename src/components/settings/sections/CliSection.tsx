@@ -4,15 +4,26 @@ import { errorText } from "../../../lib/errorText";
 import { SpinnerIcon } from "../icons";
 import type { InstallStatus } from "../types";
 
-/** Installs the `mdopen` CLI companion via Tauri IPC. */
+/** What `install_cli` returns (`CliInstalled` in `cli_install.rs`). */
+interface CliInstalled {
+  path: string;
+  /** How to put the install folder on PATH, when it may not be there. */
+  pathNote: string | null;
+}
+
+/**
+ * Installs the `mdopen` CLI companion via Tauri IPC. An install into a folder
+ * that may not be on PATH (`~/.local/bin`) also says how to add it: it used
+ * to report only where it landed, and `mdopen` then was "command not found".
+ */
 export function CliSection() {
   const [status, setStatus] = useState<InstallStatus>({ kind: "idle" });
 
   async function install() {
     setStatus({ kind: "busy" });
     try {
-      const path = await invoke<string>("install_cli");
-      setStatus({ kind: "ok", path });
+      const { path, pathNote } = await invoke<CliInstalled>("install_cli");
+      setStatus({ kind: "ok", path, note: pathNote ?? undefined });
     } catch (e) {
       setStatus({ kind: "error", message: errorText(e) });
     }
@@ -48,6 +59,9 @@ export function CliSection() {
           </span>
         )}
       </div>
+      {status.kind === "ok" && status.note && (
+        <p className="settings-description">{status.note}</p>
+      )}
     </div>
   );
 }
