@@ -831,14 +831,14 @@ EXIT STATUS:
        argument (or the path it resolves to) that is not valid UTF-8, `-`
        with empty stdin or more than 16 MiB of it, or the app is not running
        and the launcher failed or is missing (no desktop session); a message
-       on stderr says which. A `-` temp file is removed in that case. Also 1, without trying the URL
-       scheme, when the running app refused the file (its reason on stderr)
-       or was reached but failed: it answered with a server error, the
-       connection broke, or it did not answer within 6s (the app may still
-       open the file, so a `-` temp file is kept). With no arguments at all,
-       this help is printed on stderr. Also 1 when --help or --version
-       cannot write to stdout (a reader that closed early, as with
-       `| head -1`, is not an error).
+       on stderr says which. A `-` temp file is removed in that case. Also
+       1, without trying the URL scheme, when the running app refused the
+       file (its reason on stderr) or was reached but failed: it answered
+       with a server error, the connection broke, or it did not answer
+       within 6s (the app may still open the file, so a `-` temp file is
+       kept). With no arguments at all, this help is printed on stderr.
+       Also 1 when --help or --version cannot write to stdout (a reader
+       that closed early, as with `| head -1`, is not an error).
     --hook exits 0 and prints nothing (run with a terminal on stdin, it
        prints a hint on stderr instead of waiting for a payload); any other
        argument with it is bad usage (exit 1), as the payload comes on
@@ -953,6 +953,18 @@ mod tests {
             "{flat}"
         );
         assert!(flat.contains("the connection broke"), "{flat}");
+    }
+
+    /// One edit left a 100-column line in the exit-status prose, which
+    /// wraps mid-sentence in an 80-column terminal.
+    #[test]
+    fn help_fits_an_80_column_terminal() {
+        // The `--hook` flag row is 81 columns and docs/AGENTS.md mirrors it.
+        let wide: Vec<_> = HELP
+            .lines()
+            .filter(|line| line.chars().count() > 80 && !line.contains("--hook  "))
+            .collect();
+        assert!(wide.is_empty(), "{wide:#?}");
     }
 
     #[test]

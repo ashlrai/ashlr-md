@@ -332,6 +332,9 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(p.pages(lambda path: responses[path], '/probe', 'jobs'), list(range(101)))
         responses['/probe?per_page=100&page=2']['jobs'] = []
         with self.assertRaisesRegex(ValueError, 'incomplete'): p.pages(lambda path: responses[path], '/probe', 'jobs')
+    # The assembly publishes with renameat2(RENAME_NOREPLACE), which only Linux
+    # has. Skip by platform, not by probing, so a Linux host without it fails.
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'assemble-updater.py needs Linux renameat2')
     def test_live_contract_zip_assembly_integration(self):
         # Public vector from minisign-verify 0.2.5 README. Synthetic plain-text
         # payloads are not executables: platform inspection is mocked in this

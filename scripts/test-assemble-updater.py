@@ -8,12 +8,18 @@ import io
 from pathlib import Path
 import plistlib
 import struct
+import sys
 import tarfile
 import tempfile
 import unittest
 
 spec = importlib.util.spec_from_file_location('assembly', Path(__file__).with_name('assemble-updater.py'))
 a = importlib.util.module_from_spec(spec); spec.loader.exec_module(a)
+
+# rename_no_replace publishes with renameat2(RENAME_NOREPLACE), which only
+# Linux has. The release runs on Linux, and so do these tests; elsewhere they
+# skip by platform, not by probing, so a Linux host without it still fails.
+LINUX_ONLY = unittest.skipUnless(sys.platform.startswith('linux'), 'rename_no_replace needs Linux renameat2')
 
 class InventoryTests(unittest.TestCase):
     def setUp(self):
@@ -72,6 +78,7 @@ class InventoryTests(unittest.TestCase):
             root.chmod(0o700)
             fd = a.prepare_staging_root('release-v0.4.0'); os.close(fd)
 
+    @LINUX_ONLY
     def test_atomic_output_does_not_replace_late_directory_or_symlink(self):
         for kind in ('directory', 'symlink'):
             source = self.root / ('stage-' + kind); source.mkdir()
@@ -92,6 +99,7 @@ class InventoryTests(unittest.TestCase):
         a.rename_no_replace(source, destination)
         self.assertEqual((destination / 'result').read_text(), 'staged')
 
+    @LINUX_ONLY
     def test_atomic_output_does_not_replace_late_empty_directory(self):
         source = self.root / 'staged-empty-race'; source.mkdir()
         destination = self.root / 'late-empty'
