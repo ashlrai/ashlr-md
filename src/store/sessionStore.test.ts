@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { captureStorageBlob } from "../lib/test-fixtures";
 import { getStoredState } from "../test-setup";
 import { type SavedTab, useSessionStore } from "./sessionStore";
@@ -118,6 +118,31 @@ describe("sessionStore", () => {
     expect(blob).not.toBeNull();
     expect(blob!.state.savedTabs).toHaveLength(1);
     expect(blob!.state.activePath).toBe(TAB_A.path);
+  });
+
+  it("save() of the tab set already saved writes nothing", () => {
+    useSessionStore.getState().save([TAB_A, TAB_B], TAB_B.path);
+    const setItem = vi.spyOn(localStorage, "setItem");
+    try {
+      // The app saves on every document change, keystrokes included.
+      useSessionStore.getState().save([{ ...TAB_A }, { ...TAB_B }], TAB_B.path);
+      expect(setItem).not.toHaveBeenCalled();
+      // Another active tab, view mode or order is a change.
+      useSessionStore.getState().save([TAB_A, TAB_B], TAB_A.path);
+      useSessionStore
+        .getState()
+        .save([TAB_A, { ...TAB_B, viewMode: "read" }], TAB_A.path);
+      useSessionStore
+        .getState()
+        .save([{ ...TAB_B, viewMode: "read" }, TAB_A], TAB_A.path);
+      expect(setItem).toHaveBeenCalledTimes(3);
+    } finally {
+      setItem.mockRestore();
+    }
+    expect(useSessionStore.getState().savedTabs.map((t) => t.path)).toEqual([
+      TAB_B.path,
+      TAB_A.path,
+    ]);
   });
 
   it("clear() writes empty session to localStorage", () => {
