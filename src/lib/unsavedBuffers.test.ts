@@ -205,6 +205,41 @@ describe("startKeepingBuffers", () => {
     k.stop();
   });
 
+  it("a store change that leaves the text as it was writes nothing", async () => {
+    vi.useFakeTimers();
+    disk["/d/a.md"] = "hello";
+    await openPath("/d/a.md");
+    const k = startKeepingBuffers();
+    useDocumentStore.getState().setContent("hello world");
+    flushBuffers();
+    const setItem = vi.spyOn(localStorage, "setItem");
+    // Nor is the text turned into JSON to find that out: that was twice the
+    // document's size in work after every pause in typing.
+    const stringify = vi.spyOn(JSON, "stringify");
+    try {
+      // View mode, loading: the store changes, the unsaved text does not.
+      useDocumentStore.setState({ isLoading: true });
+      vi.advanceTimersByTime(600);
+      useDocumentStore.setState({ isLoading: false });
+      flushBuffers();
+      expect(setItem).not.toHaveBeenCalled();
+      expect(stringify).not.toHaveBeenCalled();
+      // The same text typed again, as a new string, is still the same text.
+      useDocumentStore.setState({ content: ["hello", "world"].join(" ") });
+      flushBuffers();
+      expect(setItem).not.toHaveBeenCalled();
+      useDocumentStore.getState().setContent("hello there");
+      flushBuffers();
+      expect(setItem).toHaveBeenCalledTimes(1);
+      expect(stringify).toHaveBeenCalledTimes(1);
+    } finally {
+      stringify.mockRestore();
+      setItem.mockRestore();
+      k.stop();
+    }
+    expect(readBuffers()[0].content).toBe("hello there");
+  });
+
   it("changing one buffer leaves the other untouched", async () => {
     vi.useFakeTimers();
     disk["/d/a.md"] = "a disk";

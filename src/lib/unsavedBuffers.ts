@@ -98,6 +98,20 @@ export function readBuffers(): KeptBuffer[] {
   }
 }
 
+/** Whether `a` and `b` hold the same buffers, in the same order. */
+function sameBuffers(a: KeptBuffer[], b: KeptBuffer[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (x, i) =>
+        x.path === b[i].path &&
+        x.fileName === b[i].fileName &&
+        x.content === b[i].content &&
+        x.base === b[i].base,
+    )
+  );
+}
+
 function clearBuffers(): void {
   writeBuffers([]);
 }
@@ -120,7 +134,9 @@ let keeper: Keeper | null = null;
  */
 export function startKeepingBuffers(): { stop: () => void; discard: () => void } {
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let last = "";
+  // What the last write stored; null until the first write, which clears
+  // whatever an earlier run left once its buffers were restored.
+  let last: KeptBuffer[] | null = null;
   const self: Keeper = {
     stopped: false,
     flush: () => {
@@ -128,11 +144,14 @@ export function startKeepingBuffers(): { stop: () => void; discard: () => void }
       timer = null;
       if (self.stopped) return;
       const buffers = collectBuffers(useDocumentStore.getState());
-      const key = JSON.stringify(buffers);
-      if (key === last) return;
+      // Compared field by field, not by serializing: the store changes for
+      // much more than text (view mode, loading, banners), and every such
+      // change used to turn each dirty document into JSON twice, once for
+      // this check and once for the write.
+      if (last !== null && sameBuffers(buffers, last)) return;
       // A failed write is not taken as done: the next flush — on pagehide,
       // or the one before a relaunch — tries it again.
-      if (writeBuffers(buffers)) last = key;
+      if (writeBuffers(buffers)) last = buffers;
     },
   };
   keeper = self;

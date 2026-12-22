@@ -26,10 +26,22 @@ interface SessionState {
 
 export const useSessionStore = create<SessionState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       savedTabs: [],
       activePath: null,
-      save: (savedTabs, activePath) => set({ savedTabs, activePath }),
+      // The app calls this on every document change, keystrokes included;
+      // an unchanged tab set is not written to storage again.
+      save: (savedTabs, activePath) => {
+        const was = get();
+        const same =
+          was.activePath === activePath &&
+          was.savedTabs.length === savedTabs.length &&
+          was.savedTabs.every(
+            (t, i) =>
+              t.path === savedTabs[i].path && t.viewMode === savedTabs[i].viewMode,
+          );
+        if (!same) set({ savedTabs, activePath });
+      },
       clear: () => set({ savedTabs: [], activePath: null }),
     }),
     { name: "mdopener-session" },
