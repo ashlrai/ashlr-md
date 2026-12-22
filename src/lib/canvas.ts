@@ -64,7 +64,7 @@ export interface CanvasEdge {
   label?: string;
 }
 
-export interface Canvas {
+interface Canvas {
   nodes: CanvasNode[];
   edges: CanvasEdge[];
 }

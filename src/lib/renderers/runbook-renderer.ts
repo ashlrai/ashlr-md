@@ -42,7 +42,7 @@ interface RunbookStep {
 }
 
 /** A prerequisite item (from ## Prerequisites). */
-export interface Prerequisite {
+interface Prerequisite {
   /** Display text. */
   text: string;
   /** Whether it is a checked task item. */
