@@ -9,7 +9,7 @@ import { toast } from "./toastStore";
 
 export type ViewMode = "read" | "edit" | "source";
 
-interface MarkdownFile {
+export interface MarkdownFile {
   path: string;
   file_name: string;
   content: string;
@@ -271,6 +271,12 @@ interface OpenOptions {
    * the window renders one document, not every tab in turn.
    */
   background?: { viewMode: ViewMode };
+  /**
+   * The read of this file, already started. A session restore starts every
+   * tab's read at once and opens the tabs in order, so the reads overlap
+   * instead of each waiting for the one before.
+   */
+  read?: Promise<MarkdownFile>;
 }
 
 interface SaveOptions {
@@ -555,7 +561,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const inPlace = !opts?.keepViewOnError;
     if (inPlace) set({ isLoading: true, error: null });
     try {
-      const file = await invoke<MarkdownFile>("read_markdown_file", { path });
+      const file = await (opts?.read ??
+        invoke<MarkdownFile>("read_markdown_file", { path }));
       const key = fileKey(file);
       // The same file by another path (a link, `..`, other case on a
       // filesystem that ignores it): switch to its tab, as for its own path.
