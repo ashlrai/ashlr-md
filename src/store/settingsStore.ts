@@ -290,7 +290,7 @@ function mergePersistedSettings(
 }
 
 /** The localStorage key of the settings, and the version this app writes. */
-export const SETTINGS_KEY = "mdopener-settings";
+const SETTINGS_KEY = "mdopener-settings";
 const SETTINGS_VERSION = 8;
 
 /** The version of the settings as last read (0: none, or not readable). */
