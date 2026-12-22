@@ -15,11 +15,22 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "[build-sidecars] error: cargo is not on PATH, so the Rust sidecars cannot be built." >&2
+  echo "[build-sidecars] Install the pinned toolchain with: bash scripts/setup.sh" >&2
+  echo "[build-sidecars] Then open a new terminal and run: bash scripts/build-sidecars.sh" >&2
+  exit 1
+fi
+
 echo "[build-sidecars] Building Rust sidecars (mdopen + mdopener-mcp)..."
-cargo build --release \
+if ! cargo build --release \
   --manifest-path "$REPO_ROOT/src-tauri/Cargo.toml" \
   -p mdopen \
-  -p mdopener-mcp
+  -p mdopener-mcp; then
+  echo "[build-sidecars] error: the Rust sidecars did not build, so there is nothing to bundle." >&2
+  echo "[build-sidecars] Fix the cargo error above, then run: bash scripts/build-sidecars.sh" >&2
+  exit 1
+fi
 
 if [[ "$(uname -s)" == "Darwin" ]]; then
   echo "[build-sidecars] macOS detected — building Swift sidecars (best-effort)..."

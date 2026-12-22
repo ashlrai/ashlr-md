@@ -484,7 +484,7 @@ test('install.sh also links the extensionless names for Windows .exe builds', (t
 
 // build-sidecars.sh run from a scratch checkout: `cargo` and `uname` are stubs
 // and each Swift sidecar's build.sh succeeds or fails as asked.
-function runBuildSidecars(t, { os, cargoOk = true, afmOk = true, setdefaultOk = true }) {
+function runBuildSidecars(t, { os, cargo = true, cargoOk = true, afmOk = true, setdefaultOk = true }) {
   const dir = tmpDir('ashlr-sidecars-', t);
   const bin = join(dir, 'bin');
   mkdirSync(join(dir, 'scripts'), { recursive: true });
@@ -497,10 +497,12 @@ function runBuildSidecars(t, { os, cargoOk = true, afmOk = true, setdefaultOk = 
     mkdirSync(join(dir, 'src-tauri/bins', name), { recursive: true });
     writeFileSync(join(dir, 'src-tauri/bins', name, 'build.sh'), `echo "ran ${name}"\nexit ${ok ? 0 : 1}\n`);
   }
-  writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "cargo $*"\nexit ${cargoOk ? 0 : 1}\n`, { mode: 0o755 });
+  if (cargo) writeFileSync(join(bin, 'cargo'), `#!/bin/sh\necho "cargo $*"\nexit ${cargoOk ? 0 : 1}\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'dirname'), '#!/bin/sh\necho "${1%/*}"\n', { mode: 0o755 });
   writeFileSync(join(bin, 'uname'), `#!/bin/sh\necho ${os}\n`, { mode: 0o755 });
   return spawnSync('/bin/bash', ['--noprofile', '--norc', join(dir, 'scripts/build-sidecars.sh')], {
-    env: { PATH: `${bin}:/usr/bin:/bin` },
+    // Without the stub there must be no cargo at all, so PATH is the stubs alone.
+    env: { PATH: cargo ? `${bin}:/usr/bin:/bin` : bin },
     encoding: 'utf8',
   });
 }
@@ -537,6 +539,17 @@ test('build-sidecars.sh skips Swift off macOS', (t) => {
 
 test('build-sidecars.sh fails when a Rust sidecar does not build', (t) => {
   const r = runBuildSidecars(t, { os: 'Darwin', cargoOk: false });
-  assert.notEqual(r.status, 0);
+  assert.equal(r.status, 1);
   assert.doesNotMatch(r.stdout, /ran mdopener-/);
+  assert.match(r.stderr, /the Rust sidecars did not build/);
+  assert.match(r.stderr, /Fix the cargo error above, then run: bash scripts\/build-sidecars\.sh/);
+});
+
+test('build-sidecars.sh says how to install cargo when it is missing', (t) => {
+  const r = runBuildSidecars(t, { os: 'Darwin', cargo: false });
+  assert.equal(r.status, 1);
+  assert.doesNotMatch(r.stderr, /command not found/);
+  assert.match(r.stderr, /cargo is not on PATH/);
+  assert.match(r.stderr, /Install the pinned toolchain with: bash scripts\/setup\.sh/);
+  assert.doesNotMatch(r.stdout, /Building Rust sidecars|ran mdopener-/);
 });

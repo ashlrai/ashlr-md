@@ -60,7 +60,8 @@ after changing it (they are also listed in
   it.
 - If Spotlight fails or takes longer than 10 seconds, the command shows
   "Could not read Spotlight results". An empty index shows "No Markdown files
-  found".
+  found". Both name the fix: run `mdutil -s /` in Terminal to check indexing,
+  and `sudo mdutil -i on /` to turn it on.
 
 ## Part of Ashlr
 
