@@ -6,7 +6,7 @@ import { detectProvider } from "./ai/registry";
 import { Shell } from "./components/layout/Shell";
 import { installCloseGuard } from "./lib/closeGuard";
 import { startDocTypeSync } from "./lib/docTypeSync";
-import { errorText, launchOpenError, listenError } from "./lib/errorText";
+import { failureText, launchOpenError, listenError } from "./lib/errorText";
 import { listenForOpenedFiles, openOpenedFiles } from "./lib/fileOpens";
 import { handleGlobalKeyDown } from "./lib/globalKeys";
 import { MARKDOWN_EXT } from "./lib/path";
@@ -141,7 +141,7 @@ export default function App() {
           const md = p.paths.find((path) => MARKDOWN_EXT.test(path)) ?? p.paths[0];
           if (md)
             void openPath(md).catch((e) => {
-              toast.error(`Could not open the dropped file: ${errorText(e)}`);
+              toast.error(`Could not open the dropped file: ${failureText(e, "Open it with File > Open instead.")}`);
             });
         } else {
           setDragOver(false);

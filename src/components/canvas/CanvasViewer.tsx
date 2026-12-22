@@ -30,7 +30,7 @@ import {
 } from "../../lib/canvas";
 import { type CanvasEdit, editCanvas } from "../../lib/canvas-edit";
 import { linkOpenError } from "../../lib/docLinks";
-import { errorText } from "../../lib/errorText";
+import { failureText } from "../../lib/errorText";
 import { isActionEnter, isDismissEscape } from "../../lib/keymap";
 import { baseName } from "../../lib/path";
 import { extractSection, isImageTarget } from "../../lib/transclude";
@@ -95,7 +95,7 @@ export function CanvasViewer({ content }: { content: string }) {
         void store.save();
         return true;
       } catch (error) {
-        toast.error(`Could not edit canvas: ${errorText(error)}`);
+        toast.error(`Could not edit canvas: ${failureText(error, "Your canvas file is unchanged. Retry the edit.")}`);
         return false;
       }
     },
@@ -589,7 +589,7 @@ function CanvasFileNodeView({
                   paths: [absPath],
                 }).catch((e: unknown) => {
                   toast.error(
-                    `Could not show ${fileName} in its folder: ${errorText(e)}`,
+                    `Could not show ${fileName} in its folder: ${failureText(e, "Open that folder in Finder or File Explorer yourself.")}`,
                   );
                 });
                 return;

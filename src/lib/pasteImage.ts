@@ -18,7 +18,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useDocumentStore } from "../store/documentStore";
 import type { PasteImageTarget } from "../store/settingsStore";
 import { toast } from "../store/toastStore";
-import { errorText } from "./errorText";
+import { failureText } from "./errorText";
 
 /** MIME → file extension for the image types the backend allowlist accepts. */
 const MIME_TO_EXT: Record<string, string> = {
@@ -111,7 +111,7 @@ export async function handleImagePasteWithSettings(
     });
     return `![](${relPath})`;
   } catch (e) {
-    toast.error(`Could not save pasted image: ${errorText(e)}`);
+    toast.error(`Could not save pasted image: ${failureText(e, "Retry the paste, or save the image next to your document and link it.")}`);
     return null;
   }
 }
