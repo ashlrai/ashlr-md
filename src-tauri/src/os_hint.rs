@@ -185,4 +185,42 @@ mod tests {
         let handmade = std::io::Error::new(ErrorKind::InvalidData, "is private");
         assert!(fix_for_error(&handmade, false, false).is_none());
     }
+
+    /// A command the message tells the user to run is pasted as it is: the
+    /// quoted word survives a shell whatever the path holds.
+    #[cfg(unix)]
+    #[test]
+    fn a_quoted_path_reaches_the_shell_as_one_word() {
+        for path in [
+            "/plain/a.md",
+            "/with space/it's here.md",
+            "''",
+            "$HOME/`id`; rm -rf x",
+            "",
+        ] {
+            let out = std::process::Command::new("/bin/sh")
+                .args(["-c", &format!("printf %s {}", posix_single_quote(path))])
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout), path);
+        }
+    }
+
+    /// The fix is a new sentence after the original text; only the code at
+    /// the very end of the message counts (the last one wins), and a message
+    /// without a readable code is returned unchanged.
+    #[test]
+    fn with_fix_reads_the_last_code_only() {
+        let here = |code: i64| fix(code, cfg!(target_os = "macos"), cfg!(windows));
+        let Some(fix2) = here(2) else { return };
+        assert_eq!(
+            with_fix("gone (os error 2)"),
+            format!("gone (os error 2). {fix2}")
+        );
+        // The last code wins over an earlier one quoted in the text.
+        let msg = "retry after (os error 99): gone (os error 2)";
+        assert_eq!(with_fix(msg), format!("{msg}. {fix2}"));
+        assert_eq!(with_fix("(os error x)"), "(os error x)");
+        assert_eq!(with_fix(""), "");
+    }
 }

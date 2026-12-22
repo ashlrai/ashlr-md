@@ -338,3 +338,88 @@ pub fn ensure_offline_loopback(offline: bool, base: &str) -> Result<(), String> 
             )
         })
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// What a user may write for `baseUrl`, and the one canonical form the
+    /// app then dials. Every refusal is a closed code, so a typo never turns
+    /// into a request to another host.
+    #[test]
+    fn base_urls_are_accepted_in_one_canonical_form_or_refused_with_a_code() {
+        let cases: [(&str, Result<&str, &str>); 24] = [
+            ("  http://localhost  ", Ok("http://localhost")),
+            ("HTTP://LocalHost:11434/V1", Ok("http://localhost:11434/V1")),
+            ("http://localhost:80/v1", Ok("http://localhost/v1")),
+            ("http://localhost/v1//", Ok("http://localhost/v1")),
+            ("http://[::1]", Ok("http://[::1]")),
+            ("http://[::1]:8000", Ok("http://[::1]:8000")),
+            ("http://localhost:/v1", Err("port-invalid")),
+            ("http://127.0.0.1:0", Err("port-invalid")),
+            ("http://127.0.0.1:65536", Err("base-url-invalid")),
+            ("http://[0:0:0:0:0:0:0:1]/v1", Err("host-not-canonical")),
+            ("http://[::ffff:127.0.0.1]/", Err("host-not-canonical")),
+            ("http://127.1/", Err("host-not-canonical")),
+            ("http://localhost//v1", Err("path-not-allowed")),
+            ("http://localhost/a/../b", Err("path-not-allowed")),
+            ("http://localhost/v1/.", Err("path-not-allowed")),
+            ("http://localhost/%41", Err("path-not-allowed")),
+            ("http://localhost/v1/?", Err("query-not-allowed")),
+            ("http://localhost/v1#", Err("fragment-not-allowed")),
+            ("http://me@localhost/v1", Err("userinfo-not-allowed")),
+            ("ftp://localhost", Err("scheme-not-allowed")),
+            ("http:/localhost", Err("base-url-invalid")),
+            ("http://", Err("base-url-invalid")),
+            ("http://[::1", Err("base-url-invalid")),
+            ("http://localhost/a b", Err("base-url-invalid")),
+        ];
+        for (raw, want) in cases {
+            let got = validate_local_base_url(raw, false)
+                .map(|u| u.base_url)
+                .map_err(LocalUrlRefusal::code);
+            assert_eq!(got.as_deref().map_err(|e| *e), want, "{raw:?}");
+        }
+    }
+
+    /// The config block a user hand-edits: each mistake names the key to fix
+    /// and never echoes the value.
+    #[test]
+    fn a_hand_edited_block_is_parsed_or_refused_naming_the_key() {
+        let err = |v: serde_json::Value| parse_local_inference(Some(&v)).unwrap_err();
+
+        assert_eq!(parse_local_inference(None), Ok(None));
+        assert_eq!(parse_local_inference(Some(&json!(null))), Ok(None));
+        assert!(err(json!("ollama")).starts_with("localInference: must be a JSON object"));
+        assert!(err(json!({})).contains("localInference.provider"));
+        assert!(err(json!({"provider": "gpt"})).contains("ollama, omlx, openai-compat"));
+        assert!(err(json!({"provider": "ollama", "allowRemote": "yes"}))
+            .contains("localInference.allowRemote"));
+        assert!(err(json!({"provider": "ollama", "offline": 1})).contains("localInference.offline"));
+        assert!(err(json!({"provider": "openai-compat"}))
+            .contains("baseUrl\": \"http://127.0.0.1:1234/v1"));
+        assert_eq!(
+            err(json!({"provider": "ollama", "baseUrl": 7})),
+            "localInference.baseUrl: base-url-invalid; set it to a URL string such as \"http://127.0.0.1:11434/v1\" in ~/.ashlr/config.json"
+        );
+        assert!(
+            err(json!({"provider": "ollama", "models": {"coder": "  "}}))
+                .contains("localInference.models.coder: must be a non-empty string")
+        );
+        let weights = err(json!({"provider": "ollama", "models": {"coder": "Qwen-Uncensored"}}));
+        assert!(weights.contains("abliterated"), "{weights}");
+        assert!(!weights.contains("Qwen-Uncensored"), "{weights}");
+
+        let omlx = parse_local_inference(Some(&json!({"provider": "omlx"})))
+            .unwrap()
+            .unwrap();
+        assert_eq!(omlx.base_url, "http://127.0.0.1:8000/v1");
+        assert_eq!(omlx.model, DEFAULT_LOCAL_MODEL);
+        let trimmed = parse_local_inference(Some(
+            &json!({"provider": "ollama", "models": {"coder": " llama3 "}}),
+        ))
+        .unwrap()
+        .unwrap();
+        assert_eq!(trimmed.model, "llama3");
+    }
+}

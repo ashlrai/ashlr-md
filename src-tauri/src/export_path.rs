@@ -143,4 +143,62 @@ mod tests {
             "{is_dir}"
         );
     }
+
+    /// What the app will write without asking: only the format's own
+    /// extension (any case), never a dotfile, and pdf never (it prints).
+    #[test]
+    fn only_a_plain_file_with_the_formats_extension_is_accepted() {
+        let s = Scratch::new("export-path-names");
+        let dir = &s.0;
+        let real = std::fs::canonicalize(dir).unwrap();
+
+        for (name, format) in [
+            ("a.html", "html"),
+            ("a.HTM", "html"),
+            ("a.Docx", "docx"),
+            ("a.epub", "epub"),
+            ("a.b.html", "html"),
+        ] {
+            let out = checked_export_path(&dir.join(name), format, "output_path")
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(out, real.join(name));
+        }
+        for (name, format) in [
+            (".html", "html"),
+            (".hidden.html", "html"),
+            ("a.html", "docx"),
+            ("a.docx", "html"),
+            ("a", "epub"),
+            ("a.html.exe", "html"),
+        ] {
+            let err = checked_export_path(&dir.join(name), format, "output_path").unwrap_err();
+            assert!(err.contains("must name a"), "{name} as {format}: {err}");
+        }
+
+        let pdf = checked_export_path(&dir.join("a.pdf"), "pdf", "outputPath").unwrap_err();
+        assert!(
+            pdf.contains("`outputPath` is not supported for pdf") && pdf.contains("print to PDF"),
+            "{pdf}"
+        );
+        let unknown = checked_export_path(&dir.join("a.html"), "rtf", "output_path").unwrap_err();
+        assert!(unknown.contains("must name a rtf file"), "{unknown}");
+    }
+
+    /// The directory is resolved, so the path handed back is the real one
+    /// even when it was spelled through a link or `..`.
+    #[cfg(unix)]
+    #[test]
+    fn the_directory_is_resolved_before_the_file_is_named() {
+        let s = Scratch::new("export-path-dir");
+        let dir = &s.0;
+        let real = dir.join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, dir.join("link")).unwrap();
+        let canon = std::fs::canonicalize(&real).unwrap();
+
+        let via_link = checked_export_path(&dir.join("link/o.html"), "html", "f").unwrap();
+        assert_eq!(via_link, canon.join("o.html"));
+        let via_dots = checked_export_path(&real.join("../real/o.html"), "html", "f").unwrap();
+        assert_eq!(via_dots, canon.join("o.html"));
+    }
 }
