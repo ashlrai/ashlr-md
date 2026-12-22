@@ -6,35 +6,23 @@
  * saved, or a plain `#slug` fragment for unsaved documents.
  */
 
-import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
-import { clipboardError } from "../../lib/errorText";
+import { type MouseEvent, useCallback } from "react";
+import { useCopied } from "../../lib/useCopied";
 import { useDocumentStore } from "../../store/documentStore";
-import { toast } from "../../store/toastStore";
 
 export function HeadingAnchor({ slug }: { slug: string }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const [copied, copyText] = useCopied();
 
   const copy = useCallback(
-    async (e: MouseEvent) => {
+    (e: MouseEvent) => {
       e.preventDefault();
       const path = useDocumentStore.getState().path;
       const link = path
         ? `mdopener://open?path=${encodeURIComponent(path)}&heading=${encodeURIComponent(slug)}`
         : `#${slug}`;
-      try {
-        await navigator.clipboard.writeText(link);
-        setCopied(true);
-        window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => setCopied(false), 1400);
-      } catch (e) {
-        // A refused copy used to do nothing at all: say why.
-        toast.error(clipboardError(e));
-      }
+      return copyText(link);
     },
-    [slug],
+    [slug, copyText],
   );
 
   return (

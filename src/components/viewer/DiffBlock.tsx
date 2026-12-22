@@ -27,7 +27,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inLineBreaksOf, type ParsedHunk, parseDiffHunks } from "../../lib/diff";
-import { clipboardError, failureText } from "../../lib/errorText";
+import { failureText } from "../../lib/errorText";
 import { matchShortcut } from "../../lib/keymap";
 import {
   del,
@@ -39,6 +39,7 @@ import {
 } from "../../lib/ot";
 import { baseName, dirName } from "../../lib/path";
 import { highlightCode } from "../../lib/shiki";
+import { useCopied } from "../../lib/useCopied";
 import { useDocumentStore } from "../../store/documentStore";
 import { toast } from "../../store/toastStore";
 import { CodeBlock } from "./CodeBlock";
@@ -138,44 +139,27 @@ function DiffHunkActions({
   onRejected,
   onUndo,
 }: DiffHunkActionsProps) {
-  const [copied, setCopied] = useState(false);
-  const [copiedAll, setCopiedAll] = useState(false);
+  const [copied, copy] = useCopied();
+  const [copiedAll, copyAll] = useCopied();
   const [confirming, setConfirming] = useState(false);
   const [applying, setApplying] = useState(false);
-  const copyTimer = useRef<number | undefined>(undefined);
-  const copyAllTimer = useRef<number | undefined>(undefined);
 
   // ── Copy hunk ─────────────────────────────────────────────────────────────
 
-  const handleCopy = useCallback(async () => {
-    const text = [hunk.header, ...buildHunkLines(hunk)].join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.clearTimeout(copyTimer.current);
-      copyTimer.current = window.setTimeout(() => setCopied(false), 1400);
-    } catch (e) {
-      // A refused copy used to do nothing at all: say why.
-      toast.error(clipboardError(e));
-    }
-  }, [hunk]);
+  const handleCopy = useCallback(
+    () => copy([hunk.header, ...buildHunkLines(hunk)].join("\n")),
+    [hunk, copy],
+  );
 
   // ── Copy all hunks ────────────────────────────────────────────────────────
 
-  const handleCopyAll = useCallback(async () => {
-    const text = allHunks
-      .map((h) => [h.header, ...buildHunkLines(h)].join("\n"))
-      .join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedAll(true);
-      window.clearTimeout(copyAllTimer.current);
-      copyAllTimer.current = window.setTimeout(() => setCopiedAll(false), 1400);
-    } catch (e) {
-      // A refused copy used to do nothing at all: say why.
-      toast.error(clipboardError(e));
-    }
-  }, [allHunks]);
+  const handleCopyAll = useCallback(
+    () =>
+      copyAll(
+        allHunks.map((h) => [h.header, ...buildHunkLines(h)].join("\n")).join("\n"),
+      ),
+    [allHunks, copyAll],
+  );
 
   // ── Reject ────────────────────────────────────────────────────────────────
 
