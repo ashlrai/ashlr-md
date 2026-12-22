@@ -106,7 +106,8 @@ See the [agent guide](./docs/AGENTS.md) for the output contract.
 | `--help`, `--version` | Print help or the version |
 
 Add `--debug` to include full stack traces on internal errors (hidden by default).
-Unknown arguments at the top level are ignored with a warning on stderr.
+Other arguments at the top level are ignored: the server still starts and names
+them in a warning on stderr.
 `doctor` and `setup` reject unknown options with exit code 2.
 
 ## MCP tools

@@ -29,7 +29,14 @@ def section(text, start, end, path):
         raise AssertionError(
             f'{path} no longer contains {start!r}, which this check reads from. '
             f'Put it back in {path}, or update scripts/check-docs.py if it was renamed on purpose.')
-    return text.split(start, 1)[1].split(end, 1)[0]
+    rest = text.split(start, 1)[1]
+    # A missing end marker would silently stretch the section to the end of
+    # the file, so a reworded sentence could hide drift instead of failing.
+    if end not in rest:
+        raise AssertionError(
+            f'{path} no longer contains {end!r} after {start!r}, which this check reads up to. '
+            f'Put it back in {path}, or update scripts/check-docs.py if it was renamed on purpose.')
+    return rest.split(end, 1)[0]
 
 
 def read(path):
@@ -251,6 +258,10 @@ class DocumentationContracts(unittest.TestCase):
             section('# Title\n', '## MCP tools', '\n## ', 'README.md')
         self.assertIn("README.md no longer contains '## MCP tools'", str(moved.exception))
         self.assertIn('Put it back in README.md, or update scripts/check-docs.py', str(moved.exception))
+        with self.assertRaises(AssertionError) as reworded:
+            section('**`mdopener-mcp`**\n| row |\nUnknown arguments...\n', '**`mdopener-mcp`**',
+                    'Other arguments', 'README.md')
+        self.assertIn("README.md no longer contains 'Other arguments' after", str(reworded.exception))
         with self.assertRaises(AssertionError) as missing:
             read('docs/NO-SUCH-FILE.md')
         self.assertIn('git checkout -- docs/NO-SUCH-FILE.md', str(missing.exception))
