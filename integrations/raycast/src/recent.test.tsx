@@ -89,7 +89,10 @@ test("lists each file by name with its path, opening it through the Ashlr MD dee
 test("says no Markdown files were found when Spotlight returns none", async () => {
   const view = await mount(async () => []);
   assert.equal(named(kids(view), "List.Item").length, 0);
-  assert.equal(named(kids(view), "List.EmptyView")[0].props.title, "No Markdown files found");
+  const empty = named(kids(view), "List.EmptyView")[0];
+  assert.equal(empty.props.title, "No Markdown files found");
+  assert.ok(empty.props.description.startsWith("Only Spotlight-indexed files appear here. "));
+  assert.ok(empty.props.description.includes("run `mdutil -s /` to check indexing"));
   assert.equal(view.props.isLoading, false);
 });
 
@@ -97,7 +100,9 @@ test("says Spotlight could not be read, and stops loading, when the search fails
   const view = await mount(async () => { throw new Error("mdfind failed"); });
   const empty = named(kids(view), "List.EmptyView")[0];
   assert.equal(empty.props.title, "Could not read Spotlight results");
-  assert.ok(empty.props.description.includes("Spotlight is enabled"));
+  assert.equal(empty.props.description,
+    "The Spotlight search (mdfind) failed or took over 10 seconds. In Terminal, run `mdutil -s /` " +
+    "to check indexing; if it is off, run `sudo mdutil -i on /`, then reopen this command.");
   assert.equal(view.props.isLoading, false);
 });
 
