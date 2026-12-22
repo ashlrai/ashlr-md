@@ -66,8 +66,9 @@ export function rehypeTaskLines() {
         const box = checkboxOf(node);
         const start = node.position?.start.line;
         if (box && start) {
-          marks ??= taskMarks(source);
+          // One line scan for both (taskMarks would scan again).
           lines ??= markdownLines(source);
+          marks ??= taskMarks(source, lines);
           // A bare marker has its checkbox on the next line.
           const line = lines[start - 1]?.content.trim() === "" ? start + 1 : start;
           const mark = marks[line - 1];

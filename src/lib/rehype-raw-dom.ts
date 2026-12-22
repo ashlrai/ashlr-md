@@ -28,6 +28,7 @@ import type { Element, ElementContent, Root, RootContent } from "hast";
 import { fromDom } from "hast-util-from-dom";
 import { find, html } from "property-information";
 import type { Point } from "unist";
+import { walk } from "./walk";
 
 // Marker comment bodies inside the serialized stream: `\uE000{nonce}:{n}`
 // before an element, `\uE001{nonce}:{n}` before a raw node. `n` indexes
@@ -65,9 +66,30 @@ function newMarkers(): Markers {
   };
 }
 
-// Set for the duration of one synchronous plugin run.
+// Set for the duration of one synchronous plugin run, by `templateOf` when
+// the run meets its first raw node.
 let markers: Markers = newMarkers();
 let restoredOriginals = new WeakSet<Element>();
+
+/** One plugin run's parse template, created when a raw node needs it. */
+interface Run {
+  template?: HTMLTemplateElement;
+}
+
+/**
+ * The run's template, created with fresh markers on first use. Most trees
+ * (every block of a document without raw HTML) hold no raw node, and the
+ * random nonce, its three patterns and the template used to cost more than
+ * the whole walk over such a tree.
+ */
+function templateOf(run: Run): HTMLTemplateElement {
+  if (!run.template) {
+    markers = newMarkers();
+    restoredOriginals = new WeakSet<Element>();
+    run.template = document.createElement("template");
+  }
+  return run.template;
+}
 
 // Elements that take no closing tag (and never have children).
 const VOID_ELEMENTS = new Set([
@@ -419,7 +441,8 @@ function restoreChildren(
  * Parse `value` (a self-contained raw node) alone and return the produced
  * children, each element given its start tag's position in `raw`.
  */
-function parseAlone(raw: Raw, template: HTMLTemplateElement): ElementContent[] {
+function parseAlone(raw: Raw, run: Run): ElementContent[] {
+  const template = templateOf(run);
   template.innerHTML = raw.value;
   const parsed = fromDom(template.content);
   if (parsed.type !== "root") return [];
@@ -442,7 +465,7 @@ function parseAlone(raw: Raw, template: HTMLTemplateElement): ElementContent[] {
  * before it cannot merge, and a reparse consumes every raw descendant in
  * one parse, so a stitched parent needs no further descent.
  */
-function stitch(node: Root | Element, template: HTMLTemplateElement): void {
+function stitch(node: Root | Element, run: Run): void {
   let firstRaw = -1;
   let everyRawSelfContained = true;
   for (let i = 0; i < node.children.length; i++) {
@@ -456,7 +479,7 @@ function stitch(node: Root | Element, template: HTMLTemplateElement): void {
   }
   if (firstRaw === -1) {
     for (const child of node.children) {
-      if (child.type === "element") stitch(child, template);
+      if (child.type === "element") stitch(child, run);
     }
     return;
   }
@@ -464,7 +487,7 @@ function stitch(node: Root | Element, template: HTMLTemplateElement): void {
     const stitched: ElementContent[] = [];
     for (const child of node.children) {
       if (child.type === "raw") {
-        stitched.push(...parseAlone(child, template));
+        stitched.push(...parseAlone(child, run));
       } else if (child.type !== "doctype") {
         // A doctype has no Markdown source: dropped, as in the reparse path.
         stitched.push(child);
@@ -472,11 +495,13 @@ function stitch(node: Root | Element, template: HTMLTemplateElement): void {
     }
     node.children = stitched;
     for (const child of node.children) {
-      if (child.type === "element") stitch(child, template);
+      if (child.type === "element") stitch(child, run);
     }
     return;
   }
   const marked: Marked[] = [];
+  // Markers first: the serializer writes them.
+  const template = templateOf(run);
   template.innerHTML = serializeChildren(node.children.slice(firstRaw), marked);
   const parsed = fromDom(template.content);
   if (parsed.type === "root") {
@@ -489,7 +514,7 @@ function stitch(node: Root | Element, template: HTMLTemplateElement): void {
   // raw descendants of their own (a `<div>` inside a blockquote).
   for (let i = 0; i < firstRaw; i++) {
     const child = node.children[i];
-    if (child.type === "element") stitch(child, template);
+    if (child.type === "element") stitch(child, run);
   }
 }
 
@@ -497,28 +522,17 @@ function stitch(node: Root | Element, template: HTMLTemplateElement): void {
 export function rehypeRawDom() {
   return (tree: Root) => {
     if (typeof document === "undefined") return;
-    markers = newMarkers();
-    restoredOriginals = new WeakSet<Element>();
-    stitch(tree, document.createElement("template"));
+    stitch(tree, {});
     // rehype-raw round-tripped the whole tree through parse5, which returned
     // every `attr={true}` as `attr=""` unless the attribute is a known HTML
     // boolean (`checked` and friends come back as `true`). Reparsed nodes
     // get that for free; normalize the rest here so the shape stays the same.
-    for (const node of allElements(tree)) {
+    walk(tree, "element", (node: Element) => {
       for (const key in node.properties) {
         if (node.properties[key] === true && !find(html, key).boolean) {
           node.properties[key] = "";
         }
       }
-    }
+    });
   };
-}
-
-function* allElements(node: Root | Element): Generator<Element> {
-  for (const child of node.children) {
-    if (child.type === "element") {
-      yield child;
-      yield* allElements(child);
-    }
-  }
 }

@@ -76,6 +76,15 @@ it("matches the original ReactMarkdown pipeline across edits, fallbacks, undo an
     ["math fallback", `${initial}$x+1$\n`],
     ["comment fallback", `${initial}%% hidden %%\n`],
     ["block identifier", `${initial}paragraph ^blockid\n`],
+    [
+      // The read view runs remark-gfm's literal-autolink transform only on a
+      // block that can hold one (lib/remark-lazy-autolinks.ts), including
+      // one spelled with character references or escapes.
+      "literal autolinks",
+      `${initial}See www.example.com, HTTPS://Example.com/a and me@example.com.\n\n` +
+        "Encoded: me&#64;example.com, www&#46;example.com, &#x68;ttps://example.com\n\n" +
+        "Escaped: www\\.example.com, me\\@example.com, http\\://example.com\n",
+    ],
     ["local prose edit", initial.replace("Long prose", "Different prose")],
     ["undo", initial],
     ["empty replacement", ""],
