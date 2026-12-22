@@ -92,7 +92,7 @@ jobs:
         run: bunx biome check src
 
       - name: CI gate, setup and package script regression tests
-        run: node --test scripts/ci/gate.test.mjs scripts/ci/release-gate.test.mjs scripts/ci/assembly-workflow.test.mjs scripts/ci/select.test.mjs scripts/ci/first-failure.test.mjs scripts/ci/release-asset.test.mjs scripts/ci/os-gate.test.mjs scripts/ci/suite-failure.test.mjs scripts/setup.test.mjs scripts/package-scripts.test.mjs
+        run: node --test scripts/ci/gate.test.mjs scripts/ci/release-gate.test.mjs scripts/ci/assembly-workflow.test.mjs scripts/ci/select.test.mjs scripts/ci/first-failure.test.mjs scripts/ci/release-asset.test.mjs scripts/ci/os-gate.test.mjs scripts/ci/suite-failure.test.mjs scripts/setup.test.mjs scripts/install.test.mjs scripts/package-scripts.test.mjs
 
       - name: Dependency plan parser and Cursor connect regressions
         run: |

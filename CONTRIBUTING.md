@@ -184,8 +184,8 @@ bun run test:unit        # fast lane CI runs first: punctuation, CLI build setup
 bun run check:crypto     # classical-only crypto policy
 bun run check:doc-links  # relative links in the repo's Markdown resolve
 node --test scripts/package-scripts.test.mjs  # npm scripts point at files that exist
-node --test scripts/ignore-scripts.test.mjs scripts/install-macos-probe.test.mjs scripts/patched-deps.test.mjs scripts/tauri-plugins-sync.test.mjs scripts/sonar-q9.test.mjs scripts/updater-tmpdir.test.mjs  # repo guards no CI job runs
-node --test scripts/ci/*.test.mjs scripts/setup.test.mjs  # CI, release gate and setup script regressions
+node --test scripts/ignore-scripts.test.mjs scripts/patched-deps.test.mjs scripts/tauri-plugins-sync.test.mjs scripts/sonar-q9.test.mjs scripts/updater-tmpdir.test.mjs  # repo guards no CI job runs
+node --test scripts/ci/*.test.mjs scripts/setup.test.mjs scripts/install.test.mjs  # CI, release gate, setup and install script regressions
 python3 scripts/test-apt-dependency-plan.py && python3 scripts/test-apt-https-sources.py && python3 scripts/test-prefetch-tauri-bundler-tools.py && python3 scripts/ci/apt-budget.test.py && python3 scripts/test-connect-cursor.py  # dependency plan parser and Cursor connect regressions
 python3 scripts/test-mcp-setup.py  # MCP setup helper (needs rustc; CI runs it only on main and daily)
 bun run test:select      # tests for scripts/ci/select.mjs, the diff classifier ci-local.sh uses (fails open to every gate)
@@ -234,8 +234,6 @@ The repo guards check:
   `scripts/install.sh`, `scripts/setup.sh`, `scripts/setup.ps1` and
   `scripts/generate-icons.sh` passes `--ignore-scripts`, or the line above it
   is an `# ignore-scripts exception: <reason>` comment.
-- `install-macos-probe.test.mjs`: `scripts/install.sh` checks the macOS CPU
-  architecture and Xcode Command Line Tools before building.
 - `patched-deps.test.mjs`: every `patchedDependencies` entry in
   `package.json` points at a patch file that exists and starts with
   `diff --git`.

@@ -1977,24 +1977,32 @@ mdopen PLAN.md
       onScroll();
       window.addEventListener("scroll", onScroll, { passive: true });
 
+      // The preview window's theme. The swatches above it and the theme
+      // cards below both mark the theme it shows; the swatches used to mark
+      // only themselves, so a card stayed lit for a theme no longer shown.
       const win = document.getElementById("mockWin");
       let userTouched = false;
-      for (const b of document.querySelectorAll(".theme-switch button")) {
-        b.addEventListener("click", () => {
-          userTouched = true;
-          win.dataset.theme = b.dataset.t;
-          for (const x of document.querySelectorAll(".theme-switch button"))
-            x.classList.toggle("active", x === b);
-        });
+      function showTheme(name) {
+        win.dataset.theme = name;
+        for (const x of document.querySelectorAll(".theme-switch button, .theme-card")) {
+          x.classList.toggle("active", x.dataset.t === name);
+        }
       }
+      function setTheme(name) {
+        userTouched = true;
+        showTheme(name);
+      }
+      showTheme(win.dataset.theme);
+      for (const b of document.querySelectorAll(".theme-switch button, .theme-card")) {
+        b.addEventListener("click", () => setTheme(b.dataset.t));
+      }
+      // Until a theme is picked, the preview cycles through them.
       const order = ["paper", "sepia", "midnight"];
       let i = 0;
       setInterval(() => {
         if (userTouched) return;
         i = (i + 1) % order.length;
-        win.dataset.theme = order[i];
-        for (const x of document.querySelectorAll(".theme-switch button"))
-          x.classList.toggle("active", x.dataset.t === order[i]);
+        showTheme(order[i]);
       }, 2600);
 
       const io = new IntersectionObserver(
@@ -2023,17 +2031,6 @@ mdopen PLAN.md
           menuButton.setAttribute("aria-expanded", "false");
           menuButton.textContent = "Menu";
         });
-      }
-
-      function setTheme(name) {
-        userTouched = true;
-        win.dataset.theme = name;
-        for (const x of document.querySelectorAll(".theme-switch button, .theme-card")) {
-          x.classList.toggle("active", x.dataset.t === name);
-        }
-      }
-      for (const card of document.querySelectorAll(".theme-card")) {
-        card.addEventListener("click", () => setTheme(card.dataset.t));
       }
 
       for (const button of document.querySelectorAll(".win-modes button")) {
@@ -2069,7 +2066,14 @@ mdopen PLAN.md
         });
       }
 
-      async function copyText(text, button) {
+      // Copy `text`, then say on the button whether it worked. The label to
+      // go back to is kept from the first click: read on each click, a second
+      // click within the 1.2 s saved "Copied" and the button kept it. A copy
+      // the browser refused used to say "Copied" too; it now says so and
+      // selects the command, so the keyboard copy shortcut takes it.
+      async function copyText(node, button) {
+        const text = node.textContent;
+        let copied = true;
         try {
           await navigator.clipboard.writeText(text);
         } catch {
@@ -2077,19 +2081,25 @@ mdopen PLAN.md
           area.value = text;
           document.body.appendChild(area);
           area.select();
-          document.execCommand("copy");
+          try {
+            copied = document.execCommand("copy");
+          } catch {
+            copied = false;
+          }
           area.remove();
         }
-        const previous = button.textContent;
-        button.textContent = "Copied";
-        setTimeout(() => {
-          button.textContent = previous;
+        button.dataset.label ??= button.textContent;
+        clearTimeout(button.copyTimer);
+        if (!copied) window.getSelection()?.selectAllChildren(node);
+        button.textContent = copied ? "Copied" : "Copy failed";
+        button.copyTimer = setTimeout(() => {
+          button.textContent = button.dataset.label;
         }, 1200);
       }
       for (const button of document.querySelectorAll("[data-copy]")) {
         button.addEventListener("click", () => {
           const node = document.getElementById(button.dataset.copy);
-          copyText(node.textContent, button);
+          copyText(node, button);
         });
       }
     </script>

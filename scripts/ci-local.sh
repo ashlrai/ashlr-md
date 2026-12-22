@@ -40,7 +40,7 @@ run() {
 pids=()
 ( run 'bun run typecheck' \
   && run 'bunx biome check src' \
-  && run 'node --test scripts/ci/*.test.mjs scripts/setup.test.mjs' \
+  && run 'node --test scripts/ci/*.test.mjs scripts/setup.test.mjs scripts/install.test.mjs' \
   && run 'python3 scripts/test-apt-dependency-plan.py' \
   && run 'python3 scripts/test-apt-https-sources.py' \
   && run 'python3 scripts/test-prefetch-tauri-bundler-tools.py' \
