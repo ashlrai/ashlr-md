@@ -4,8 +4,9 @@
 // heading currently at the top of the viewport.
 //
 // Slug parity with the rendered DOM is handled in ../lib/outline (it reuses the
-// same github-slugger the renderer's rehype-slug plugin uses), so anchor jumps
-// resolve by that id in the document's own body (anchorElement).
+// same github-slugger the renderer slugs headings with, in
+// ../render/incremental), so anchor jumps resolve by that id in the
+// document's own body (anchorElement).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CloseIcon } from "./closeIcons";
@@ -174,7 +175,7 @@ export function Outline() {
       return;
     }
     // In edit/source the rendered anchors don't exist. Switch to read view,
-    // then jump once React has rendered the headings (and rehype-slug has
+    // then jump once React has rendered the headings (and the renderer has
     // written the ids). A double rAF lets the new view paint first.
     useDocumentStore.getState().setViewMode("read");
     requestAnimationFrame(() => {

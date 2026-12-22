@@ -2,15 +2,14 @@
  * outline.ts — extract a heading outline (table of contents) from Markdown.
  *
  * Produces the same heading slugs the rendered document uses so the Outline
- * panel's anchor links line up with the ids rehype-slug writes into the DOM.
+ * panel's anchor links line up with the ids the renderer writes into the DOM.
  *
- * Slug parity: the read view renders through `rehype-slug` (see
- * src/components/viewer/Renderer.tsx), which slugifies each heading's rendered
- * text via `github-slugger`. We import the *same* library here and feed it the
- * heading's plain text (markdown inline syntax stripped), so a given heading
- * yields a byte-identical slug — including lowercase folding, accented-letter
- * retention, and `-1`/`-2` de-duplication. Confirmed against the renderer's
- * plugin list (`rehypeSlug`, default config) and github-slugger@2.
+ * Slug parity: the read view slugs each heading's rendered text with one
+ * `github-slugger` per document (src/render/incremental.ts), as `rehype-slug`
+ * does; the render tests check it against `rehype-slug`. We import the *same*
+ * library here and feed it the heading's plain text (markdown inline syntax
+ * stripped), so a given heading yields a byte-identical slug — including
+ * lowercase folding, accented-letter retention, and `-1`/`-2` de-duplication.
  */
 
 import { decodeNamedCharacterReference } from "decode-named-character-reference";
