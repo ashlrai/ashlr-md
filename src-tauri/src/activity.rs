@@ -559,9 +559,12 @@ impl Walk {
                 }
             }
 
-            let Ok(meta) = entry.metadata() else { continue };
+            // The directory listing already says file or folder (a link is
+            // neither, as before); only a Markdown file costs a `stat`, not
+            // every attachment and folder beside it.
+            let Ok(kind) = entry.file_type() else { continue };
 
-            if meta.is_dir() {
+            if kind.is_dir() {
                 if depth + 1 > MAX_DEPTH {
                     self.too_deep = true;
                     continue;
@@ -570,7 +573,8 @@ impl Walk {
                 if self.cut {
                     return;
                 }
-            } else if meta.is_file() && is_markdown(&path) {
+            } else if kind.is_file() && is_markdown(&path) {
+                let Ok(meta) = entry.metadata() else { continue };
                 let mtime_ms = meta
                     .modified()
                     .ok()
@@ -997,6 +1001,23 @@ mod tests {
         std::fs::create_dir(dir.join("node_modules")).unwrap();
         let skipped = scan_newest(&tmp.0, 5, 1000);
         assert!(!skipped.scan_cut && !skipped.depth_cut);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_are_not_listed_or_followed() {
+        let tmp = TempDir::new("links");
+        let outside = TempDir::new("links-outside");
+        write_md(&outside.0, "far.md", 5);
+        write_md(&tmp.0, "real.md", 1);
+        std::os::unix::fs::symlink(outside.0.join("far.md"), tmp.0.join("link.md")).unwrap();
+        std::os::unix::fs::symlink(&outside.0, tmp.0.join("linked-dir")).unwrap();
+        let names: Vec<String> = scan_newest(&tmp.0, 10, 100)
+            .files
+            .into_iter()
+            .map(|f| f.name)
+            .collect();
+        assert_eq!(names, ["real.md"]);
     }
 
     #[test]
