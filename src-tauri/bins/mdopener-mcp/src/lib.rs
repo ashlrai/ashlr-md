@@ -5526,21 +5526,24 @@ pub fn canonicalize_path(raw: &str) -> String {
         .unwrap_or_else(|| raw.to_string())
 }
 
-/// The refusal for a path whose canonical form (links resolved) is not
-/// UTF-8, or `None`. Tools and the app take paths as UTF-8 text, so such a
-/// document could only be read, opened or written under a name that is not
-/// its own; it used to be reported as a file that does not exist.
-fn non_utf8_canonical_refusal(raw: &str, arg: &str, verb: &str) -> Option<String> {
-    let real = std::fs::canonicalize(raw).ok()?;
-    if real.to_str().is_some() {
-        return None;
-    }
-    Some(format!(
-        "Refusing to {verb} `{arg}` '{raw}': it resolves to {}, a path that is not valid \
-         UTF-8, and Ashlr MD works only with UTF-8 paths. Rename the file or folder (or \
-         the link's target) to a UTF-8 name, then try again.",
-        real.to_string_lossy()
-    ))
+/// The canonical form of `raw` (links resolved), or `raw` unchanged when it
+/// does not resolve, or the refusal for a path whose canonical form is not
+/// UTF-8. Tools and the app take paths as UTF-8 text, so such a document
+/// could only be read, opened or written under a name that is not its own; it
+/// used to be reported as a file that does not exist. One resolution serves
+/// both: this used to resolve every path twice.
+fn canonical_or_refusal(raw: &str, arg: &str, verb: &str) -> Result<String, String> {
+    let Ok(real) = std::fs::canonicalize(raw) else {
+        return Ok(raw.to_string());
+    };
+    real.into_os_string().into_string().map_err(|real| {
+        format!(
+            "Refusing to {verb} `{arg}` '{raw}': it resolves to {}, a path that is not valid \
+             UTF-8, and Ashlr MD works only with UTF-8 paths. Rename the file or folder (or \
+             the link's target) to a UTF-8 name, then try again.",
+            real.to_string_lossy()
+        )
+    })
 }
 
 /// Read a file of at most `limit` bytes as UTF-8 text, refusing anything
@@ -5620,10 +5623,7 @@ impl Use {
 
 fn checked_document_for(raw: &str, arg: &str, why: Use) -> Result<CheckedDocument, String> {
     let (verb, done) = why.words();
-    if let Some(refusal) = non_utf8_canonical_refusal(raw, arg, verb) {
-        return Err(refusal);
-    }
-    let abs = canonicalize_path(raw);
+    let abs = canonical_or_refusal(raw, arg, verb)?;
     let p = std::path::Path::new(&abs);
     let hidden = p
         .file_name()
@@ -5981,11 +5981,28 @@ fn grep_paths(query: &str, limit: u64, paths: &[String]) -> Vec<Value> {
         let Some(content) = searchable_document(path) else {
             continue;
         };
+        // For ASCII text and an ASCII query, one lower-casing pass over the
+        // file and one search skip the many files that lack the query, where
+        // lower-casing every line cost an allocation per line (the app's own
+        // search does the same, src-tauri/src/search.rs). Other text takes the
+        // per-line path.
+        let ascii_lower = (content.is_ascii() && lower_query.is_ascii())
+            .then(|| content.to_ascii_lowercase());
+        if ascii_lower.as_deref().is_some_and(|l| !l.contains(&lower_query)) {
+            continue;
+        }
         let mut match_count = 0usize;
         let mut first_line = 0usize;
         let mut first_snippet = String::new();
+        // ASCII lower-casing keeps every byte offset, so the lower-cased text
+        // splits into lines where `content` does.
+        let mut lower_lines = ascii_lower.as_deref().map(line_breaks::lines);
         for (idx, line) in line_breaks::lines(&content).enumerate() {
-            if line.to_lowercase().contains(&lower_query) {
+            let hit = match lower_lines.as_mut() {
+                Some(lower) => lower.next().is_some_and(|l| l.contains(&lower_query)),
+                None => line.to_lowercase().contains(&lower_query),
+            };
+            if hit {
                 match_count += 1;
                 if first_snippet.is_empty() {
                     first_line = idx + 1;

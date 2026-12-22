@@ -19413,3 +19413,46 @@ fn disk_vault_scan_lists_only_checked_documents() {
     assert_eq!(listed, names, "{scan:?}");
     assert!(!scan.file_cap && !scan.depth_cut && scan.non_utf8.is_empty());
 }
+
+/// The on-disk grep lower-cases an all-ASCII file once and skips it unless it
+/// holds the query; text that is not ASCII is matched line by line. Both must
+/// agree on case, line numbers (CR, LF and CRLF) and the score order.
+#[test]
+fn grep_disk_matches_case_insensitively_in_ascii_and_unicode_text() {
+    let dir = tempfile::Builder::new().prefix("vault-").tempdir().unwrap();
+    let w = |n: &str, t: &str| std::fs::write(dir.path().join(n), t).unwrap();
+    w("ascii.md", "one\r\ntwo NeEdLe\rthree\nneedle again\n");
+    w("none.md", "nothing here\n");
+    w("turkish.md", "\u{130}STANBUL\nmore Needle\n");
+    // KELVIN SIGN lower-cases to ASCII `k`, so a non-ASCII file matches `k`.
+    w("kelvin.md", "\u{212A}ilo\n");
+    let down = "Could not connect to IPC server at 127.0.0.1:1: refused";
+    let ipc = MockIpc::new()
+        .on_get("/vault", Err(down.into()))
+        .on_get("/search", Err(down.into()));
+    let embed = |_: &str| Ok(vec![1.0, 0.0]);
+    let hits = |q: &str| {
+        let v = mdopener_mcp::search_vault_in(q, 10, false, Some(dir.path()), &ipc, &embed)
+            .unwrap();
+        v["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                let name = r["path"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
+                (name, r["lineNumber"].as_u64().unwrap())
+            })
+            .collect::<Vec<_>>()
+    };
+    let by_name = |h: Vec<(String, u64)>| {
+        let mut h = h;
+        h.sort();
+        h
+    };
+    assert_eq!(
+        by_name(hits("NEEDLE")),
+        [("ascii.md".into(), 2), ("turkish.md".into(), 2)]
+    );
+    assert_eq!(by_name(hits("k")), [("kelvin.md".into(), 1)]);
+    assert!(hits("absent").is_empty());
+}
