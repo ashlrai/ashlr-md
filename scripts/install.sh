@@ -223,28 +223,87 @@ install_cli_to() {
   success "mdopener-mcp → $dir/$mcp_leaf"
 }
 
-if ! install_cli_to "$CLI_BIN_DIR"; then
+# Whether the directory $1 is on PATH, as the shell will look it up.
+on_path() {
+  case ":$PATH:" in *":$1:"* | *":$1/:"*) return 0 ;; esac
+  return 1
+}
+
+# A linked directory that is not on PATH leaves `mdopen` "command not found":
+# say how to add it, for the login shell macOS (zsh) or Linux (bash) starts
+# with, as the app's Install mdopen does. A directory already on PATH says
+# nothing more.
+# The rc file is printed for the user to paste, so its `~` stays literal.
+# shellcheck disable=SC2088
+path_hint() {
+  local dir="$1" rc="~/.bashrc"
+  on_path "$dir" && return 0
+  [[ "$(uname -s)" == "Darwin" ]] && rc="~/.zshrc"
+  warn "$dir is not on your PATH yet. Add it, then open a new terminal:"
+  warn "  echo 'export PATH=\"$dir:\$PATH\"' >> $rc"
+}
+
+if install_cli_to "$CLI_BIN_DIR"; then
+  path_hint "$CLI_BIN_DIR"
+else
   FALLBACK="$HOME/.local/bin"
   warn "$CLI_BIN_DIR is not writable — trying $FALLBACK"
   if install_cli_to "$FALLBACK"; then
-    warn "Add $FALLBACK to your PATH if it isn't already:"
-    warn "  echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.zshrc"
+    path_hint "$FALLBACK"
   else
     warn "Could not install mdopen or mdopener-mcp. Run manually:"
-    warn "  sudo cp $MDOPEN_BIN /usr/local/bin/mdopen"
-    warn "  sudo cp $MCP_BIN /usr/local/bin/mdopener-mcp"
+    warn "  sudo ln -sf \"$MDOPEN_BIN\" /usr/local/bin/mdopen"
+    warn "  sudo ln -sf \"$MCP_BIN\" /usr/local/bin/mdopener-mcp"
   fi
 fi
 
 # ── 7. Register MCP server with Claude Code ───────────────────────────────────
+# Register $APP_BINARY as Claude Code's ashlr-md server. A second run (an
+# update) used to stop here: `claude mcp add` refuses a name that is already
+# registered, and the advice was to run that same command. As the app's
+# Connect button does (connect_agent_cli in src-tauri/src/agent_setup.rs), a
+# registration of this binary is kept, one whose program no longer exists is
+# replaced, and one that runs another program that exists is left alone.
+register_claude() {
+  local out status current
+  local add=(claude mcp add --scope user ashlr-md "$APP_BINARY")
+  local remove=(claude mcp remove --scope user ashlr-md)
+  if out="$("${add[@]}" 2>&1)"; then
+    [[ -z "$out" ]] || printf '%s\n' "$out"
+    success "MCP server registered. Restart Claude Code to activate it."
+    return 0
+  else
+    status=$?
+  fi
+  if [[ "$out" != *already* ]]; then
+    [[ -z "$out" ]] || printf '%s\n' "$out" >&2
+    warn "Registration failed (exit $status). Run manually:"
+    warn "  claude mcp add --scope user ashlr-md \"$APP_BINARY\""
+    return 0
+  fi
+  current="$(claude mcp get ashlr-md 2>/dev/null |
+    sed -n 's/^[[:space:]]*Command:[[:space:]]*//p' | head -n 1)" || current=""
+  if [[ -n "$current" && ( "$current" == "$APP_BINARY" || "$current" -ef "$APP_BINARY" ) ]]; then
+    success "MCP server already registered, running $APP_BINARY."
+  elif [[ -n "$current" && ! -e "$current" ]]; then
+    if "${remove[@]}" >/dev/null 2>&1 && "${add[@]}" >/dev/null 2>&1; then
+      success "MCP server re-registered: it ran $current, which no longer exists, and now runs $APP_BINARY. Restart Claude Code to activate it."
+    else
+      warn "ashlr-md is registered with $current, which no longer exists, and replacing it failed. Run manually:"
+      warn "  claude mcp remove --scope user ashlr-md && claude mcp add --scope user ashlr-md \"$APP_BINARY\""
+    fi
+  elif [[ -n "$current" ]]; then
+    warn "ashlr-md is already registered with Claude Code, running $current. It was left as it is. To use $APP_BINARY instead, run:"
+    warn "  claude mcp remove --scope user ashlr-md && claude mcp add --scope user ashlr-md \"$APP_BINARY\""
+  else
+    warn "ashlr-md is already registered with Claude Code, which did not say what it runs. If it is not $APP_BINARY, run:"
+    warn "  claude mcp remove --scope user ashlr-md && claude mcp add --scope user ashlr-md \"$APP_BINARY\""
+  fi
+}
+
 if command -v claude &>/dev/null; then
   info "Registering Ashlr MD MCP server with Claude Code…"
-  if claude mcp add --scope user ashlr-md "$APP_BINARY" 2>&1; then
-    success "MCP server registered. Restart Claude Code to activate it."
-  else
-    warn "Registration failed (exit $?). Run manually:"
-    warn "  claude mcp add --scope user ashlr-md \"$APP_BINARY\""
-  fi
+  register_claude
 else
   info "Claude Code CLI not found — skipping MCP registration."
   info "Once you install Claude Code, run:"
