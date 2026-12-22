@@ -18299,6 +18299,42 @@ fn strip_inline_decodes_every_named_reference() {
     );
 }
 
+/// A numeric character reference reads the character it names, except the
+/// codes micromark (the page) turns into U+FFFD: C0 and C1 controls other
+/// than tab, line feed, form feed and carriage return, surrogates,
+/// noncharacters and anything past U+10FFFF. The boundary of each range is
+/// listed, so exported text and the page cannot drift apart on one.
+#[test]
+fn numeric_references_follow_micromarks_replacement_ranges() {
+    use mdopener_mcp::strip_inline_markdown;
+    let replaced = [
+        0x8, 0xb, 0xe, 0x1f, 0x7f, 0x9f, 0xd800, 0xdfff, 0xfdd0, 0xfdef, 0xfffe, 0xffff, 0x1fffe,
+        0x1ffff, 0x10fffe, 0x10ffff, 0x110000,
+    ];
+    // Whitespace references are left out: the stripper trims them.
+    let kept = [0x7e, 0xa0, 0xd7ff, 0xe000, 0xfdcf, 0xfdf0, 0x10000, 0x10fffd];
+    for code in replaced {
+        for reference in [format!("&#{code};"), format!("&#x{code:X};")] {
+            assert_eq!(strip_inline_markdown(&reference), "\u{FFFD}", "{reference}");
+        }
+    }
+    for code in kept {
+        let want = char::from_u32(code).unwrap().to_string();
+        for reference in [format!("&#{code};"), format!("&#x{code:x};")] {
+            assert_eq!(strip_inline_markdown(&reference), want, "{reference}");
+        }
+    }
+    // Seven decimal digits and six hex digits are the most a reference may
+    // have; one more is text, and leading zeros count as digits.
+    assert_eq!(strip_inline_markdown("&#0000065;"), "A");
+    assert_eq!(strip_inline_markdown("&#00000065;"), "&#00000065;");
+    assert_eq!(strip_inline_markdown("&#x000041;"), "A");
+    assert_eq!(strip_inline_markdown("&#x0000041;"), "&#x0000041;");
+    assert_eq!(strip_inline_markdown("&#9999999;"), "\u{FFFD}");
+    // No digits, or a digit that is not of the base, is no reference.
+    assert_eq!(strip_inline_markdown("&#; &#x; &#12a; &#xZ;"), "&#; &#x; &#12a; &#xZ;");
+}
+
 /// `strip_inline_markdown` kept character references as written (`&amp;`
 /// read `&amp;`, not `&`) and dropped every `*` or `_` run that was not
 /// between spaces or inside a word, so an unpaired `*note` lost its star.
