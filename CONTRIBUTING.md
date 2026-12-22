@@ -199,7 +199,7 @@ node --test scripts/check-readme-parity.test.mjs && node scripts/check-readme-pa
 TAURI_CONFIG='{"bundle":{"resources":null}}' cargo check --workspace --manifest-path src-tauri/Cargo.toml
 TAURI_CONFIG='{"bundle":{"resources":null}}' cargo clippy --workspace --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 TAURI_CONFIG='{"bundle":{"resources":null}}' cargo test --workspace --manifest-path src-tauri/Cargo.toml   # Rust unit tests
-python3 scripts/test-release-provenance.py && python3 scripts/test-prepare-release-assembly.py && python3 scripts/test-release-archive.py && python3 scripts/test-assemble-updater.py  # release assembly validator (Python 3.11+; renameat2 tests require Linux/glibc)
+python3 scripts/test-release-provenance.py && python3 scripts/test-prepare-release-assembly.py && python3 scripts/test-release-archive.py && python3 scripts/test-assemble-updater.py  # release assembly validator (Python 3.11+; the three renameat2 tests run on Linux and skip elsewhere)
 cargo test --locked --manifest-path scripts/release-signature-check/Cargo.toml  # release signature checker
 python3 scripts/test-publish-verified-release.py  # release publisher (no CI job runs it)
 bunx vite build          # production frontend build
