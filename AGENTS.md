@@ -49,7 +49,7 @@ The macOS and Linux install that builds `mdopen` and `mdopener-mcp` is
 `SKIP_APP_BUILD=1 bash scripts/install.sh`. The Windows release install is
 `scripts/install.ps1`.
 
-Discord for this project is [The Dev Shack](https://discord.gg/jBQrSU6XeD).
+Discord for this project is [Ashlr Engineering Lab](https://discord.gg/rtBcPuDJxG).
 Do not post there unless a person asked you to.
 
 ## Agents may
