@@ -168,6 +168,7 @@ test('PowerShell setup names the rustc floor and does not prompt', () => {
   assert.match(source, /rustc-version\.ps1/);
   assert.match(source, /--ignore-scripts/);
   assert.match(source, /Join-Path/);
+  assert.match(source, /discord\.gg\/rtBcPuDJxG \(Ashlr Engineering Lab\)/);
 });
 
 test('setup.sh is non-interactive and names macOS and Linux', () => {
@@ -176,7 +177,7 @@ test('setup.sh is non-interactive and names macOS and Linux', () => {
   assert.match(source, /Darwin/);
   assert.match(source, /Linux/);
   assert.match(source, /bun install --frozen-lockfile --ignore-scripts/);
-  assert.match(source, /discord\.gg\/jBQrSU6XeD/);
+  assert.match(source, /discord\.gg\/rtBcPuDJxG \(Ashlr Engineering Lab\)/);
 });
 
 /** The text of `name() { ... }` in `source`, extracted by brace counting. */
